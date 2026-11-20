@@ -61,7 +61,11 @@ impl AdBlocker {
             let text = list.as_ref();
             rule_count += text
                 .lines()
-                .filter(|l| !l.trim().is_empty() && !l.starts_with('!'))
+                .map(str::trim)
+                .filter(|l| {
+                    // Skip comments (`!`), metadata headers (`[Adblock Plus 2.0]`, ...), and blanks.
+                    !l.is_empty() && !l.starts_with('!') && !l.starts_with('[')
+                })
                 .count();
             set.add_filter_list(text.to_string(), adblock::lists::ParseOptions::default());
         }
@@ -77,17 +81,27 @@ impl AdBlocker {
         Self::from_lists::<&str>(&[])
     }
 
-    /// Number of (non-comment) rules compiled.
+    /// Number of non-comment, non-blank filter-list lines compiled. List metadata headers
+    /// (e.g. `[Adblock Plus 2.0]`) are excluded; lines the engine's parser rejects are still
+    /// counted, so this can slightly overcount the rules the engine actually loaded.
     #[must_use]
     pub fn rule_count(&self) -> usize {
         self.rule_count
     }
 
     /// Whether a subresource request should be blocked. `request_type` uses the browser's
-    /// resource-type names (`script`, `image`, `stylesheet`, `xmlhttprequest`, `document`, ...).
+    /// resource-type names (`script`, `image`, `stylesheet`, `xmlhttprequest`, `document`, ...);
+    /// `method` is the request's HTTP method (e.g. `GET`, `POST`), which `$method=` rules match
+    /// against. Malformed URLs fail open (not blocked).
     #[must_use]
-    pub fn should_block(&self, url: &str, source_url: &str, request_type: &str) -> bool {
-        match adblock::request::Request::new(url, source_url, request_type, "GET") {
+    pub fn should_block(
+        &self,
+        url: &str,
+        source_url: &str,
+        request_type: &str,
+        method: &str,
+    ) -> bool {
+        match adblock::request::Request::new(url, source_url, request_type, method) {
             Ok(req) => self.engine.check_network_request(&req).should_block(),
             Err(_) => false,
         }
@@ -121,7 +135,13 @@ impl AdBlocker {
 mod tests {
     use super::*;
 
-    const LIST: &str = "! test list\n||ads.example.com^\n/banner/*\n##.cookie-consent\n##.ad-slot\nnews.example##.sponsored\n@@||ads.example.com/allowed.js\n";
+    const LIST: &str = "[Adblock Plus 2.0]\n! test list\n  \n! indented comment\n||ads.example.com^\n/banner/*\n##.cookie-consent\n##.ad-slot\nnews.example##.sponsored\n@@||ads.example.com/allowed.js\n";
+
+    #[test]
+    fn adblocker_is_send_sync() {
+        fn assert<T: Send + Sync>() {}
+        assert::<AdBlocker>();
+    }
 
     #[test]
     fn network_rules_block_and_except() {
@@ -130,22 +150,43 @@ mod tests {
         assert!(blocker.should_block(
             "https://ads.example.com/x.js",
             "https://news.example/",
-            "script"
+            "script",
+            "GET"
         ));
         assert!(blocker.should_block(
             "https://cdn.example/banner/1.png",
             "https://news.example/",
-            "image"
+            "image",
+            "GET"
         ));
         assert!(!blocker.should_block(
             "https://ads.example.com/allowed.js",
             "https://news.example/",
-            "script"
+            "script",
+            "GET"
         ));
         assert!(!blocker.should_block(
             "https://news.example/app.js",
             "https://news.example/",
-            "script"
+            "script",
+            "GET"
+        ));
+    }
+
+    #[test]
+    fn method_specific_rules_match() {
+        let blocker = AdBlocker::from_lists(&["||ads.example.com^$method=post\n"]);
+        assert!(blocker.should_block(
+            "https://ads.example.com/x.js",
+            "https://news.example/",
+            "script",
+            "POST"
+        ));
+        assert!(!blocker.should_block(
+            "https://ads.example.com/x.js",
+            "https://news.example/",
+            "script",
+            "GET"
         ));
     }
 
@@ -180,7 +221,8 @@ mod tests {
         assert!(!blocker.should_block(
             "https://ads.example.com/x.js",
             "https://a.example/",
-            "script"
+            "script",
+            "GET"
         ));
         assert_eq!(
             list_url("easylist"),
