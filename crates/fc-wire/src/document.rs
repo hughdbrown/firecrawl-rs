@@ -27,7 +27,7 @@ fn metadata_to_wire(meta: &Metadata) -> Value {
     if let Some(n) = meta.num_pages {
         m.insert("numPages".into(), json!(n));
     }
-    put_opt_str(&mut m, "provider", meta.provider.as_ref());
+    put_opt_str(&mut m, "engine", meta.engine.as_ref());
     if let Some(state) = meta.cache_state {
         m.insert("cacheState".into(), Value::String(state.into()));
     }

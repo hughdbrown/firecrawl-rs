@@ -361,7 +361,7 @@ pub enum EngineUsed {
 }
 
 impl EngineUsed {
-    /// Name reported in `metadata.provider`.
+    /// Name reported in `metadata.engine` (a ferrocrawl extension key).
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -387,7 +387,9 @@ pub struct Metadata {
     pub content_type: Option<String>,
     pub error: Option<String>,
     pub num_pages: Option<u32>,
-    pub provider: Option<String>,
+    /// Engine that produced the document (`metadata.engine`). Not `metadata.provider`, which
+    /// the contract defines as an Alexandria provider object.
+    pub engine: Option<String>,
     pub cache_state: Option<&'static str>,
     pub cached_at: Option<String>,
     pub scrape_id: Option<String>,
