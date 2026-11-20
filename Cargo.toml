@@ -1,0 +1,144 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/hughdbrown/ferrocrawl"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.cargo]
+# Workspace deps are pinned once (M0 dependency selection) and adopted crate by crate.
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[workspace.dependencies]
+# internal
+fc-core = { path = "crates/fc-core" }
+fc-wire = { path = "crates/fc-wire" }
+fc-policy = { path = "crates/fc-policy" }
+fc-net = { path = "crates/fc-net" }
+fc-egress = { path = "crates/fc-egress" }
+fc-adblock = { path = "crates/fc-adblock" }
+fc-browser = { path = "crates/fc-browser" }
+fc-extract = { path = "crates/fc-extract" }
+fc-docparse = { path = "crates/fc-docparse" }
+fc-media = { path = "crates/fc-media" }
+fc-llm = { path = "crates/fc-llm" }
+fc-pii = { path = "crates/fc-pii" }
+fc-scrape = { path = "crates/fc-scrape" }
+fc-crawl = { path = "crates/fc-crawl" }
+fc-search = { path = "crates/fc-search" }
+fc-index = { path = "crates/fc-index" }
+fc-tools = { path = "crates/fc-tools" }
+fc-interact = { path = "crates/fc-interact" }
+fc-agent = { path = "crates/fc-agent" }
+fc-monitor = { path = "crates/fc-monitor" }
+fc-store = { path = "crates/fc-store" }
+fc-jobs = { path = "crates/fc-jobs" }
+fc-server = { path = "crates/fc-server" }
+fc-mcp = { path = "crates/fc-mcp" }
+fc-testkit = { path = "crates/fc-testkit" }
+
+# async / runtime
+tokio = { version = "1.54", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+futures = "0.3.34"
+async-trait = "0.1.92"
+bytes = "1.12"
+
+# http
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
+tower = { version = "0.5.3", features = ["util", "timeout", "limit"] }
+tower-http = { version = "0.7.1", features = ["trace", "cors", "compression-full", "limit", "request-id", "timeout"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "brotli", "zstd", "deflate", "stream", "json", "socks", "multipart"] }
+hyper = "1.12"
+hyper-util = "0.1.21"
+http = "1.5"
+url = { version = "2.5.8", features = ["serde"] }
+percent-encoding = "2.3"
+mime = "0.3.18"
+httpdate = "1.0"
+ipnet = "2.12"
+hickory-resolver = "0.26"
+tokio-tungstenite = "0.30"
+
+# serde / data
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+toml = "1.2"
+uuid = { version = "1.29", features = ["v4", "v7", "serde"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
+base64 = "0.23"
+jsonschema = { version = "0.61", default-features = false }
+schemars = "1.2"
+
+# errors / logging
+thiserror = "2.0.21"
+anyhow = "1.0.104"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.18", default-features = false }
+
+# html / text
+scraper = "0.29"
+lol_html = "3.0"
+htmd = "0.6"
+dom_smoothie = "0.19"
+encoding_rs = "0.8.44"
+regex = "1.13"
+similar = "3.2"
+texting_robots = "0.2.2"
+quick-xml = "0.42"
+flate2 = "1.1"
+psl = "2.1"
+idna = "1.1"
+
+# storage / misc
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
+moka = { version = "0.12", features = ["future"] }
+governor = "0.10"
+hmac = "0.13"
+sha2 = "0.11"
+subtle = "2.6"
+rand = "0.10"
+dashmap = "6.2"
+croner = "4.0"
+humantime = "2.4"
+
+# cli
+clap = { version = "4.6", features = ["derive", "env"] }
+
+# test
+wiremock = "0.6"
+insta = { version = "1.49", features = ["json"] }
+proptest = "1.12"
+tempfile = "3.27"
+assert_cmd = "2.2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

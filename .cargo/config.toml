@@ -1,0 +1,4 @@
+# Aliases only. The platform default linker is used, so a fresh checkout builds with nothing
+# extra installed. The fast-linker override is opt-in: see .cargo/fast-linker.toml.
+[alias]
+xtask = "run --quiet --package xtask --"

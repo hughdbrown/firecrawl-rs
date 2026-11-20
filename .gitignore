@@ -1,0 +1,10 @@
+/target
+/data
+/spec/raw/
+/tests/compat/**/node_modules
+/tests/compat/**/.venv
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+.kata.local.toml

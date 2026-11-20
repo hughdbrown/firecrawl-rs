@@ -1,0 +1,3 @@
+//! ferrocrawl binary.
+
+fn main() {}
