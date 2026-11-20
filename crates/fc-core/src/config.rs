@@ -1,0 +1,583 @@
+//! Configuration structs and validation (`ferrocrawl.toml`).
+//!
+//! Loading (file + `FERROCRAWL_*` env + CLI) is done by the binary. Every struct has defaults
+//! matching `PROMPT.md` §5 so an empty file is a valid local configuration.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+
+use serde::{Deserialize, Serialize};
+
+/// Root configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub server: ServerConfig,
+    pub fetch: FetchConfig,
+    pub proxy: ProxyConfig,
+    pub security: SecurityConfig,
+    pub budgets: BudgetConfig,
+    pub browser: BrowserConfig,
+    pub interact: InteractConfig,
+    pub adblock: AdblockConfig,
+    pub search: SearchConfig,
+    pub llm: LlmConfig,
+    pub media: MediaConfig,
+    pub ocr: OcrConfig,
+    pub indexes: IndexesConfig,
+    pub mail: MailConfig,
+    pub storage: StorageConfig,
+}
+
+/// One configured API key, bound to a stable principal.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ApiKeyConfig {
+    /// Stable principal ID that owns everything created with this key.
+    pub principal: String,
+    /// Lowercase hex SHA-256 of the raw key. Raw keys are never stored in config.
+    pub key_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServerConfig {
+    pub bind: SocketAddr,
+    pub admin_bind: SocketAddr,
+    pub public_base_url: String,
+    pub trusted_proxies: Vec<String>,
+    pub artifact_origin: String,
+    pub api_keys: Vec<ApiKeyConfig>,
+    pub max_body_bytes: usize,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from(([127, 0, 0, 1], 3002)),
+            admin_bind: SocketAddr::from(([127, 0, 0, 1], 3003)),
+            public_base_url: "http://127.0.0.1:3002".into(),
+            trusted_proxies: Vec::new(),
+            artifact_origin: String::new(),
+            api_keys: Vec::new(),
+            max_body_bytes: 10 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct TimeoutsMs {
+    pub queue: u64,
+    pub connect: u64,
+    pub response_headers: u64,
+    pub body_idle: u64,
+    pub page_deadline: u64,
+    pub job_deadline: u64,
+    pub shutdown_grace: u64,
+}
+
+impl Default for TimeoutsMs {
+    fn default() -> Self {
+        Self {
+            queue: 60_000,
+            connect: 10_000,
+            response_headers: 20_000,
+            body_idle: 15_000,
+            page_deadline: 60_000,
+            job_deadline: 3_600_000,
+            shutdown_grace: 30_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FetchConfig {
+    pub user_agent: String,
+    pub max_redirects: usize,
+    pub max_response_bytes: u64,
+    pub respect_robots_default: bool,
+    pub per_host_concurrency: usize,
+    pub allowed_ports: Vec<u16>,
+    pub use_env_proxy: bool,
+    pub timeouts_ms: TimeoutsMs,
+}
+
+impl Default for FetchConfig {
+    fn default() -> Self {
+        Self {
+            user_agent: format!(
+                "ferrocrawl/{} (+https://github.com/hughdbrown/ferrocrawl)",
+                env!("CARGO_PKG_VERSION")
+            ),
+            max_redirects: 10,
+            max_response_bytes: 50 * 1024 * 1024,
+            respect_robots_default: true,
+            per_host_concurrency: 2,
+            allowed_ports: vec![80, 443, 8080, 8443],
+            use_env_proxy: false,
+            timeouts_ms: TimeoutsMs::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProxyConfig {
+    pub basic: Vec<String>,
+    pub enhanced: Vec<String>,
+    pub by_country: BTreeMap<String, Vec<String>>,
+}
+
+/// Security profile (`PROMPT.md` §1.6).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SecurityProfile {
+    /// Single trusted user on one machine; loopback bind only. Parity behaviors allowed.
+    #[default]
+    Local,
+    /// Network-exposed; each weakening behavior must be enabled explicitly.
+    Shared,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SecurityConfig {
+    pub profile: SecurityProfile,
+    /// `None` = profile default (`local`: allowed, `shared`: forbidden).
+    pub allow_ignore_robots: Option<bool>,
+    pub allow_skip_tls_verification: Option<bool>,
+    pub allow_code_execution: Option<bool>,
+    pub block_private_networks: bool,
+    pub target_allowlist_cidrs: Vec<String>,
+    pub sandbox: String,
+    pub egress_proxy_bind: SocketAddr,
+}
+
+impl Default for SecurityConfig {
+    fn default() -> Self {
+        Self {
+            profile: SecurityProfile::Local,
+            allow_ignore_robots: None,
+            allow_skip_tls_verification: None,
+            allow_code_execution: None,
+            block_private_networks: true,
+            target_allowlist_cidrs: Vec::new(),
+            sandbox: "auto".into(),
+            egress_proxy_bind: SocketAddr::from(([127, 0, 0, 1], 3128)),
+        }
+    }
+}
+
+impl SecurityConfig {
+    fn resolve(&self, explicit: Option<bool>) -> bool {
+        explicit.unwrap_or(matches!(self.profile, SecurityProfile::Local))
+    }
+
+    /// Whether a request may set `ignoreRobotsTxt: true`.
+    #[must_use]
+    pub fn ignore_robots_allowed(&self) -> bool {
+        self.resolve(self.allow_ignore_robots)
+    }
+
+    /// Whether a request may set `skipTlsVerification: true`.
+    #[must_use]
+    pub fn skip_tls_allowed(&self) -> bool {
+        self.resolve(self.allow_skip_tls_verification)
+    }
+
+    /// Whether interact code execution is allowed (a sandbox is still required).
+    #[must_use]
+    pub fn code_execution_allowed(&self) -> bool {
+        self.resolve(self.allow_code_execution)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BudgetConfig {
+    pub max_active_jobs: usize,
+    pub max_active_jobs_per_principal: usize,
+    pub max_queued_jobs: usize,
+    pub max_browser_pages: usize,
+    pub max_parser_processes: usize,
+    pub max_llm_concurrency: usize,
+    pub max_frontier_urls: usize,
+    pub max_job_bytes: u64,
+    pub max_disk_bytes: u64,
+    pub max_pdf_pages: u32,
+    pub max_screenshot_pixels: u64,
+    pub max_crawl_limit: usize,
+    pub max_batch_urls: usize,
+    pub max_sitemap_depth: usize,
+    pub max_sitemap_urls: usize,
+}
+
+impl Default for BudgetConfig {
+    fn default() -> Self {
+        Self {
+            max_active_jobs: 32,
+            max_active_jobs_per_principal: 8,
+            max_queued_jobs: 1000,
+            max_browser_pages: 8,
+            max_parser_processes: 4,
+            max_llm_concurrency: 2,
+            max_frontier_urls: 100_000,
+            max_job_bytes: 2 * 1024 * 1024 * 1024,
+            max_disk_bytes: 20 * 1024 * 1024 * 1024,
+            max_pdf_pages: 2000,
+            max_screenshot_pixels: 50_000_000,
+            max_crawl_limit: 10_000,
+            max_batch_urls: 1000,
+            max_sitemap_depth: 4,
+            max_sitemap_urls: 100_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BrowserConfig {
+    pub executable: String,
+    pub pool_size: usize,
+    pub profiles_dir: String,
+}
+
+impl Default for BrowserConfig {
+    fn default() -> Self {
+        Self {
+            executable: String::new(),
+            pool_size: 4,
+            profiles_dir: "./data/profiles".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct InteractConfig {
+    /// Seconds a browser scrape's context stays warm for interact continuation (§2.7).
+    pub resume_ttl_secs: u64,
+}
+
+impl Default for InteractConfig {
+    fn default() -> Self {
+        Self {
+            resume_ttl_secs: 600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AdblockConfig {
+    pub lists: Vec<String>,
+    pub refresh_hours: u64,
+}
+
+impl Default for AdblockConfig {
+    fn default() -> Self {
+        Self {
+            lists: vec![
+                "easylist".into(),
+                "easyprivacy".into(),
+                "cookie-banners".into(),
+            ],
+            refresh_hours: 24,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SearchConfig {
+    pub provider: String,
+    pub searxng_url: String,
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        Self {
+            provider: "searxng".into(),
+            searxng_url: "http://localhost:8080".into(),
+        }
+    }
+}
+
+/// An LLM endpoint override. `base_url` inherits from `[llm]` when empty; `zdr_safe` is never
+/// inherited (§5: ZDR approval is per effective endpoint).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModelRef {
+    pub base_url: String,
+    pub model: String,
+    pub zdr_safe: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct LlmConfig {
+    pub enabled: bool,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+    pub zdr_safe: bool,
+    pub max_repair_attempts: u32,
+    pub max_context_tokens: usize,
+    pub agent_models: BTreeMap<String, ModelRef>,
+    pub embeddings: ModelRef,
+}
+
+impl Default for LlmConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: "http://localhost:11434/v1".into(),
+            model: String::new(),
+            api_key: String::new(),
+            zdr_safe: false,
+            max_repair_attempts: 1,
+            max_context_tokens: 16_000,
+            agent_models: BTreeMap::new(),
+            embeddings: ModelRef::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MediaConfig {
+    pub yt_dlp: String,
+    pub ffmpeg: String,
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            yt_dlp: "yt-dlp".into(),
+            ffmpeg: "ffmpeg".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct OcrConfig {
+    pub engine: String,
+}
+
+impl Default for OcrConfig {
+    fn default() -> Self {
+        Self {
+            engine: "tesseract".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct IndexesConfig {
+    pub github_token: String,
+    pub api_data_gov_key: String,
+    pub courtlistener_token: String,
+    pub semantic_scholar_key: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MailConfig {
+    pub smtp_url: String,
+    pub from: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct StorageConfig {
+    pub database_url: String,
+    pub blob_dir: String,
+    pub job_retention_hours: u64,
+    pub signed_url_ttl_secs: u64,
+    /// ZDR async results (class-2 ciphertext) lifetime, §2.15.4.
+    pub zdr_result_ttl_secs: u64,
+    /// ZDR agent results: the contract's 24-hour retrieval window, §2.15.4.
+    pub zdr_agent_result_ttl_secs: u64,
+    pub cache_ttl_default_ms: u64,
+    /// HMAC secret for signed URLs and cache fingerprints. Empty = generated at startup.
+    pub signing_secret: String,
+    /// Allow cache sharing across principals for credential-free requests.
+    pub shared_cache: bool,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            database_url: "sqlite://./data/ferrocrawl.db".into(),
+            blob_dir: "./data/blobs".into(),
+            job_retention_hours: 24,
+            signed_url_ttl_secs: 3600,
+            zdr_result_ttl_secs: 600,
+            zdr_agent_result_ttl_secs: 86_400,
+            cache_ttl_default_ms: 2 * 24 * 3600 * 1000,
+            signing_secret: String::new(),
+            shared_cache: false,
+        }
+    }
+}
+
+/// A configuration problem, naming the offending key.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid config `{key}`: {reason}")]
+pub struct ConfigError {
+    pub key: String,
+    pub reason: String,
+}
+
+impl ConfigError {
+    fn new(key: &str, reason: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            reason: reason.into(),
+        }
+    }
+}
+
+impl Config {
+    /// Validate cross-field invariants. Returns every problem found, not just the first.
+    pub fn validate(&self) -> Result<(), Vec<ConfigError>> {
+        let mut errors = Vec::new();
+        let loopback = self.server.bind.ip().is_loopback();
+        match self.security.profile {
+            SecurityProfile::Local if !loopback => errors.push(ConfigError::new(
+                "security.profile",
+                "`local` requires a loopback `server.bind`; use `shared` to expose on a network",
+            )),
+            SecurityProfile::Shared if self.server.api_keys.is_empty() => {
+                errors.push(ConfigError::new(
+                    "server.api_keys",
+                    "the `shared` profile requires at least one API key",
+                ));
+            }
+            _ => {}
+        }
+        for (i, key) in self.server.api_keys.iter().enumerate() {
+            let valid_hex = key.key_sha256.len() == 64
+                && key
+                    .key_sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if !valid_hex {
+                errors.push(ConfigError::new(
+                    &format!("server.api_keys[{i}].key_sha256"),
+                    "must be 64 lowercase hex characters",
+                ));
+            }
+            if key.principal.trim().is_empty() {
+                errors.push(ConfigError::new(
+                    &format!("server.api_keys[{i}].principal"),
+                    "must not be empty",
+                ));
+            }
+        }
+        if self.llm.enabled && self.llm.model.trim().is_empty() {
+            errors.push(ConfigError::new(
+                "llm.model",
+                "must be set when `llm.enabled = true`",
+            ));
+        }
+        if !self.server.public_base_url.starts_with("http://")
+            && !self.server.public_base_url.starts_with("https://")
+        {
+            errors.push(ConfigError::new(
+                "server.public_base_url",
+                "must be an http(s) URL",
+            ));
+        }
+        if self.fetch.allowed_ports.is_empty() {
+            errors.push(ConfigError::new("fetch.allowed_ports", "must not be empty"));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_config_is_valid_local() {
+        let cfg: Config = toml::from_str("").unwrap();
+        assert_eq!(cfg, Config::default());
+        assert!(cfg.validate().is_ok());
+        assert!(cfg.security.ignore_robots_allowed());
+        assert!(!cfg.llm.enabled);
+        assert!(cfg.llm.model.is_empty());
+        assert!(!cfg.llm.zdr_safe, "zdr_safe must never default to true");
+        assert_eq!(cfg.interact.resume_ttl_secs, 600);
+        assert_eq!(cfg.storage.zdr_agent_result_ttl_secs, 86_400);
+    }
+
+    #[test]
+    fn local_profile_rejects_public_bind() {
+        let cfg: Config = toml::from_str("[server]\nbind = \"0.0.0.0:3002\"\n").unwrap();
+        let errs = cfg.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.key == "security.profile"));
+    }
+
+    #[test]
+    fn shared_profile_defaults_forbid_weakening_options() {
+        let cfg: Config = toml::from_str(
+            "[server]\nbind = \"0.0.0.0:3002\"\n[[server.api_keys]]\nprincipal = \"alice\"\n\
+             key_sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
+             [security]\nprofile = \"shared\"\nallow_ignore_robots = true\n",
+        )
+        .unwrap();
+        assert!(cfg.validate().is_ok());
+        assert!(cfg.security.ignore_robots_allowed());
+        assert!(!cfg.security.skip_tls_allowed());
+        assert!(!cfg.security.code_execution_allowed());
+    }
+
+    #[test]
+    fn shared_profile_requires_keys_and_llm_requires_model() {
+        let cfg: Config = toml::from_str(
+            "[server]\nbind = \"0.0.0.0:3002\"\n[security]\nprofile = \"shared\"\n[llm]\nenabled = true\n",
+        )
+        .unwrap();
+        let keys: Vec<_> = cfg
+            .validate()
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        assert!(keys.contains(&"server.api_keys".to_string()));
+        assert!(keys.contains(&"llm.model".to_string()));
+    }
+
+    #[test]
+    fn api_key_record_missing_a_field_is_an_error_not_no_auth() {
+        let missing_hash = "[[server.api_keys]]\nprincipal = \"alice\"\n";
+        assert!(toml::from_str::<Config>(missing_hash).is_err());
+        let missing_principal = "[[server.api_keys]]\nkey_sha256 = \"00\"\n";
+        assert!(toml::from_str::<Config>(missing_principal).is_err());
+    }
+
+    #[test]
+    fn agent_model_overrides_do_not_inherit_zdr_approval() {
+        let cfg: Config = toml::from_str(
+            "[llm]\nzdr_safe = true\nmodel = \"m\"\n[llm.agent_models.spark-2]\nmodel = \"big\"\n",
+        )
+        .unwrap();
+        assert!(cfg.llm.zdr_safe);
+        assert!(!cfg.llm.agent_models["spark-2"].zdr_safe);
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(toml::from_str::<Config>("[server]\nbindd = \"x\"\n").is_err());
+    }
+}

@@ -1,0 +1,14 @@
+//! Internal domain types, error taxonomy and configuration structs for ferrocrawl.
+//!
+//! This crate performs no I/O: no file, environment or network access. Configuration *loading*
+//! lives in the `ferrocrawl` binary; this crate defines the structs and validates them.
+
+pub mod clock;
+pub mod config;
+pub mod error;
+pub mod ids;
+pub mod scrape;
+
+pub use clock::{Clock, SystemClock};
+pub use error::{ErrorCode, FcError, FcResult};
+pub use ids::{JobId, PrincipalId};
