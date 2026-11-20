@@ -1,0 +1,15 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Ostrander Mills opens second kiln
+
+**Brackford, 12 May** — Ostrander Mills, an invented brickworks, today lit its second kiln, doubling capacity to forty thousand bricks a week.
+
+The new kiln recovers waste heat to dry green bricks, cutting gas use per brick by a fifth.
+
+## About Ostrander Mills
+
+Ostrander Mills has made bricks from local clay since 1884.
+
+Media contact: [press office](mailto:press@ostrander.example.test)

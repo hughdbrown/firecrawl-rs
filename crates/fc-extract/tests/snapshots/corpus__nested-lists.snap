@@ -1,0 +1,18 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Packing list for a two-night hike
+
+- Shelter
+  - Tent body and fly
+  - Pegs
+    1. Six aluminium pegs
+    2. Two spare titanium pegs
+- Kitchen
+  - Stove and one gas canister
+  - Long spoon
+- Water filter
+
+3. Check the forecast
+4. Leave a route card with someone

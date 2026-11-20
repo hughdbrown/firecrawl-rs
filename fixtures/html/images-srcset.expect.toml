@@ -1,0 +1,16 @@
+url = "https://fixtures.ferrocrawl.test/photos/saltings.html"
+title = "Photo Essay: Saltings at Dawn"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Photo essay: saltings at dawn",
+    "![Creek at first light](https://fixtures.ferrocrawl.test/photos/creek-800.jpg)",
+    "The main creek, twenty minutes before sunrise.",
+    "![Heron on the mud](https://fixtures.ferrocrawl.test/photos/heron.jpg)",
+    "![Samphire close-up](https://fixtures.ferrocrawl.test/photos/samphire.jpg)",
+]
+must_not_contain = [
+    "base64",
+    "tracking pixel",
+]
+links_include = []

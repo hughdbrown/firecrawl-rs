@@ -1,0 +1,22 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Three-bean chilli for a crowd
+
+Serves twelve, freezes well, and costs less than a takeaway for four.
+
+[Jump to the method](https://fixtures.ferrocrawl.test/recipes/three-bean-chilli.html#method)
+
+## Ingredients
+
+- 2 tins kidney beans
+- 2 tins black beans
+- 1 tin butter beans
+- 3 onions, diced
+
+## Method
+
+1. Soften the onions slowly for fifteen minutes.
+2. Add the spices and cook for one minute.
+3. Add beans and tomatoes and simmer for forty minutes.

@@ -1,0 +1,9 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Tide gauge readings
+
+The chart below is drawn live from the harbour gauge every five minutes.
+
+Readings are provisional until checked by the harbour master.

@@ -1,0 +1,11 @@
+url = "https://fixtures.ferrocrawl.test/rezepte/gruenkohl.html"
+title = "Grünkohl mit Pinkel"
+language = "de"
+client_rendered = false
+must_contain = [
+    "# Grünkohl mit Pinkel",
+    "Für vier Personen braucht man ein Kilo Grünkohl, zwei Zwiebeln und großen Appetit.",
+    "Der Kohl schmeckt erst nach dem ersten Frost richtig süß.",
+]
+must_not_contain = []
+links_include = []

@@ -1,0 +1,13 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Contact the choir
+
+Rehearsals are on Thursdays at seven in the church hall.
+
+[Email the secretary](mailto:secretary@choir.example.test) or [call the hall](tel:+441234567890). Prefer paper? Print this page.
+
+Our [current repertoire](https://fixtures.ferrocrawl.test/choir/repertoire) is online.
+
+inline data link

@@ -1,0 +1,11 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# The quiet return of the water vole
+
+Surveyors walking the upper reaches of the Lynbrook found fresh latrines at eleven of fifteen sites this spring, up from three sites a decade ago.
+
+The recovery follows a mink control programme and the regrading of steep banks into gentle shelves where reeds can establish.
+
+Water voles are easily disturbed, so the exact locations will not be published.

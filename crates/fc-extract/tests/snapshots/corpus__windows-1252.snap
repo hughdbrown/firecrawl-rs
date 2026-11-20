@@ -1,0 +1,12 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Carte d’hiver du café « Le Phare »
+
+Notre crème brûlée à la lavande coûte 6,50 € et se déguste près de la cheminée.
+
+Le chef recommande la soupe à l’oignon gratinée — “un classique”, dit-il.
+
+- Thé à la menthe… 3 €
+- Chocolat chaud épicé 4 €

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Configuring the Queue Client | Lattice Docs</title></head>
+<body>
+<div class="docs-layout">
+  <nav class="docs-sidebar" aria-label="Documentation">
+    <a href="/docs/">Overview</a><a href="/docs/install">Installation guide</a><a href="/docs/queue">Queue client</a>
+  </nav>
+  <main class="docs-content">
+    <nav class="breadcrumbs"><a href="/docs/">Docs</a> / Queue client</nav>
+    <h1>Configuring the queue client</h1>
+    <p>The queue client reads its settings from a builder. Call <code>QueueClient::builder()</code>
+    and chain the options you need before calling <code>connect</code>.</p>
+    <h2>Rust</h2>
+    <pre><code class="language-rust">use lattice::QueueClient;
+
+fn main() -> Result&lt;(), lattice::Error&gt; {
+    let client = QueueClient::builder()
+        .endpoint("tcp://127.0.0.1:7400")
+        .max_in_flight(64)
+        .connect()?;
+    client.publish("jobs", b"hello")?;
+    Ok(())
+}
+</code></pre>
+    <h2>Python</h2>
+    <p>The Python binding mirrors the builder with keyword arguments.</p>
+    <pre class="highlight"><code class="lang-python">from lattice import QueueClient
+
+
+def main():
+    client = QueueClient(endpoint="tcp://127.0.0.1:7400", max_in_flight=64)
+    client.publish("jobs", b"hello")
+</code></pre>
+    <aside class="note"><p>Note: max_in_flight values above 1024 are clamped by the broker.</p></aside>
+    <div class="pagination"><a href="/docs/install">Previous: Installation</a></div>
+  </main>
+</div>
+<footer><p>Lattice documentation is licensed under CC BY 4.0. Built with docgen.</p></footer>
+</body></html>

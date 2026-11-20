@@ -1,0 +1,15 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Letters page: on lighthouses
+
+Last week a reader wrote in about automated lights. Here is the exchange in full.
+
+> The keepers left in 1987, and the lamp has not missed a single night since.
+>
+> > Not a single night? I recall a fog in the winter of 1991.
+>
+> Fog is not darkness, sir.
+
+Correspondence on this topic is now closed.

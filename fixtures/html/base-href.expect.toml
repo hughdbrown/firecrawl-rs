@@ -1,0 +1,17 @@
+url = "https://fixtures.ferrocrawl.test/mirror/handbook/chapter-4.html"
+title = "Volunteer Handbook: Chapter 4"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Chapter 4: Running a beach clean",
+    "[safety briefing](https://static.fixtures.ferrocrawl.test/handbook/v2/safety.html)",
+    "[tally sheet](https://static.fixtures.ferrocrawl.test/handbook/forms/tally-sheet.pdf)",
+    "[the insurance policy](https://static.fixtures.ferrocrawl.test/policies/insurance.html)",
+    "![Volunteers with litter pickers](https://static.fixtures.ferrocrawl.test/handbook/v2/images/litter-pick.jpg)",
+]
+must_not_contain = []
+links_include = [
+    "https://static.fixtures.ferrocrawl.test/handbook/v2/safety.html",
+    "https://static.fixtures.ferrocrawl.test/handbook/forms/tally-sheet.pdf",
+    "https://forum.fixtures.ferrocrawl.test/t/beach",
+]

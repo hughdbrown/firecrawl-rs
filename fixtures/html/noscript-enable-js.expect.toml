@@ -1,0 +1,10 @@
+url = "https://fixtures.ferrocrawl.test/console/"
+title = "Fleetview Console"
+language = "en"
+client_rendered = true
+must_contain = []
+must_not_contain = [
+    "requires JavaScript",
+    "enable JavaScript",
+]
+links_include = []

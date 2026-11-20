@@ -1,0 +1,21 @@
+url = "https://fixtures.ferrocrawl.test/recipes/three-bean-chilli.html"
+title = "Three-Bean Chilli for a Crowd"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Three-bean chilli for a crowd",
+    "Serves twelve, freezes well, and costs less than a takeaway for four.",
+    "## Ingredients",
+    "- 2 tins kidney beans",
+    "## Method",
+    "1. Soften the onions slowly for fifteen minutes.",
+    "3. Add beans and tomatoes and simmer for forty minutes.",
+]
+must_not_contain = [
+    "stores crumbs of data",
+    "Golden Ladle",
+    "I added chocolate",
+    "invented for testing",
+    "@type",
+]
+links_include = []

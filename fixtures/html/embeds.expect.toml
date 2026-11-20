@@ -1,0 +1,19 @@
+url = "https://fixtures.ferrocrawl.test/harbour/tides.html"
+title = "Tide Gauge Dashboard Embed"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Tide gauge readings",
+    "The chart below is drawn live from the harbour gauge every five minutes.",
+    "Readings are provisional until checked by the harbour master.",
+]
+must_not_contain = [
+    "does not support frames",
+    "tide curve svg",
+    "svg label text",
+    "Canvas fallback text",
+    "Legacy plugin fallback",
+    "tide.swf",
+    "widgets.example.test",
+]
+links_include = []

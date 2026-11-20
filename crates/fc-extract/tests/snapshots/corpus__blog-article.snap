@@ -1,0 +1,19 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Why Our Sourdough Starter Took Three Weeks
+
+By Imogen Vale, filed under fermentation
+
+Our kitchen sits at a stubborn fifteen degrees through most of the winter, and the starter noticed long before we did. For the first nine days the jar produced nothing but a faint smell of wet paper.
+
+## The first week
+
+We fed the culture twice a day with equal weights of rye flour and water. Bubbles appeared on day four and vanished on day five, which is the classic false start that fools so many bakers.
+
+Moving the jar onto the shelf above the refrigerator raised its temperature by four degrees, and that single change did more than any change of flour.
+
+## What finally worked
+
+By the third week the starter doubled reliably within eight hours. The [rye ratio notes](https://fixtures.ferrocrawl.test/notes/rye-ratios) explain the feeding schedule we settled on.

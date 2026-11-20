@@ -1,0 +1,15 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+## [Moth trapping on a warm night](https://fixtures.ferrocrawl.test/posts/moths)
+
+Sixty-one species in one trap, including a convolvulus hawk-moth.
+
+## [The first ground frost](https://fixtures.ferrocrawl.test/posts/frost)
+
+Grass minimum thermometers and why they read low.
+
+## [Fungi after rain](https://fixtures.ferrocrawl.test/posts/fungi)
+
+Waxcaps returned to the churchyard lawn after a ten year gap.

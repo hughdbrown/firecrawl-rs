@@ -1,0 +1,9 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+Repair cafe opening hours
+
+We meet on the first Saturday of each month from ten until one in the library annexe. Bring one broken item per visit so everyone gets a turn.
+
+Electrical repairs are PAT tested before they leave the table. We cannot repair microwaves or anything containing a refrigerant.

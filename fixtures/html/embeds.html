@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tide Gauge Dashboard Embed</title></head>
+<body><main>
+<h1>Tide gauge readings</h1>
+<p>The chart below is drawn live from the harbour gauge every five minutes.</p>
+<iframe src="https://widgets.example.test/tide?id=7" title="Tide widget">Your browser does not support frames</iframe>
+<svg width="200" height="100"><title>tide curve svg</title><path d="M0 50 Q 50 0 100 50 T 200 50"/><text x="10" y="20">svg label text</text></svg>
+<canvas id="tide-canvas">Canvas fallback text</canvas>
+<object data="/legacy/tide.swf">Legacy plugin fallback</object>
+<embed src="/legacy/tide.swf">
+<p>Readings are provisional until checked by the harbour master.</p>
+</main></body></html>

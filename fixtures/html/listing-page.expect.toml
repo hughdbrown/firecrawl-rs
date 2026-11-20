@@ -1,0 +1,18 @@
+url = "https://fixtures.ferrocrawl.test/fieldnotes/"
+title = "Field Notes - All Posts"
+language = "en"
+client_rendered = false
+must_contain = [
+    "## [Moth trapping on a warm night](https://fixtures.ferrocrawl.test/posts/moths)",
+    "Sixty-one species in one trap, including a convolvulus hawk-moth.",
+    "Grass minimum thermometers and why they read low.",
+    "Waxcaps returned to the churchyard lawn after a ten year gap.",
+]
+must_not_contain = [
+    "About the authors",
+    "test fixture blog",
+]
+links_include = [
+    "https://fixtures.ferrocrawl.test/posts/moths",
+    "https://fixtures.ferrocrawl.test/page/2",
+]

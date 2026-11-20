@@ -1,0 +1,20 @@
+url = "https://fixtures.ferrocrawl.test/society/allotments/index.html"
+title = "Allotment Society Index"
+language = "en"
+client_rendered = false
+must_contain = [
+    "[Plot rules](https://fixtures.ferrocrawl.test/society/allotments/rules.html)",
+    "[Waiting list](https://fixtures.ferrocrawl.test/society/allotments/waiting-list.html?sort=date)",
+    "[February minutes](https://fixtures.ferrocrawl.test/society/minutes/2026-02.html)",
+    "[Site map](https://cdn.fixtures.ferrocrawl.test/maps/site.pdf)",
+    "There are forty-two plots, of which six are currently vacant.",
+]
+must_not_contain = []
+links_include = [
+    "https://fixtures.ferrocrawl.test/society/allotments/rules.html",
+    "https://fixtures.ferrocrawl.test/society/allotments/waiting-list.html?sort=date",
+    "https://fixtures.ferrocrawl.test/society/minutes/2026-02.html",
+    "https://fixtures.ferrocrawl.test/shop/seeds",
+    "https://cdn.fixtures.ferrocrawl.test/maps/site.pdf",
+    "https://fixtures.ferrocrawl.test/society/allotments/rules.html#water",
+]

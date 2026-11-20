@@ -1,0 +1,14 @@
+url = "https://fixtures.ferrocrawl.test/intl/sokutei.html"
+title = "測定のお知らせ"
+language = "ja"
+client_rendered = false
+must_contain = [
+    "# 測定のお知らせ",
+    "来月、川の水位を測定します。",
+    "集合場所は橋の北側です。",
+]
+must_not_contain = [
+    "トップページ",
+    "著作権表示なし",
+]
+links_include = []

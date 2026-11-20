@@ -1,0 +1,14 @@
+url = "https://fixtures.ferrocrawl.test/community/repair-cafe.html"
+title = "Repair Cafe Opening Hours"
+client_rendered = false
+must_contain = [
+    "Repair cafe opening hours",
+    "We meet on the first Saturday of each month from ten until one",
+    "We cannot repair microwaves or anything containing a refrigerant.",
+]
+must_not_contain = [
+    "Events calendar",
+    "Donate spare parts",
+    "run by volunteers since 2019",
+]
+links_include = []

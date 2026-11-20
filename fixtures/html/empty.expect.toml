@@ -1,0 +1,7 @@
+url = "https://fixtures.ferrocrawl.test/misc/empty.html"
+title = "Nothing Here"
+language = "en"
+client_rendered = false
+must_contain = []
+must_not_contain = []
+links_include = []

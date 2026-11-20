@@ -1,0 +1,29 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Level one heading
+
+Body under one.
+
+## Level two heading
+
+Body under two.
+
+### Level three heading
+
+Body under three.
+
+#### Level four heading
+
+Body under four.
+
+##### Level five heading
+
+Body under five.
+
+###### Level six heading
+
+Body under six.
+
+## Heading with *emphasis* and `code`

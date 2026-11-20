@@ -1,0 +1,15 @@
+url = "https://fixtures.ferrocrawl.test/intl/cafe-carte.html"
+title = "Café « Le Phare » – Carte d’hiver"
+language = "fr"
+client_rendered = false
+must_contain = [
+    "# Carte d’hiver du café « Le Phare »",
+    "Notre crème brûlée à la lavande coûte 6,50 €",
+    "“un classique”",
+    "- Thé à la menthe… 3 €",
+]
+must_not_contain = [
+    "Accueil du café",
+    "fictif",
+]
+links_include = []

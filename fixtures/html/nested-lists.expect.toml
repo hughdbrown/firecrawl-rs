@@ -1,0 +1,12 @@
+url = "https://fixtures.ferrocrawl.test/lists/hike.html"
+title = "Packing List for a Two-Night Hike"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Packing list for a two-night hike",
+    "- Shelter\n  - Tent body and fly\n  - Pegs\n    1. Six aluminium pegs\n    2. Two spare titanium pegs",
+    "- Kitchen\n  - Stove and one gas canister\n  - Long spoon\n- Water filter",
+    "3. Check the forecast\n4. Leave a route card with someone",
+]
+must_not_contain = []
+links_include = []

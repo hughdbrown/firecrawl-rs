@@ -1,0 +1,37 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Configuring the queue client
+
+The queue client reads its settings from a builder. Call `QueueClient::builder()` and chain the options you need before calling `connect`.
+
+## Rust
+
+```rust
+use lattice::QueueClient;
+
+fn main() -> Result<(), lattice::Error> {
+    let client = QueueClient::builder()
+        .endpoint("tcp://127.0.0.1:7400")
+        .max_in_flight(64)
+        .connect()?;
+    client.publish("jobs", b"hello")?;
+    Ok(())
+}
+```
+
+## Python
+
+The Python binding mirrors the builder with keyword arguments.
+
+```python
+from lattice import QueueClient
+
+
+def main():
+    client = QueueClient(endpoint="tcp://127.0.0.1:7400", max_in_flight=64)
+    client.publish("jobs", b"hello")
+```
+
+Note: max\_in\_flight values above 1024 are clamped by the broker.

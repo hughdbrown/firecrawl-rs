@@ -1,0 +1,24 @@
+[package]
+name = "fc-extract-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not a member of the main workspace: cargo-fuzz needs nightly and its own lockfile.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fc-extract = { path = ".." }
+url = "2.5.8"
+
+[[bin]]
+name = "clean_and_markdown"
+path = "fuzz_targets/clean_and_markdown.rs"
+test = false
+doc = false
+bench = false

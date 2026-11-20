@@ -1,0 +1,28 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Marsh Harrier Island
+
+**Marsh Harrier Island** is a fictional tidal island used in ferrocrawl test fixtures. It covers roughly 340 hectares of salt marsh and shingle.
+
+Breeding pairs by survey year
+
+| Species       | 2024         | 2025 |
+| ------------- | ------------ | ---- |
+| Marsh harrier | 4            | 6    |
+| Avocet        | 31           | 28   |
+| Little tern   | not surveyed |      |
+
+## Access
+
+The causeway floods twice daily. Visitors cross only within two hours of low water.
+
+| Tide state | Causeway |
+| ---------- | -------- |
+| Low water  | Open     |
+| High water | Closed   |
+
+Retrieved from Fieldwiki permanent link
+
+Categories: Islands, Nature reserves

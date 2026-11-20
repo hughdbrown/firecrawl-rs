@@ -1,0 +1,32 @@
+url = "https://fixtures.ferrocrawl.test/news/2026/03/tidal-barrier.html"
+title = "Harbour Council Approves Tidal Barrier Study | The Eastmarsh Gazette"
+language = "en-GB"
+client_rendered = false
+must_contain = [
+    "# Harbour council approves tidal barrier study",
+    "Councillors voted nine to two on Tuesday evening to commission a feasibility study",
+    "support eleven local businesses",
+    "> We cannot keep sandbagging the quay every spring tide.",
+    "A report is expected before the autumn recess.",
+]
+must_not_contain = [
+    "We use cookies",
+    "Accept all cookies",
+    "Kettleworth Kitchens",
+    "Quillbank savings",
+    "Share on Chirp",
+    "Related stories",
+    "Ferry operator raises fares",
+    "Reader comments",
+    "waste of ratepayers",
+    "morning briefing",
+    "Subscribe for 1 pound",
+    "free articles this month",
+    "registered in the made-up county",
+    "Search the Gazette",
+    "Breaking: ferry timetable",
+]
+links_include = [
+    "https://fixtures.ferrocrawl.test/news/ferry",
+    "https://share.example.test/?u=1",
+]

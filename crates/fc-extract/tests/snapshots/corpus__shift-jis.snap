@@ -1,0 +1,9 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# 測定のお知らせ
+
+来月、川の水位を測定します。参加者は長靴を持参してください。
+
+集合場所は橋の北側です。雨天の場合は中止とします。

@@ -1,0 +1,15 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Seedlings keep falling over
+
+Every tray of tomato seedlings I start grows tall and thin, then collapses at the soil line after about ten days. The compost is new and I water from below. What am I doing wrong here?
+
+fennel
+
+Collapsing at the soil line sounds like damping off, a fungal problem. Sterilise the trays, use fresh seed compost and give the seedlings moving air from a small fan for a few hours a day.
+
+marigold\_mike
+
+Thank you. I moved the trays off the radiator, sprinkled a little sand on the surface and the new sowing is standing up straight after two weeks. The fan made a big difference too.

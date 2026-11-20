@@ -1,0 +1,25 @@
+url = "https://fixtures.ferrocrawl.test/blog/sourdough-starter.html"
+title = "Why Our Sourdough Starter Took Three Weeks"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Why Our Sourdough Starter Took Three Weeks",
+    "Our kitchen sits at a stubborn fifteen degrees through most of the winter",
+    "## The first week",
+    "Moving the jar onto the shelf above the refrigerator raised its temperature by four degrees",
+    "[rye ratio notes](https://fixtures.ferrocrawl.test/notes/rye-ratios)",
+    "By the third week the starter doubled reliably within eight hours.",
+]
+must_not_contain = [
+    "Front page",
+    "About the authors",
+    "Share this post",
+    "Popular this month",
+    "weekly newsletter",
+    "copyright Crumb and Crust",
+    "analytics",
+]
+links_include = [
+    "https://fixtures.ferrocrawl.test/notes/rye-ratios",
+    "https://fixtures.ferrocrawl.test/archive/",
+]

@@ -1,0 +1,24 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+![Fernhill kettle front view](https://fixtures.ferrocrawl.test/img/kettle-front.jpg)
+
+# Fernhill Trail Kettle 1.2 L
+
+\$39.00
+
+A hard-anodised aluminium kettle with a folding handle that locks flat against the lid. It boils one litre in under four minutes on a typical canister stove.
+
+Add to basket
+
+## Specifications
+
+| Capacity | 1.2 L              |
+| -------- | ------------------ |
+| Weight   | 210 g              |
+| Material | Anodised aluminium |
+
+## Customer reviews
+
+Rated 4.6 out of 5 by 87 campers.

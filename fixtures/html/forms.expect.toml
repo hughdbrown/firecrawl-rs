@@ -1,0 +1,17 @@
+url = "https://fixtures.ferrocrawl.test/studio/book.html"
+title = "Book a Pottery Taster Session"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Book a pottery taster session",
+    "Taster sessions last two hours and include clay, glazing and one firing.",
+    "Wheel throwing",
+    "Hand building",
+    "We reply to every request within two working days.",
+]
+must_not_contain = [
+    "f00dfeed",
+    "csrf_token",
+    "Search the studio",
+]
+links_include = []

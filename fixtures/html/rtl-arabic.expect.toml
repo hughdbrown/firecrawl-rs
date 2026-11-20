@@ -1,0 +1,14 @@
+url = "https://fixtures.ferrocrawl.test/ar/garden.html"
+title = "دليل الحديقة المنزلية"
+language = "ar"
+client_rendered = false
+must_contain = [
+    "# دليل الحديقة المنزلية",
+    "ازرع النعناع في مكان مشمس",
+    "1. النعناع\n2. الريحان",
+]
+must_not_contain = [
+    "الصفحة الرئيسية للموقع",
+    "جميع الحقوق",
+]
+links_include = []

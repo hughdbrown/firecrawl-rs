@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Backing Up a Raspberry Pi SD Card</title></head>
+<body>
+<div class="sidebar-toc"><nav><a href="#prep">Preparation</a><a href="#copy">Copying the image</a></nav></div>
+<article>
+<h1>Backing up a Raspberry Pi SD card</h1>
+<p>Power the Pi down and move the card to a laptop. Find the device name first:</p>
+<pre><code class="language-shell">$ lsblk -o NAME,SIZE,MODEL
+sdb      29.7G  SD Card Reader
+</code></pre>
+<p>Then copy the whole device with <code>dd</code>, compressing as it goes:</p>
+<pre><code class="language-bash">sudo dd if=/dev/sdb bs=4M status=progress | gzip &gt; pi-backup.img.gz</code></pre>
+<p>A 32 GB card takes about twenty minutes over USB 3.</p>
+<pre>Plain preformatted text
+   keeps   its   spacing</pre>
+</article>
+</body></html>

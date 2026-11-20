@@ -1,0 +1,16 @@
+url = "https://fixtures.ferrocrawl.test/press/kiln-two.html"
+title = "Press Release: Ostrander Mills Opens Second Kiln"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Ostrander Mills opens second kiln",
+    "**Brackford, 12 May**",
+    "today lit its second kiln, doubling capacity to forty thousand bricks a week.",
+    "The new kiln recovers waste heat to dry green bricks, cutting gas use per brick by a fifth.",
+    "## About Ostrander Mills",
+]
+must_not_contain = [
+    "Ostrander Mills newsroom",
+    "No bricks were harmed",
+]
+links_include = []

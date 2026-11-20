@@ -1,0 +1,14 @@
+url = "https://fixtures.ferrocrawl.test/hobby/railway.html"
+title = "Uncle Bert's Model Railway Page"
+client_rendered = false
+must_contain = [
+    "# My 00 gauge layout",
+    "The layout is eight feet by four and represents a fictional branch line in 1958.",
+    "Track is laid on cork, and the station building is scratch built from card.",
+    "Tank engine 4612",
+]
+must_not_contain = [
+    "Sign my guestbook",
+    "Best viewed at 800 by 600",
+]
+links_include = []

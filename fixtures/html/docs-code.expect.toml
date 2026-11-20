@@ -1,0 +1,22 @@
+url = "https://fixtures.ferrocrawl.test/docs/queue-client.html"
+title = "Configuring the Queue Client | Lattice Docs"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Configuring the queue client",
+    "`QueueClient::builder()`",
+    "```rust\nuse lattice::QueueClient;",
+    "fn main() -> Result<(), lattice::Error> {",
+    "```python\nfrom lattice import QueueClient\n\n\ndef main():",
+    "The Python binding mirrors the builder with keyword arguments.",
+    "values above 1024 are clamped by the broker",
+]
+must_not_contain = [
+    "Installation guide",
+    "Built with docgen",
+    "Docs / Queue client",
+    "Previous: Installation",
+]
+links_include = [
+    "https://fixtures.ferrocrawl.test/docs/install",
+]

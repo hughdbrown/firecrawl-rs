@@ -1,0 +1,16 @@
+url = "https://fixtures.ferrocrawl.test/ref/rope-glossary.html"
+title = "Glossary of Rope Terms"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Glossary of rope terms",
+    "Bight",
+    "A loop formed by folding the rope back on itself without crossing.",
+    "Standing part",
+    "The end of the rope that moves while the knot is being tied.",
+    "Binding wrapped around a rope end to stop fraying.",
+]
+must_not_contain = [
+    "Knot Club home",
+]
+links_include = []

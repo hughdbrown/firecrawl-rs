@@ -1,0 +1,25 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Backing up a Raspberry Pi SD card
+
+Power the Pi down and move the card to a laptop. Find the device name first:
+
+```shell
+$ lsblk -o NAME,SIZE,MODEL
+sdb      29.7G  SD Card Reader
+```
+
+Then copy the whole device with `dd`, compressing as it goes:
+
+```bash
+sudo dd if=/dev/sdb bs=4M status=progress | gzip > pi-backup.img.gz
+```
+
+A 32 GB card takes about twenty minutes over USB 3.
+
+```
+Plain preformatted text
+   keeps   its   spacing
+```

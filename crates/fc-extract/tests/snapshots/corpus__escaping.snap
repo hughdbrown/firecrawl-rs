@@ -1,0 +1,23 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Escaping torture test
+
+Multiply 2 \* 3 \* 4 and keep snake\_case\_names intact.
+
+Comparisons: 1 < 2 and 5 > 4, and a pipe | between words.
+
+Inline code keeps `a * b_c <tag> | x` literally.
+
+\[not a link\] and #not-a-heading in the middle.
+
+\# looks like a heading but is a paragraph
+
+\- looks like a bullet
+
+A backslash \\ and backtick \` in prose.
+
+| Expression | Meaning |
+| ---------- | ------- |
+| a \| b     | either  |

@@ -1,0 +1,12 @@
+url = "https://fixtures.ferrocrawl.test/misc/malformed.html"
+title = "Unclosed tags everywhere"
+client_rendered = false
+must_contain = [
+    "# A page written in a hurry",
+    "This paragraph never closes its tag, and neither does the heading above it.",
+    "- First loose item\n- Second loose item",
+    "| cell without end | another cell |",
+    "Final words after the table, still in a hurry.",
+]
+must_not_contain = []
+links_include = []

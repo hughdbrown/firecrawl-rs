@@ -1,0 +1,11 @@
+url = "https://fixtures.ferrocrawl.test/app/"
+title = "Tallyboard"
+language = "en"
+client_rendered = true
+must_contain = []
+must_not_contain = [
+    "function m1",
+    "enable JavaScript",
+    "render(e.props)",
+]
+links_include = []

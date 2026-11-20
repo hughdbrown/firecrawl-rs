@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Book a Pottery Taster Session</title></head>
+<body>
+<header><form role="search" action="/search"><input name="q" aria-label="Search the studio site"><button>Search the studio</button></form></header>
+<main>
+<h1>Book a pottery taster session</h1>
+<p>Taster sessions last two hours and include clay, glazing and one firing.</p>
+<form action="/book" method="post">
+<input type="hidden" name="csrf_token" value="f00dfeed">
+<label for="name">Your name</label> <input id="name" name="name">
+<label for="date">Preferred date</label> <input id="date" type="date" name="date">
+<fieldset><legend>Session type</legend>
+<label><input type="radio" name="t" value="wheel"> Wheel throwing</label>
+<label><input type="radio" name="t" value="hand"> Hand building</label></fieldset>
+<button type="submit">Request a place</button>
+</form>
+<p>We reply to every request within two working days.</p>
+</main></body></html>

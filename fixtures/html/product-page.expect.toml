@@ -1,0 +1,25 @@
+url = "https://fixtures.ferrocrawl.test/shop/p/fernhill-kettle"
+title = "Fernhill Trail Kettle 1.2 L - Outfitters of Nowhere"
+language = "en-US"
+client_rendered = false
+must_contain = [
+    "# Fernhill Trail Kettle 1.2 L",
+    "$39.00",
+    "It boils one litre in under four minutes on a typical canister stove.",
+    "## Specifications",
+    "| Capacity | 1.2 L              |",
+    "| Weight   | 210 g              |",
+    "![Fernhill kettle front view](https://fixtures.ferrocrawl.test/img/kettle-front.jpg)",
+    "Rated 4.6 out of 5 by 87 campers.",
+]
+must_not_contain = [
+    "Cart (0)",
+    "You may also like",
+    "Enamel camp mug",
+    "Free shipping on orders",
+    "Camp kitchen",
+    "Slate",
+]
+links_include = [
+    "https://fixtures.ferrocrawl.test/p/mug",
+]

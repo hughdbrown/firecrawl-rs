@@ -1,0 +1,22 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Changelog
+
+## 1.4.0
+
+- Added the `--dry-run` flag to `pebble sync`.
+- Config files may now use TOML.
+
+## 1.3.2
+
+- Fixed a crash when the cache directory was a symlink.
+
+## 1.3.1
+
+Security release: tokens are no longer written to the debug log.
+
+- - -
+
+Older releases are listed in the [changelog archive](https://fixtures.ferrocrawl.test/changelog/archive).

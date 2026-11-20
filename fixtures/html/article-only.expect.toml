@@ -1,0 +1,17 @@
+url = "https://fixtures.ferrocrawl.test/nature/water-vole.html"
+title = "The Quiet Return of the Water Vole"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# The quiet return of the water vole",
+    "found fresh latrines at eleven of fifteen sites this spring",
+    "The recovery follows a mink control programme",
+    "Water voles are easily disturbed, so the exact locations will not be published.",
+]
+must_not_contain = [
+    "Report a sighting",
+    "Volunteer of the month",
+    "bat walk",
+    "fictional charity",
+]
+links_include = []

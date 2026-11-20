@@ -1,0 +1,13 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# My 00 gauge layout
+
+The layout is eight feet by four and represents a fictional branch line in 1958.
+
+Track is laid on cork, and the station building is scratch built from card.
+
+| Locomotive       | Livery      |
+| ---------------- | ----------- |
+| Tank engine 4612 | Lined green |

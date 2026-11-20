@@ -1,0 +1,11 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Chapter 4: Running a beach clean
+
+Before the clean, read the [safety briefing](https://static.fixtures.ferrocrawl.test/handbook/v2/safety.html) and download the [tally sheet](https://static.fixtures.ferrocrawl.test/handbook/forms/tally-sheet.pdf). Group leaders should also review [the insurance policy](https://static.fixtures.ferrocrawl.test/policies/insurance.html).
+
+![Volunteers with litter pickers](https://static.fixtures.ferrocrawl.test/handbook/v2/images/litter-pick.jpg)
+
+Questions go to the [volunteer forum](https://forum.fixtures.ferrocrawl.test/t/beach).

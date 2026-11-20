@@ -1,0 +1,19 @@
+url = "https://fixtures.ferrocrawl.test/pebble/changelog.html"
+title = "Changelog - Pebble CLI"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Changelog",
+    "## 1.4.0",
+    "- Added the `--dry-run` flag to `pebble sync`.",
+    "- Config files may now use TOML.",
+    "## 1.3.2",
+    "Fixed a crash when the cache directory was a symlink.",
+    "Security release: tokens are no longer written to the debug log.",
+    "- - -",
+    "[changelog archive](https://fixtures.ferrocrawl.test/changelog/archive)",
+]
+must_not_contain = [
+    "Documentation home",
+]
+links_include = []

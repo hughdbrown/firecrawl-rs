@@ -1,0 +1,19 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Glossary of rope terms
+
+Bight
+
+A loop formed by folding the rope back on itself without crossing.
+
+Standing part
+
+The inactive length of rope that is not used to tie the knot.
+
+Working end
+
+The end of the rope that moves while the knot is being tied.
+
+WhippingBinding wrapped around a rope end to stop fraying.

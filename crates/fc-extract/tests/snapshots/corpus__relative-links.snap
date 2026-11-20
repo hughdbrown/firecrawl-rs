@@ -1,0 +1,18 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Allotment society index
+
+- [Plot rules](https://fixtures.ferrocrawl.test/society/allotments/rules.html)
+- [Waiting list](https://fixtures.ferrocrawl.test/society/allotments/waiting-list.html?sort=date)
+- [February minutes](https://fixtures.ferrocrawl.test/society/minutes/2026-02.html)
+- [Seed shop](https://fixtures.ferrocrawl.test/shop/seeds)
+- [Site map](https://cdn.fixtures.ferrocrawl.test/maps/site.pdf)
+- [Jump to plot list](https://fixtures.ferrocrawl.test/society/allotments/index.html#plots)
+- [Water rules](https://fixtures.ferrocrawl.test/society/allotments/rules.html#water)
+- [Plot rules again](https://fixtures.ferrocrawl.test/society/allotments/rules.html)
+
+## Plots
+
+There are forty-two plots, of which six are currently vacant.

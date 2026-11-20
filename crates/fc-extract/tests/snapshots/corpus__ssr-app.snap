@@ -1,0 +1,14 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Tram line 4 timetable
+
+Trams run every eight minutes between Docklands and Ferry Lane from early morning until just after midnight, with a reduced service on public holidays.
+
+| Stop       | First tram | Last tram |
+| ---------- | ---------- | --------- |
+| Docklands  | 05:32      | 00:14     |
+| Ferry Lane | 05:58      | 00:40     |
+
+Step-free access is available at every stop on the line.

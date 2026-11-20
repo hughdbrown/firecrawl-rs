@@ -1,0 +1,16 @@
+url = "https://fixtures.ferrocrawl.test/letters/lighthouses.html"
+title = "Letters Page: On Lighthouses"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Letters page: on lighthouses",
+    "> The keepers left in 1987, and the lamp has not missed a single night since.",
+    "> > Not a single night? I recall a fog in the winter of 1991.",
+    "> Fog is not darkness, sir.",
+    "Correspondence on this topic is now closed.",
+]
+must_not_contain = [
+    "Letters Weekly front page",
+    "invented publication",
+]
+links_include = []

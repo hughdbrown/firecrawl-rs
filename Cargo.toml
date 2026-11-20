@@ -98,6 +98,7 @@ metrics-exporter-prometheus = { version = "0.18", default-features = false }
 
 # html / text
 scraper = "0.29"
+ego-tree = "0.11.1" # scraper's tree type; fc-extract walks it directly
 lol_html = "3.0"
 htmd = "0.6"
 dom_smoothie = "0.19"

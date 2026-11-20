@@ -1,0 +1,21 @@
+url = "https://fixtures.ferrocrawl.test/wiki/Marsh_Harrier_Island"
+title = "Marsh Harrier Island - Fieldwiki"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Marsh Harrier Island",
+    "is a fictional tidal island used in ferrocrawl test fixtures",
+    "Breeding pairs by survey year",
+    "| Species       | 2024         | 2025 |",
+    "| Marsh harrier | 4            | 6    |",
+    "| Little tern   | not surveyed |      |",
+    "| Tide state | Causeway |",
+    "| High water | Closed   |",
+    "## Access",
+]
+must_not_contain = [
+    "Log in to Fieldwiki",
+    "Random article",
+    "made-up licence",
+]
+links_include = []

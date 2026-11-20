@@ -1,0 +1,13 @@
+url = "https://fixtures.ferrocrawl.test/he/trains.html"
+title = "לוח הרכבות העירוני"
+language = "he"
+client_rendered = false
+must_contain = [
+    "# לוח הרכבות העירוני",
+    "הרכבת הראשונה יוצאת בשעה שש בבוקר",
+    "(קו 7, רציף ABC-123)",
+]
+must_not_contain = [
+    "דף הבית של האתר",
+]
+links_include = []

@@ -1,0 +1,17 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Book a pottery taster session
+
+Taster sessions last two hours and include clay, glazing and one firing.
+
+Your name Preferred date
+
+Session type
+
+ Wheel throwing Hand building
+
+Request a place
+
+We reply to every request within two working days.

@@ -1,0 +1,15 @@
+url = "https://fixtures.ferrocrawl.test/howto/pi-backup.html"
+title = "Backing Up a Raspberry Pi SD Card"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Backing up a Raspberry Pi SD card",
+    "```shell\n$ lsblk -o NAME,SIZE,MODEL\nsdb      29.7G  SD Card Reader\n```",
+    "```bash\nsudo dd if=/dev/sdb bs=4M status=progress | gzip > pi-backup.img.gz\n```",
+    "with `dd`, compressing as it goes",
+    "```\nPlain preformatted text\n   keeps   its   spacing\n```",
+]
+must_not_contain = [
+    "Copying the image",
+]
+links_include = []

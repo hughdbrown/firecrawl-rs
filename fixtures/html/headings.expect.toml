@@ -1,0 +1,15 @@
+url = "https://fixtures.ferrocrawl.test/ref/headings.html"
+title = "Heading Levels Reference"
+language = "en"
+client_rendered = false
+must_contain = [
+    "# Level one heading",
+    "## Level two heading",
+    "### Level three heading",
+    "#### Level four heading",
+    "##### Level five heading",
+    "###### Level six heading",
+    "## Heading with *emphasis* and `code`",
+]
+must_not_contain = []
+links_include = []

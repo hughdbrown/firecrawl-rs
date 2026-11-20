@@ -1,0 +1,15 @@
+url = "https://fixtures.ferrocrawl.test/ref/escaping.html"
+title = "Escaping Torture Test"
+language = "en"
+client_rendered = false
+must_contain = [
+    "Multiply 2 \\* 3 \\* 4 and keep snake\\_case\\_names intact.",
+    "a pipe | between words",
+    "`a * b_c <tag> | x`",
+    "\\[not a link\\]",
+    "\\# looks like a heading but is a paragraph",
+    "\\- looks like a bullet",
+    "| a \\| b     | either  |",
+]
+must_not_contain = []
+links_include = []

@@ -1,0 +1,15 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Harbour council approves tidal barrier study
+
+Eastmarsh, 3 March
+
+Councillors voted nine to two on Tuesday evening to commission a feasibility study for a tidal barrier across the mouth of the harbour, ending two years of debate.
+
+The study will examine three possible alignments and their effect on the oyster beds that support eleven local businesses.
+
+> We cannot keep sandbagging the quay every spring tide.
+
+A report is expected before the autumn recess.

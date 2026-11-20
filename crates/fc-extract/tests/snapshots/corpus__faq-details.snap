@@ -1,0 +1,17 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+# Library card questions
+
+Who can join the library?
+
+Anyone who lives, works or studies in the borough can join for free.
+
+How many books can I borrow?
+
+Adults may borrow up to twelve items at once for three weeks.
+
+What if I lose my card?
+
+Replacement cards cost two pounds and are issued at any branch.

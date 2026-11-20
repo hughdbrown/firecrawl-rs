@@ -1,0 +1,19 @@
+---
+source: crates/fc-extract/tests/corpus.rs
+expression: markdown_for(f)
+---
+Back to the index page
+
+# A page written in a hurry
+
+This paragraph never closes its tag, and neither does the heading above it.
+
+The second paragraph has **bold text that *overlaps*** *italic text* badly.
+
+- First loose item
+- Second loose item
+
+| cell without end | another cell |
+| ---------------- | ------------ |
+
+Final words after the table, still in a hurry.
