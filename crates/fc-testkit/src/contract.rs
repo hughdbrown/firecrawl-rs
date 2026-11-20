@@ -4,10 +4,14 @@
 //! OpenAPI 3.0 schemas are converted to JSON Schema: `nullable` becomes a `null` alternative and
 //! `oneOf` is relaxed to `anyOf` (upstream unions overlap, e.g. scrape vs. Alexandria scrape
 //! responses). `format` keywords are not asserted.
+//!
+//! Union (`anyOf`) failures are flattened to their branch violations, so every violation names
+//! the offending instance path instead of hiding behind one aggregate message.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use jsonschema::error::{ValidationError, ValidationErrorKind};
 use serde_json::{Map, Value, json};
 
 /// A loaded contract (one API version).
@@ -78,7 +82,8 @@ impl Contract {
         Some(schema.clone())
     }
 
-    /// Validate `body` against the response schema. Returns the list of violations.
+    /// Validate `body` against the response schema. Returns one violation per failed leaf, each
+    /// naming the offending instance path (`anyOf` failures are flattened to their branches).
     ///
     /// # Panics
     /// If the operation/status has no schema in the contract (a test bug, not a pass).
@@ -87,14 +92,55 @@ impl Contract {
         let schema = self
             .response_schema(method, path, status)
             .unwrap_or_else(|| panic!("contract has no {status} schema for {method} {path}"));
-        let root = json!({ "components": self.components, "anyOf": [convert(schema)] });
+        let root = with_components(convert(schema), &self.components);
         let validator = jsonschema::validator_for(&root).unwrap_or_else(|e| {
             panic!("contract schema for {method} {path} does not compile: {e}")
         });
-        validator
-            .iter_errors(body)
-            .map(|e| format!("{} at {}", e, e.instance_path()))
-            .collect()
+        let mut violations = Vec::new();
+        for error in validator.iter_errors(body) {
+            flatten_violation(&error, &mut violations);
+        }
+        violations
+    }
+}
+
+/// Put `components` next to the converted response schema so `$ref`s resolve from the root.
+///
+/// Non-object schemas (JSON Schema allows `true`/`false`) are wrapped in `allOf` since only
+/// objects can carry the `components` key.
+fn with_components(schema: Value, components: &Value) -> Value {
+    match schema {
+        Value::Object(mut map) => {
+            map.insert("components".into(), components.clone());
+            Value::Object(map)
+        }
+        other => json!({ "allOf": [other], "components": components.clone() }),
+    }
+}
+
+/// Append one entry to `violations` per failed leaf, each naming the offending instance path.
+///
+/// Union errors (`anyOf`/`oneOf`) are aggregates whose `Display` discards the branch failures, so
+/// descend into the branches and report each nested leaf instead. An invalid body always yields at
+/// least one violation: unions whose branches report no leaves fall back to the aggregate message.
+fn flatten_violation(error: &ValidationError<'_>, violations: &mut Vec<String>) {
+    let branches = match error.kind() {
+        ValidationErrorKind::AnyOf { context }
+        | ValidationErrorKind::OneOfNotValid { context }
+        | ValidationErrorKind::OneOfMultipleValid { context } => context,
+        _ => {
+            violations.push(format!("{} at {}", error, error.instance_path()));
+            return;
+        }
+    };
+    let before = violations.len();
+    for branch in branches {
+        for nested in branch {
+            flatten_violation(nested, violations);
+        }
+    }
+    if violations.len() == before {
+        violations.push(format!("{} at {}", error, error.instance_path()));
     }
 }
 
@@ -174,5 +220,36 @@ mod tests {
                 .violations("POST", "/scrape", 200, &good)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn v1_scrape_response_schema_exists() {
+        assert!(
+            Contract::v1()
+                .response_schema("POST", "/scrape", 200)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn violations_list_each_failed_leaf_with_its_instance_path() {
+        let contract = Contract::v2();
+        let bad = json!({
+            "success": "yes",
+            "data": {"markdown": 3, "metadata": {"statusCode": "oops"}}
+        });
+        let violations = contract.violations("POST", "/scrape", 200, &bad);
+        assert!(
+            violations.len() > 1,
+            "union failure must list branch violations, got: {violations:?}"
+        );
+        for instance_path in ["/success", "/data/markdown", "/data/metadata/statusCode"] {
+            assert!(
+                violations
+                    .iter()
+                    .any(|violation| violation.ends_with(instance_path)),
+                "missing violation at {instance_path}, got: {violations:?}"
+            );
+        }
     }
 }
