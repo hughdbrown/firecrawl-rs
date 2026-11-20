@@ -5,8 +5,8 @@
 | Phase | Milestones | State |
 |---|---|---|
 | 1. Foundation | M0, M0a, M1 | **complete** (2026-11-20) |
-| 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | next |
-| 3. REST server + browser | M0b, M5, M6 | not started |
+| 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | **complete** (2026-11-20) |
+| 3. REST server + browser | M0b, M5, M6 | next |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | not started |
 | 5. Search + LLM features | M10, M11 | not started |
 | 6. Documents, parse, media | M7, M17 | not started |
@@ -109,16 +109,61 @@ no-default-features), `cargo deny check`, `cargo xtask deps`, `cargo xtask fetch
 `cargo test --workspace --doc --locked`, and `cargo xtask parity` with
 `git diff --exit-code -- docs/PARITY.md` — all green.
 
-## Next: Phase 2 (M2, M3, M4)
+## Phase 2: what was delivered (2026-11-20)
 
-1. **M2 (`fc-policy`, `fc-net`, `fc-adblock`):**
-   - a connection-bound resolver and connector;
-   - SSRF tables, the URL, port and header rules, and a scoped TLS-bypass client;
-   - the three outbound clients, robots handling and per-host limits.
-2. **M3 (`fc-extract`, `fc-pii`):**
-   - the fixed pipeline order, a fixture corpus with semantic assertions and golden tests;
-   - `proptest`, highlights, branding-from-styles and PII detectors.
-3. **M4 (`fc-scrape` + CLI `scrape`):**
-   - the HTTP engine;
-   - a `fc-testkit` fixture server and test config that allowlist loopback and the fixture's
-     port.
+- **M2: policy and networking**
+  - **`fc-policy`:** egress rules (blocked IPv4/IPv6 ranges including embedded-IPv4 forms,
+    schemes, userinfo, ports, forbidden headers, cross-origin header stripping), RFC 9309
+    robots handling, security-profile checks and the threat-protection engine.
+  - **`fc-net`:** `TargetFetcher` with a guarded DNS resolver (every connection address is
+    validated), manual per-hop redirects, split timeouts, a streamed byte cap, proxy tiers
+    with `auto` escalation, a per-host limiter and a block-signal classifier; `RobotsCache`;
+    `ServiceClient`; `WebhookClient` with the documented HMAC signature.
+  - **`fc-adblock`:** network and cosmetic filtering on Brave's `adblock` engine.
+- **M3: extraction**
+  - **`fc-extract`:** the fixed pipeline (decode, analyze raw DOM, select main content, clean,
+    convert), highlights, branding-from-styles, and a 36-page self-authored fixture corpus
+    with semantic assertions (ADR 0003).
+  - **`fc-pii`:** pattern-based redaction for the EMAIL, PHONE, FINANCIAL and SECRET buckets.
+- **M4: first vertical slice**
+  - **`fc-scrape`:** the HTTP scrape orchestrator; unbuilt options fail with
+    `FEATURE_NOT_IMPLEMENTED` before any fetch.
+  - **`ferrocrawl` CLI:** `scrape` and `adblock-update`, with config loading (file, env
+    overrides, validation).
+  - **`fc-testkit`:** `FixtureServer` and the loopback test config.
+
+### Phase 2 verification evidence
+
+| Command | Result |
+|---|---|
+| `just ci` on `phase-2` after merging `main` | exit 0 |
+| `cargo nextest run --workspace --locked --no-tests=fail` | 186 passed, 0 skipped |
+| Contract-example selection | 29 passed |
+| `cargo deny check`, `cargo xtask deps`, parity check | all ok |
+
+**Skipped or not run:** the `fc-extract` cargo-fuzz target (needs nightly); GitHub/GitLab CI
+(no remote); the fetcher against real proxies (none configured). Happy-Eyeballs fallback has
+no dedicated test: every address reqwest can try comes from the guarded resolver.
+
+### Phase 2 deviations and decisions for review
+
+1. **The egress proxy (`fc-egress`) and the scoped-TLS test moved to Phase 3.** `fc-egress`
+   only matters once the browser exists (M0b/M6). `skipTlsVerification` uses a dedicated
+   client keyed by the flag; an HTTPS fixture test for it lands with M5.
+2. **Robots on `/scrape` (CONFLICTS C-013):** checked by default; needs review.
+3. **`redactPII` (CONFLICTS C-014):** only `{"mode":"fast"}` until the LLM lands in M11.
+4. **Threat protection** is implemented as an engine in `fc-policy` but not yet wired to the
+   `threatProtection` request field (still `FEATURE_NOT_IMPLEMENTED`); wiring lands with the
+   team policy API in M18.
+5. **Ad-block lists** are downloaded by `ferrocrawl adblock-update` with a plain client, not
+   refreshed automatically; scheduled refresh lands with the server (M5).
+6. **Main-content quality** is measured only on a self-authored corpus (ADR 0003).
+7. **Subagent isolation slipped:** the `fc-extract` subagent wrote into the lead's `phase-2`
+   worktree instead of its own, then created an unused `phase-2-extract` worktree.
+
+## Next: Phase 3 (M0b, M5, M6)
+
+1. **M0b:** prove sandboxed Chromium behind `fc-egress` blocks private destinations.
+2. **M5:** the axum REST server (`/v2/scrape`, auth and ownership, health, metrics, files),
+   route-coverage test, first SDK compat tests.
+3. **M6:** the browser engine (actions, screenshots, emulation, profiles).
