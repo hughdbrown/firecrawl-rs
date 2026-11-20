@@ -96,7 +96,9 @@ count toward either gate (§10).
    - License ferrocrawl **MIT OR Apache-2.0**.
    - Before vendoring the OpenAPI JSON into the repo, check the license of Firecrawl's docs
      repo. If redistribution isn't clearly permitted, have `xtask fetch-spec` download it into
-     a git-ignored `spec/` directory, verified against a committed SHA-256.
+     a git-ignored `spec/` directory, verified against a committed SHA-256, **from an
+     immutable, revision-addressed source** (§2.0). A checksum alone only detects drift; it
+     can't recover the pinned bytes.
 4. **Billing fields are emulated, not enforced.**
    - `creditsUsed` and the `/team/*usage*` endpoints report a local "compute unit" count, for
      visibility only. They never block a request.
@@ -213,6 +215,22 @@ count toward either gate (§10).
   (`https://docs.firecrawl.dev/api-reference/v1-openapi.json`). It records the exact URL,
   retrieval date and SHA-256 of each in `spec/SOURCES.md`. Vendor the files only if licensing
   permits (§1.3).
+- **Immutable source for every pinned input.** The `docs.firecrawl.dev` URLs are mutable, so
+  they're only used to *discover* a new revision (`--update`). Each pin in `spec/SOURCES.md`
+  also records an immutable location for the exact bytes, chosen in this order:
+  1. **Vendored** in the repo, if the license permits (§1.3).
+  2. **Revision-addressed upstream:** the docs repository's file at a full commit SHA (e.g. a
+     raw-content URL containing the SHA), or a published package version of the SDK that
+     embeds the spec. `fetch-spec` downloads from this, never from the mutable URL.
+  3. **Preserved derived contract:** if neither is available, commit a license-permitted
+     derived artifact — the normalized operation/field/enum/schema inventory
+     (`spec/derived/contract.json`, facts about the interface, not the prose) — plus
+     ferrocrawl-authored request/response examples in `fixtures/contract/`. Schema
+     validation and the M1 example tests run against this derived contract.
+
+  CI runs from the immutable source only and fails with a clear message (not a silent skip)
+  if it is unreachable. The same rule applies to docs snapshots and pinned SDK packages
+  (registry versions with lockfile integrity hashes are immutable).
 - **Docs snapshots.** Record the retrieval date, URL and content hash for:
   - the **Errors** reference (`/api-reference/errors`): every error code, HTTP status and
     retryability;
@@ -1030,9 +1048,12 @@ admin_bind = "127.0.0.1:3003"       # /metrics and diagnostics only; never on th
 public_base_url = "http://127.0.0.1:3002"   # signed file URLs, `next` URLs, live-view URLs, cdpUrl
 trusted_proxies = []                # CIDRs whose X-Forwarded-* headers are honored
 artifact_origin = ""                # optional separate origin for serving artifacts
-[[server.api_keys]]                 # none = no auth (allowed only with profile = "local")
+api_keys = []                       # empty = no auth (allowed only with profile = "local")
+# To enable auth, replace the line above with one table per key:
+# [[server.api_keys]]
 # principal = "alice"               # stable principal ID used for ownership (§1.8)
 # key_sha256 = "..."                # store hashes, not raw keys
+# A key record missing either field is a config error, never "no auth".
 
 [fetch]
 user_agent = "ferrocrawl/1.0 (+https://github.com/<you>/ferrocrawl)"
@@ -1166,7 +1187,7 @@ zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.
 6. Run `cargo fmt --check`.
 7. Run `cargo nextest run --workspace --locked`, plus the compat-suite jobs that apply to this
    milestone.
-8. Run `cargo xtask parity` and commit the updated `docs/PARITY.md`.
+8. From M0a onward, run `cargo xtask parity` and commit the updated `docs/PARITY.md`.
 9. **Record evidence** in `docs/STATUS.md`:
    - the exact verification commands;
    - their outcomes (pass/fail counts);
@@ -1182,14 +1203,16 @@ zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.
 - **CI jobs:**
   - fmt and clippy across feature combinations;
   - `nextest --locked`;
-  - deny and parity;
+  - deny;
   - `xtask deps`.
+  - The **parity** job is added in M0a, once the pinned contract and `xtask parity` exist.
+    Until then, the per-milestone `xtask parity` step (process step 8) doesn't apply.
 - **Crates:** create every crate in §3 as a stub, and write the dependency diagram.
 - **Dependencies:** run the dependency-selection step (§4) and commit `Cargo.lock`.
 - **Linker check:** `xtask doctor-build` checks the optional linker prerequisites (`clang`,
   `lld`/`mold`, `sccache`) and reports any that are missing. The build still works without
   them.
-- **Accept when:** the skeleton builds with `--locked` and CI is green.
+- **Accept when:** the skeleton builds with `--locked` and the M0 CI jobs above are green.
 
 ### M0a: Contract freeze
 
@@ -1205,7 +1228,11 @@ zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.
   - Everything starts `missing`.
 - **Route coverage:** a test that asserts `axum` routes ⊇ spec operations. Mark it `#[ignore]`
   until M21.
+- **CI:** add the parity job (generation is deterministic; CI fails if the committed
+  `docs/PARITY.md` differs) and the M1 contract-example job, both reading only the immutable
+  source (§2.0).
 - **Accept when:**
+  - the parity CI job is green on a fresh checkout;
   - the parity report lists all pinned v2 operations (57 at the time of writing) and the 21
     v1 paths;
   - wire fixtures exist for every SDK method in the pinned versions.
@@ -1321,8 +1348,9 @@ There's no operator override that runs Chromium without the enforced boundary.
 
 - HTTP engine, charset decoding, and format assembly in `fc-scrape`.
 - **Accept when:** the CLI, run with the **test config** (`fc-testkit` writes a temp
-  `ferrocrawl.toml` whose `target_allowlist_cidrs` includes `127.0.0.1/32`; the default config
-  stays unchanged), scrapes the fixture server and prints Markdown that passes the M3 semantic
+  `ferrocrawl.toml` whose `target_allowlist_cidrs` includes `127.0.0.1/32` and whose
+  `allowed_ports` includes the fixture server's assigned port; the default config stays
+  unchanged), scrapes the fixture server and prints Markdown that passes the M3 semantic
   assertions.
 
 ### M5: REST server core
@@ -1337,7 +1365,9 @@ There's no operator override that runs Chromium without the enforced boundary.
 - **Health:** `/livez` (process up) and `/readyz` (DB and required services). Optional
   services are reported as `disabled`, not failing. Keep `/health` as an alias of `/livez`.
 - **Tests:**
-  - `oneshot` route tests, with every response validated against the spec schema;
+  - `oneshot` route tests, with every response validated by `assert_conforms` (the pinned
+    spec for upstream operations, `spec/local/` for `/livez`, `/readyz`, `/health` and
+    `/v2/files/{id}`);
   - a cross-principal access test (expect 404) for every ID-bearing route.
 - **First compat tests:** the pinned Python and JS SDKs' `scrape` methods against a running
   server, in a CI job gated by its own workflow condition (not `#[ignore]`, since these aren't
@@ -1396,13 +1426,15 @@ There's no operator override that runs Chromium without the enforced boundary.
 - **URLs and scope:**
   - `UrlIdentity` and the dedup-key policy (§2.15.3); `proptest` checks that the dedup-key
     derivation is idempotent.
-  - The frontier implements every crawl option from §2.3, with discovery from document
-    links only.
+  - The frontier implements every crawl option from §2.3 **except `prompt`** (which needs
+    the LLM and lands in M11), with discovery from document links only.
   - The scope truth table is a table-driven test.
   - External links follow one hop, with `EXTERNAL_LINK` errors.
 - **Discovery sources:**
   - sitemaps (`include` / `skip` / `only`), with recursion-depth and size budgets;
-  - map, using sitemap + search + the past-URL store (per principal).
+  - map, using sitemap + the past-URL store (per principal) + link discovery from the start
+    page. The `search` *filter* parameter (substring/relevance ranking over discovered URLs)
+    is implemented here. **Search-engine supplementation** of map results lands in M10.
 - **Durable jobs (§2.15.5):**
   - transactional create plus `Idempotency-Key`;
   - work items with leases;
@@ -1434,8 +1466,17 @@ There's no operator override that runs Chromium without the enforced boundary.
 
 ### R1: Usable release gate (`v0.1.0`)
 
-- **Required:** M0–M9 complete. The compat jobs for scrape, crawl, batch and map are green.
-  Security checklist items for HTTP fetching, ownership and storage are verified.
+- **Required:** M0–M9 complete as scoped above. The compat jobs for scrape, crawl, batch and
+  map are green. Security checklist items for HTTP fetching, ownership and storage are
+  verified.
+- **Exact crawl/map scope at R1:**
+  - crawl: every §2.3 field except `prompt`; `/crawl/params-preview` is not yet available;
+  - map: sitemap, past-URL store and page-link discovery, plus the `search` filter, without
+    search-engine supplementation;
+  - a crawl `prompt` or `/crawl/params-preview` request returns `FEATURE_NOT_IMPLEMENTED`
+    (§2.15.2); map responses omit search-engine results until M10, with this listed in the
+    R1 release notes.
+  - The parity report marks these as `missing` with their target milestone (M10/M11).
 - **Deliverables:** README quick start, `docs/OPERATIONS.md` (draft), and a tagged release.
 - **Features after M9** stay behind explicit `FEATURE_NOT_IMPLEMENTED` errors (§2.15.2) until
   their milestones land.
@@ -1443,6 +1484,8 @@ There's no operator override that runs Chromium without the enforced boundary.
 ### M10: Search
 
 - SearXNG and DDG providers.
+- **Search-engine supplementation of map** (§2.4), completing the map discovery deferred at
+  R1, with a test that map results include engine results when a provider is configured.
 - `sources` (`web` / `news` / `images`), `categories` (routed to the M15 indexes and to PDF
   filtering), the `tbs` grammar, `includeDomains` / `excludeDomains`, `country`, `location`,
   `safe`, `highlights` (M3), `scrapeOptions` fan-out, and search feedback.
@@ -1453,7 +1496,8 @@ There's no operator override that runs Chromium without the enforced boundary.
 - Formats: `json`, `summary`, `question`, `product`, `menu`.
 - `onlyCleanContent` (with the documented skip warning), `checkPromptInjection` (with the
   documented 403/warning behavior), and the LLM tier of `redactPII`.
-- Crawl `prompt`, `/crawl/params-preview`, and `/v2/extract` (+ v1).
+- Crawl `prompt` and `/crawl/params-preview` (completing the crawl options deferred at R1),
+  and `/v2/extract` (+ v1).
 - Structured output: JSON-schema `response_format` when supported. Otherwise prompt
   constraints, then validate, then up to `max_repair_attempts`.
 - **Schema-aware merging** for multi-chunk and multi-URL extraction, documented in
@@ -1644,9 +1688,11 @@ Never hit the live internet in the default suite.
      `tempfile::TempDir` at test start**.
    - Programmable routes cover: redirects, slow responses, status codes, content that changes
      per hit, JS-only rendering, challenge pages, cookie banners and multiple virtual hosts.
-   - Tests run with a dedicated **test config**, written by `fc-testkit`, that allowlists
-     `127.0.0.1/32` for `TargetFetcher`. The default config is never weakened, and a test
-     asserts that the default still blocks loopback.
+   - Tests run with a dedicated **test config**, written by `fc-testkit` **after** the
+     fixture server has bound, that allowlists `127.0.0.1/32` for `TargetFetcher` and adds
+     the fixture's actual port(s) to `fetch.allowed_ports` (alongside the defaults). The
+     default config is never weakened, and tests assert that the default still blocks
+     loopback and still rejects a non-default port.
 3. **`wiremock`** for every third-party API: SearXNG, DDG, LLM, embeddings, OpenAlex, arXiv,
    UniProt, GitHub, gov APIs, webhook receivers and SMTP (a fake `Mailer`). Keep recorded
    responses in `fixtures/upstream/`.
@@ -1657,8 +1703,20 @@ Never hit the live internet in the default suite.
      **monotonic** clock (`Instant` + `sleep`), never wall-clock time.
 5. **Generated binary fixtures.** `xtask fixtures` writes PDF/DOCX/XLSX/PPTX/image test files
    deterministically, so the corpus is license-clean and reproducible.
-6. **Contract tests.** Every endpoint response in every test is validated against the pinned
-   spec schema by a shared `assert_conforms(op_id, status, body)` helper.
+6. **Contract tests.** Every endpoint response in every test is validated by a shared
+   `assert_conforms(op_id, status, body)` helper against the right contract:
+   - **upstream operations:** the pinned spec schema for that operation and status;
+   - **local extension endpoints** with no upstream operation (`/livez`, `/readyz`,
+     `/health`, `/v2/files/{id}`, the live-view page, the CDP proxy handshake): a committed
+     local contract in `spec/local/*.json` (OpenAPI fragments with `x-ferrocrawl-local: true`),
+     reviewed like any API change;
+   - **reviewed deviations** listed in `docs/API_COMPAT.md`: an overlay schema in
+     `spec/deviations/` that names the upstream operation, the deviation entry and the exact
+     difference. A response that matches neither the upstream schema nor a registered
+     overlay fails.
+
+   An `op_id` that resolves to none of these is itself a test failure, so no endpoint goes
+   unvalidated.
 7. **Gated suites** run in separate CI jobs:
    - Rust suites (real Chromium, real sandbox, real Ollama, live upstream smoke tests) use
      `#[ignore]` plus an env gate.
@@ -1688,8 +1746,16 @@ Never hit the live internet in the default suite.
   strip = "symbols"
   ```
 
-- **Linker settings** go in `.cargo/config.toml`. They're **optional**: `xtask doctor-build`
-  checks the prerequisites first, and CI installs them explicitly.
+- **Linker settings are opt-in.** The committed `.cargo/config.toml` uses the platform's
+  default linker, so a fresh checkout (including `cargo xtask doctor-build` itself) builds
+  with nothing extra installed. It holds only aliases:
+
+  ```toml
+  [alias]
+  xtask = "run --quiet --package xtask --"
+  ```
+
+  The fast-linker override lives in a committed, inactive file, `.cargo/fast-linker.toml`:
 
   ```toml
   [target.x86_64-unknown-linux-gnu]
@@ -1701,8 +1767,12 @@ Never hit the live internet in the default suite.
   # rustflags = ["-C", "link-arg=-fuse-ld=/opt/homebrew/opt/llvm/bin/ld64.lld"]
   ```
 
-  If a contributor lacks `clang`/`lld`, they comment the block out (documented in the README).
-  The build must never *require* the fast linker.
+  - **CI** installs `clang`/`lld` and passes `--config .cargo/fast-linker.toml` (or sets
+    `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER` and `..._RUSTFLAGS`).
+  - **Contributors** who have the tools opt in the same way, or copy the block into their
+    user-level `~/.cargo/config.toml`. `xtask doctor-build` reports whether the prerequisites
+    exist and prints the opt-in command.
+  - The build must never *require* the fast linker.
 - `RUSTC_WRAPPER=sccache` locally, and `mozilla-actions/sccache-action` in CI.
 - `cargo nextest`, plus `cargo hakari` if feature unification causes rebuild churn.
 - **Batch error fixing:** run `cargo check --workspace --all-targets --message-format short`,
