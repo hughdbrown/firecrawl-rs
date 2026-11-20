@@ -401,6 +401,20 @@ tables, formulas).
   reusing the scrape's `profile` and `location`, and reuses it on later calls.
 - `DELETE /v2/scrape/{jobId}/interact` stops that session.
 
+**Continuation semantics by scrape kind.** Confirm against the pinned contract and the
+interact docs snapshot; record differences in `docs/CONFLICTS.md`.
+
+| Scrape kind | Retained state | Interact behavior |
+|---|---|---|
+| Browser scrape | The browser context (cookies, storage, current URL, DOM) kept **warm** for `interact.resume_ttl_secs` (default 600 s) after the scrape, owned by the principal, then serialized (cookies + storage + URL, no DOM) until job retention ends | Within the warm TTL: resume the live context exactly. After it: restore the serialized state into a new context and **re-navigate**, returning `resumed: "renavigated"` (or the documented equivalent field/warning) |
+| HTTP-engine scrape | URL, final redirect target, response cookies, request `headers`/`location`/`profile` | Fresh navigation in a new browser context seeded with that state, with a warning that the page may differ from the scraped content |
+| Cache-hit scrape | Only the cached entry's URL and request options | As for HTTP: fresh navigation with a warning |
+| ZDR scrape | Nothing (no job ID) | Not available |
+| Expired / purged job | Nothing | The documented not-found / expired error |
+
+Warm contexts count against the browser pool and the per-principal budgets (§2.15.6), and
+are evicted first under pressure (evicted contexts fall back to the serialized row).
+
 **Standalone sessions:**
 
 - `POST /v2/interact` takes `ttl`, `activityTtl`, `blockAds`, `location`, `profile` and
@@ -1072,6 +1086,9 @@ executable = ""
 pool_size = 4
 profiles_dir = "./data/profiles"
 
+[interact]
+resume_ttl_secs = 600               # warm browser context kept after a browser scrape (§2.7)
+
 [adblock]
 lists = ["easylist", "easyprivacy", "cookie-banners"]
 refresh_hours = 24
@@ -1463,6 +1480,10 @@ There's no operator override that runs Chromium without the enforced boundary.
 ### M12: Interact (`fc-interact`)
 
 - Sessions from scrape jobs and standalone sessions, with TTL and activity TTL.
+- **Scrape continuation** per the table in §2.7: warm-context retention for browser scrapes,
+  serialized-state fallback, and fresh navigation with a warning for HTTP and cache-hit
+  scrapes. **Tests:** one per row, including warm-TTL expiry with the fake `Clock` and
+  eviction under pool pressure.
 - `GET` list and `DELETE` endpoints.
 - Authenticated CDP websocket proxy (`cdpUrl`).
 - Live view and interactive live view (screencast + input forwarding).
