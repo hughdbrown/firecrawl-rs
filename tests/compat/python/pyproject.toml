@@ -1,0 +1,9 @@
+[project]
+name = "ferrocrawl-compat"
+version = "0.1.0"
+description = "Compatibility suite: pinned official Firecrawl Python SDK against ferrocrawl."
+requires-python = ">=3.11"
+dependencies = ["firecrawl-py==4.57.0"]
+
+[tool.uv]
+package = false

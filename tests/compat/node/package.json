@@ -1,0 +1,12 @@
+{
+  "name": "ferrocrawl-compat-node",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Compatibility suite: pinned official Firecrawl JS SDK, MCP server and CLI against ferrocrawl.",
+  "type": "module",
+  "dependencies": {
+    "@mendable/firecrawl-js": "4.54.0",
+    "firecrawl-mcp": "3.41.0",
+    "firecrawl-cli": "1.30.0"
+  }
+}
