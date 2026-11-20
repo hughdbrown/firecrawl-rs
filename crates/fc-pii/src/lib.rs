@@ -180,10 +180,14 @@ pub fn iban_valid(iban: &str) -> bool {
 }
 
 /// Detect spans of the requested pattern-detectable buckets. Spans never overlap; earlier,
-/// more specific detectors (secrets, then email, then financial) win. Overlap resolution
-/// always runs over every bucket, regardless of which entities are requested, so a filtered
-/// request never reports a fragment of a more specific match (e.g. a card number) as a less
-/// specific entity (e.g. PHONE); spans outside the request are dropped afterwards.
+/// more specific detectors (secrets, then email, then financial) win. Checksum-validated
+/// financial regions (card, IBAN, SSN) claim their text even when FINANCIAL was not
+/// requested, so a filtered request never reports a fragment of a more specific match
+/// (e.g. a card number) as a less specific entity (e.g. PHONE). Secret and email matches
+/// claim their regions only when their bucket was requested: an unrequested higher-priority
+/// match must not suppress a requested entity's own full match (e.g. a card number after
+/// "password:" stays FINANCIAL under a FINANCIAL-only request, while Entity::ALL lets the
+/// secret win the region). Spans outside the request are dropped last.
 #[must_use]
 pub fn detect(text: &str, entities: &[Entity]) -> Vec<Span> {
     let d = detectors();
@@ -193,14 +197,22 @@ pub fn detect(text: &str, entities: &[Entity]) -> Vec<Span> {
             spans.push(Span { start, end, entity });
         }
     };
-    for re in &d.secret {
-        for m in re.find_iter(text) {
-            push(m.start(), m.end(), Entity::Secret, &mut spans);
+    if entities.contains(&Entity::Secret) {
+        for re in &d.secret {
+            for m in re.find_iter(text) {
+                push(m.start(), m.end(), Entity::Secret, &mut spans);
+            }
         }
     }
-    for m in d.email.find_iter(text) {
-        push(m.start(), m.end(), Entity::Email, &mut spans);
+    if entities.contains(&Entity::Email) {
+        for m in d.email.find_iter(text) {
+            push(m.start(), m.end(), Entity::Email, &mut spans);
+        }
     }
+    // Card, IBAN and SSN regions always claim their text, even under a request that
+    // omits FINANCIAL: the spans below are what keep a filtered request (e.g. PHONE
+    // only) from reporting a card-number fragment as a less specific entity. Unwanted
+    // financial spans are dropped by the retain below.
     for m in d.card.find_iter(text) {
         if luhn_valid(m.as_str()) {
             push(m.start(), m.end(), Entity::Financial, &mut spans);
@@ -352,6 +364,37 @@ mod tests {
                 entity: Entity::Financial
             }]
         );
+    }
+
+    #[test]
+    fn unrequested_higher_priority_matches_do_not_suppress_requested_entities() {
+        // The secret-keyword pattern claims "password: <digits>" whenever SECRET is in
+        // scope, but a FINANCIAL-only request must still redact the card number itself:
+        // a match from an unrequested bucket never suppresses a requested entity's own
+        // full match (restores the pre-fragment-fix behavior).
+        let text = "password: 4111111111111111";
+        assert_eq!(
+            redact(text, &[Entity::Financial], ReplaceStyle::Tag),
+            "password: <FINANCIAL>"
+        );
+        assert_eq!(
+            detect(text, &[Entity::Financial]),
+            vec![Span {
+                start: 10,
+                end: 26,
+                entity: Entity::Financial
+            }]
+        );
+        // Same for a card number inside a PEM private-key block.
+        let pem =
+            "-----BEGIN RSA PRIVATE KEY-----\n4111 1111 1111 1111\n-----END RSA PRIVATE KEY-----";
+        assert_eq!(
+            redact(pem, &[Entity::Financial], ReplaceStyle::Tag),
+            "-----BEGIN RSA PRIVATE KEY-----\n<FINANCIAL>\n-----END RSA PRIVATE KEY-----"
+        );
+        // Under all entities the secret still wins the region.
+        assert_eq!(redact(text, &[], ReplaceStyle::Tag), "<SECRET>");
+        assert_eq!(redact(pem, &[], ReplaceStyle::Tag), "<SECRET>");
     }
 
     #[test]
