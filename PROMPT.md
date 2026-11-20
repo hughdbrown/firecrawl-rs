@@ -1349,9 +1349,15 @@ There's no operator override that runs Chromium without the enforced boundary.
   - Exact-bytes serialization tests for each response type.
   - Serialize our responses and **validate them against the spec's response schemas** with
     `jsonschema`, after an OpenAPI 3 → JSON Schema shim in `fc-testkit`.
+  - A deliberately schema-violating body — e.g. a wrong-typed or missing required field —
+    **fails** validation through the same shim. This tests the validator's rejecting power,
+    not just its accepting power: a permissive shim (dropping `required`, mishandling
+    `nullable`) would otherwise leave the contract-example job vacuously green from M1
+    through M4, before the M5 `assert_conforms` fail-closed tests (§7) first bind.
 - **CI:** add the contract-example job, running the example-deserialization and
-  schema-validation tests above. It reads only the immutable contract source (§2.0), and it
-  **fails when it runs zero tests**, so an empty job is never reported as passing.
+  schema-validation tests above, including the negative assertion. It reads only the
+  immutable contract source (§2.0), and it **fails when it runs zero tests**, so an empty
+  job is never reported as passing.
 
 ### M2: Policy and networking (`fc-policy`, `fc-net`, `fc-adblock`)
 
@@ -1825,6 +1831,11 @@ Never hit the live internet in the default suite.
 
    A suite that only ever feeds the helper conforming bodies would pass even if the
    validation were a no-op; these tests are what make its green runs mean anything.
+
+   The same fail-closed rule applies to the M1 contract-example job, where schema
+   validation first exists: a deliberately schema-violating body must fail through the
+   OpenAPI 3 → JSON Schema shim (M1), so that job's green can't be vacuous during M1–M4,
+   before this helper's fail-closed tests bind at M5.
 7. **Gated suites** run in separate CI jobs:
    - Rust suites (real Chromium, real sandbox, real Ollama, live upstream smoke tests) use
      `#[ignore]` plus an env gate.
