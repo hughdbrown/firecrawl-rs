@@ -83,9 +83,13 @@
   arguments of its single-line `#![expect(clippy::panic, reason = "...")]` attribute
   exceed rustfmt's function-like-attribute width budget (`attr_fn_like_width`, 70 by
   default), so rustfmt requires the attribute split across lines. `6501448` makes exactly
-  that rewrap and fixes it, and with it applied the history runs `just ci` clean. (Both
-  `clippy -D warnings` variants pass at `b2ec81e`; this corrects an earlier draft of this
-  record, which misattributed the failure to clippy.)
+  that rewrap and fixes it. (Both `clippy -D warnings` variants pass at `b2ec81e`; this
+  corrects an earlier draft of this record, which misattributed the failure to clippy.)
+  Beyond the `b2ec81e` worktree re-check, this record holds no per-commit build evidence:
+  from `6501448` on, per-commit cleanliness rests on each commit message's own recorded
+  verification — a full `just ci` run in some, partial fmt/clippy/nextest checks in
+  others, and no recorded run in the rest — and this record does not re-verify those
+  claims.
 
 ## Deviations from the plan (recorded for review)
 
@@ -152,6 +156,11 @@ no-default-features), `cargo deny check`, `cargo xtask deps`, `cargo xtask fetch
 | `cargo nextest run --workspace --locked --no-tests=fail` | 186 passed, 0 skipped |
 | Contract-example selection | 29 passed |
 | `cargo deny check`, `cargo xtask deps`, parity check | all ok |
+
+These numbers measure the phase-2 tip (`7fc2bf6`, after the first `main` merge,
+`5a1135f`), not the current tree: the review-fix commits merged since then add tests, so
+re-running the same commands today selects more. The current count is in the latest
+post-review verification paragraph below.
 
 **Skipped or not run:** the `fc-extract` cargo-fuzz target (needs nightly); GitHub/GitLab CI
 (no remote); the fetcher against real proxies (none configured). Happy-Eyeballs fallback has
@@ -230,6 +239,36 @@ Verification on this tree: `cargo fmt --all --check`, `cargo check --workspace -
 including 8 new fc-net regression tests), the contract-example selection (24 passed),
 `cargo test --workspace --doc --locked`, and the parity check — all green. The fake-socks
 regression tests were also each confirmed to fail with its fix reverted.
+
+## Phase 2 re-review fixes (2026-11-20)
+
+A re-review of the M2 remediation (`8c06bf4`) passed: its goals are delivered as its
+message and the section above record. The same pass re-verified nine findings carried
+from earlier reviews and remediated them in `ce79f5d`, `06f887a`, `9d10384`, `22290a8`,
+`b6ab73b`, `6928b65` and this commit:
+
+- **`ce79f5d`:** contract `violations()` no longer lists a leaf once per failing union
+  branch (order-preserving dedup), so its "one violation per failed leaf" doc holds.
+- **`06f887a`:** the CI contract-example job's filter matches the justfile's
+  (`test(/contract|conform|reject/)`), so the reject-spelled fail-closed tests run in
+  the job whose purpose they serve.
+- **`9d10384`:** search `toolDetail` is rejected `FEATURE_NOT_IMPLEMENTED` naming the
+  field (unit-tested), and the `/crawl` delay cap above `Duration::MAX` is registered
+  as C-017.
+- **`22290a8`, `b6ab73b`:** C-003's and C-013's `origin`/`lang`/`country` evidence now
+  states the verified pinned facts instead of greppable-false claims.
+- **`6928b65`:** the clippy job installs clang/lld again, and its comments state the
+  real mechanism (check-mode builds link build scripts and proc macros).
+- **Here:** the phase-2 verification table above is scoped to the tree it measured
+  (`7fc2bf6`), and the per-commit builds bullet attributes per-commit cleanliness to
+  commit messages instead of presenting it as record-verified.
+
+Verification on this tree (`b6ab73b` plus this docs-only change): `just ci` exit 0 —
+fmt-check, check, clippy in both feature configurations, deps, deny,
+`cargo nextest run --workspace --locked --no-tests=fail` (202 passed, 0 skipped), the
+contract-example selection `binary(contract) | test(/contract|conform|reject/)` (34
+passed; the pre-`06f887a` `rejects` spelling selects 25), doc tests, and the parity
+check with no `docs/PARITY.md` diff.
 
 ## Next: Phase 3 (M0b, M5, M6)
 
