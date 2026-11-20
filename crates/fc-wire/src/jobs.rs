@@ -1,0 +1,525 @@
+//! Request DTOs for crawl, map, batch scrape, search and extract.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use fc_core::jobs::{
+    BatchScrapeRequest, CrawlRequest, ExtractRequest, MapRequest, SearchRequest, SearchSource,
+    SitemapMode, Webhook,
+};
+use fc_core::scrape::Location;
+use fc_core::{FcError, FcResult};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::scrape::{WireLocation, WireScrapeOptions, parse_target_url};
+
+fn decode<T: for<'de> Deserialize<'de>>(body: &Value) -> FcResult<T> {
+    serde_json::from_value(body.clone())
+        .map_err(|e| FcError::bad_request(format!("Bad Request: {e}")))
+}
+
+fn reject_unbuilt(fields: &[(&str, bool)]) -> FcResult<()> {
+    match fields.iter().find(|(_, set)| *set) {
+        Some((name, _)) => Err(FcError::not_implemented(name)),
+        None => Ok(()),
+    }
+}
+
+fn parse_sitemap(value: Option<&str>) -> FcResult<SitemapMode> {
+    match value {
+        None | Some("include") => Ok(SitemapMode::Include),
+        Some("skip") => Ok(SitemapMode::Skip),
+        Some("only") => Ok(SitemapMode::Only),
+        Some(other) => Err(FcError::bad_request(format!(
+            "unknown sitemap mode `{other}`"
+        ))),
+    }
+}
+
+/// Wire webhook: a URL string or `{url, headers, metadata, events}`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum WireWebhook {
+    Url(String),
+    Spec {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, String>,
+        #[serde(default)]
+        metadata: BTreeMap<String, Value>,
+        #[serde(default)]
+        events: Vec<String>,
+    },
+}
+
+fn parse_webhook(wire: Option<WireWebhook>, allowed_events: &[&str]) -> FcResult<Option<Webhook>> {
+    let Some(wire) = wire else { return Ok(None) };
+    let (raw_url, headers, metadata, events) = match wire {
+        WireWebhook::Url(url) => (url, BTreeMap::new(), BTreeMap::new(), Vec::new()),
+        WireWebhook::Spec {
+            url,
+            headers,
+            metadata,
+            events,
+        } => (url, headers, metadata, events),
+    };
+    let url = parse_target_url(Some(&raw_url))
+        .map_err(|e| FcError::bad_request(format!("webhook.url: {}", e.message)))?;
+    if let Some(bad) = events
+        .iter()
+        .find(|e| !allowed_events.contains(&e.as_str()))
+    {
+        return Err(FcError::bad_request(format!(
+            "unknown webhook event `{bad}`"
+        )));
+    }
+    Ok(Some(Webhook {
+        url,
+        headers,
+        metadata,
+        events,
+    }))
+}
+
+fn location(wire: Option<WireLocation>) -> FcResult<Option<Location>> {
+    match wire {
+        None => Ok(None),
+        Some(loc) => {
+            let country = loc.country.unwrap_or_else(|| "US".into());
+            if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
+                return Err(FcError::bad_request(
+                    "location.country must be ISO 3166-1 alpha-2",
+                ));
+            }
+            Ok(Some(Location {
+                country,
+                languages: loc.languages.unwrap_or_default(),
+            }))
+        }
+    }
+}
+
+fn positive(name: &str, value: Option<u64>) -> FcResult<Option<usize>> {
+    match value {
+        None => Ok(None),
+        Some(0) => Err(FcError::bad_request(format!("{name} must be at least 1"))),
+        Some(n) => usize::try_from(n)
+            .map(Some)
+            .map_err(|_| FcError::bad_request(format!("{name} is too large"))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct WireCrawl {
+    url: Option<String>,
+    prompt: Option<String>,
+    #[serde(rename = "includePaths", default)]
+    include_paths: Vec<String>,
+    #[serde(rename = "excludePaths", default)]
+    exclude_paths: Vec<String>,
+    #[serde(rename = "maxDiscoveryDepth")]
+    max_discovery_depth: Option<u32>,
+    sitemap: Option<String>,
+    #[serde(rename = "ignoreQueryParameters")]
+    ignore_query_parameters: Option<bool>,
+    #[serde(rename = "regexOnFullURL")]
+    regex_on_full_url: Option<bool>,
+    limit: Option<u64>,
+    #[serde(rename = "crawlEntireDomain")]
+    crawl_entire_domain: Option<bool>,
+    #[serde(rename = "allowExternalLinks")]
+    allow_external_links: Option<bool>,
+    #[serde(rename = "allowSubdomains")]
+    allow_subdomains: Option<bool>,
+    #[serde(rename = "ignoreRobotsTxt")]
+    ignore_robots_txt: Option<bool>,
+    #[serde(rename = "robotsUserAgent")]
+    robots_user_agent: Option<String>,
+    delay: Option<f64>,
+    #[serde(rename = "maxConcurrency")]
+    max_concurrency: Option<u64>,
+    webhook: Option<WireWebhook>,
+    #[serde(rename = "scrapeOptions")]
+    scrape_options: Option<WireScrapeOptions>,
+    #[serde(rename = "zeroDataRetention")]
+    zero_data_retention: Option<bool>,
+}
+
+/// Crawl webhook events (`crawl.*` on the wire; `events` uses the short names).
+pub const CRAWL_EVENTS: &[&str] = &["started", "page", "completed", "failed"];
+
+/// Parse `POST /v2/crawl`.
+pub fn parse_crawl_request(body: &Value) -> FcResult<CrawlRequest> {
+    let w: WireCrawl = decode(body)?;
+    let url = parse_target_url(w.url.as_deref())?;
+    for pattern in w.include_paths.iter().chain(&w.exclude_paths) {
+        if pattern.len() > 2000 {
+            return Err(FcError::bad_request(
+                "path patterns must be at most 2000 characters",
+            ));
+        }
+    }
+    let delay = match w.delay {
+        Some(d) if d.is_finite() && d >= 0.0 => Some(Duration::from_secs_f64(d)),
+        Some(_) => return Err(FcError::bad_request("delay must be a non-negative number")),
+        None => None,
+    };
+    let zdr = w.zero_data_retention.unwrap_or(false);
+    let mut scrape_options = w.scrape_options.unwrap_or_default().into_domain()?;
+    scrape_options.zero_data_retention |= zdr;
+    Ok(CrawlRequest {
+        url,
+        prompt: w.prompt.filter(|p| !p.trim().is_empty()),
+        include_paths: w.include_paths,
+        exclude_paths: w.exclude_paths,
+        max_discovery_depth: w.max_discovery_depth,
+        sitemap: parse_sitemap(w.sitemap.as_deref())?,
+        ignore_query_parameters: w.ignore_query_parameters.unwrap_or(false),
+        regex_on_full_url: w.regex_on_full_url.unwrap_or(false),
+        limit: positive("limit", w.limit)?.unwrap_or(10_000),
+        crawl_entire_domain: w.crawl_entire_domain.unwrap_or(false),
+        allow_external_links: w.allow_external_links.unwrap_or(false),
+        allow_subdomains: w.allow_subdomains.unwrap_or(false),
+        ignore_robots_txt: w.ignore_robots_txt.unwrap_or(false),
+        robots_user_agent: w.robots_user_agent,
+        delay,
+        max_concurrency: positive("maxConcurrency", w.max_concurrency)?,
+        webhook: parse_webhook(w.webhook, CRAWL_EVENTS)?,
+        scrape_options,
+        zero_data_retention: zdr,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct WireMap {
+    url: Option<String>,
+    search: Option<String>,
+    sitemap: Option<String>,
+    #[serde(rename = "includeSubdomains")]
+    include_subdomains: Option<bool>,
+    #[serde(rename = "ignoreQueryParameters")]
+    ignore_query_parameters: Option<bool>,
+    #[serde(rename = "ignoreCache")]
+    ignore_cache: Option<bool>,
+    limit: Option<u64>,
+    timeout: Option<u64>,
+    location: Option<WireLocation>,
+    #[serde(rename = "threatProtection")]
+    threat_protection: Option<Value>,
+}
+
+/// Parse `POST /v2/map`.
+pub fn parse_map_request(body: &Value) -> FcResult<MapRequest> {
+    let w: WireMap = decode(body)?;
+    reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
+    let url = parse_target_url(w.url.as_deref())?;
+    let limit = positive("limit", w.limit)?.unwrap_or(5000);
+    if limit > 100_000 {
+        return Err(FcError::bad_request("limit must be at most 100000"));
+    }
+    Ok(MapRequest {
+        url,
+        search: w.search.filter(|s| !s.trim().is_empty()),
+        sitemap: parse_sitemap(w.sitemap.as_deref())?,
+        include_subdomains: w.include_subdomains.unwrap_or(true),
+        ignore_query_parameters: w.ignore_query_parameters.unwrap_or(true),
+        ignore_cache: w.ignore_cache.unwrap_or(false),
+        limit,
+        timeout: w.timeout.map(Duration::from_millis),
+        location: location(w.location)?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct WireBatch {
+    #[serde(default)]
+    urls: Vec<String>,
+    webhook: Option<WireWebhook>,
+    #[serde(rename = "maxConcurrency")]
+    max_concurrency: Option<u64>,
+    #[serde(rename = "ignoreInvalidURLs")]
+    ignore_invalid_urls: Option<bool>,
+    #[serde(flatten)]
+    options: WireScrapeOptions,
+}
+
+/// Batch scrape webhook events.
+pub const BATCH_EVENTS: &[&str] = &["started", "page", "completed", "failed"];
+
+/// Parse `POST /v2/batch/scrape`.
+pub fn parse_batch_scrape_request(body: &Value) -> FcResult<BatchScrapeRequest> {
+    let w: WireBatch = decode(body)?;
+    if w.urls.is_empty() {
+        return Err(FcError::bad_request("urls must contain at least one URL"));
+    }
+    let ignore_invalid = w.ignore_invalid_urls.unwrap_or(true);
+    let mut urls = Vec::with_capacity(w.urls.len());
+    let mut invalid_urls = Vec::new();
+    for raw in &w.urls {
+        match parse_target_url(Some(raw)) {
+            Ok(url) => urls.push(url),
+            Err(err) if !ignore_invalid => return Err(err),
+            Err(_) => invalid_urls.push(raw.clone()),
+        }
+    }
+    if urls.is_empty() {
+        return Err(FcError::bad_request("no valid URLs in urls"));
+    }
+    Ok(BatchScrapeRequest {
+        urls,
+        invalid_urls,
+        max_concurrency: positive("maxConcurrency", w.max_concurrency)?,
+        webhook: parse_webhook(w.webhook, BATCH_EVENTS)?,
+        options: w.options.into_domain()?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct WireSearch {
+    query: Option<String>,
+    limit: Option<u64>,
+    sources: Option<Vec<Value>>,
+    categories: Option<Vec<Value>>,
+    #[serde(rename = "includeDomains", default)]
+    include_domains: Vec<String>,
+    #[serde(rename = "excludeDomains", default)]
+    exclude_domains: Vec<String>,
+    tbs: Option<String>,
+    location: Option<String>,
+    country: Option<String>,
+    safe: Option<bool>,
+    timeout: Option<u64>,
+    #[serde(rename = "ignoreInvalidURLs")]
+    ignore_invalid_urls: Option<bool>,
+    highlights: Option<bool>,
+    #[serde(rename = "scrapeOptions")]
+    scrape_options: Option<WireScrapeOptions>,
+    #[serde(rename = "domainTools")]
+    domain_tools: Option<bool>,
+    enterprise: Option<Vec<String>>,
+    #[serde(rename = "threatProtection")]
+    threat_protection: Option<Value>,
+}
+
+/// Parse `POST /v2/search`.
+pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
+    let w: WireSearch = decode(body)?;
+    reject_unbuilt(&[
+        ("domainTools", w.domain_tools == Some(true)),
+        (
+            "enterprise",
+            w.enterprise.as_ref().is_some_and(|e| !e.is_empty()),
+        ),
+        ("threatProtection", w.threat_protection.is_some()),
+    ])?;
+    let query = w
+        .query
+        .filter(|q| !q.trim().is_empty())
+        .ok_or_else(|| FcError::bad_request("query is required"))?;
+    let limit = w.limit.unwrap_or(10);
+    if !(1..=100).contains(&limit) {
+        return Err(FcError::bad_request("limit must be between 1 and 100"));
+    }
+    let mut sources = Vec::new();
+    for value in w.sources.unwrap_or_default() {
+        let (kind, map) = match &value {
+            Value::String(s) => (s.as_str(), None),
+            Value::Object(m) => (m.get("type").and_then(Value::as_str).unwrap_or(""), Some(m)),
+            _ => {
+                return Err(FcError::bad_request(
+                    "sources entries must be strings or objects",
+                ));
+            }
+        };
+        let field = |k: &str| {
+            map.and_then(|m| m.get(k))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        sources.push(match kind {
+            "web" => SearchSource::Web {
+                tbs: field("tbs"),
+                location: field("location"),
+            },
+            "news" => SearchSource::News,
+            "images" => SearchSource::Images,
+            "alexandria" | "exchange" => {
+                return Err(FcError::not_implemented(&format!("sources.{kind}")));
+            }
+            other => return Err(FcError::bad_request(format!("unknown source `{other}`"))),
+        });
+    }
+    if sources.is_empty() {
+        sources.push(SearchSource::Web {
+            tbs: None,
+            location: None,
+        });
+    }
+    let mut categories = Vec::new();
+    for value in w.categories.unwrap_or_default() {
+        let name = match &value {
+            Value::String(s) => s.clone(),
+            Value::Object(m) => m
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            _ => String::new(),
+        };
+        if !matches!(name.as_str(), "developer" | "gov" | "research" | "pdf") {
+            return Err(FcError::bad_request(format!("unknown category `{name}`")));
+        }
+        categories.push(name);
+    }
+    let scrape_options = match w.scrape_options {
+        Some(o) => Some(o.into_domain()?),
+        None => None,
+    };
+    Ok(SearchRequest {
+        query,
+        limit: usize::try_from(limit).unwrap_or(10),
+        sources,
+        categories,
+        include_domains: w.include_domains,
+        exclude_domains: w.exclude_domains,
+        tbs: w.tbs,
+        location: w.location,
+        country: w.country.unwrap_or_else(|| "US".into()),
+        safe: w.safe,
+        timeout: Duration::from_millis(w.timeout.unwrap_or(60_000)),
+        ignore_invalid_urls: w.ignore_invalid_urls.unwrap_or(false),
+        highlights: w.highlights.unwrap_or(true),
+        scrape_options,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct WireExtract {
+    #[serde(default)]
+    urls: Vec<String>,
+    prompt: Option<String>,
+    schema: Option<Value>,
+    #[serde(rename = "enableWebSearch")]
+    enable_web_search: Option<bool>,
+    #[serde(rename = "ignoreSitemap")]
+    ignore_sitemap: Option<bool>,
+    #[serde(rename = "includeSubdomains")]
+    include_subdomains: Option<bool>,
+    #[serde(rename = "showSources")]
+    show_sources: Option<bool>,
+    #[serde(rename = "ignoreInvalidURLs")]
+    ignore_invalid_urls: Option<bool>,
+    #[serde(rename = "scrapeOptions")]
+    scrape_options: Option<WireScrapeOptions>,
+    #[serde(rename = "threatProtection")]
+    threat_protection: Option<Value>,
+}
+
+/// Parse `POST /v2/extract`.
+pub fn parse_extract_request(body: &Value) -> FcResult<ExtractRequest> {
+    let w: WireExtract = decode(body)?;
+    reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
+    if w.urls.is_empty() && w.prompt.is_none() {
+        return Err(FcError::bad_request("urls or prompt is required"));
+    }
+    if w.schema.as_ref().is_some_and(|schema| !schema.is_object()) {
+        return Err(FcError::bad_request("schema must be a JSON Schema object"));
+    }
+    Ok(ExtractRequest {
+        urls: w.urls,
+        prompt: w.prompt,
+        schema: w.schema,
+        enable_web_search: w.enable_web_search.unwrap_or(false),
+        ignore_sitemap: w.ignore_sitemap.unwrap_or(false),
+        include_subdomains: w.include_subdomains.unwrap_or(true),
+        show_sources: w.show_sources.unwrap_or(false),
+        ignore_invalid_urls: w.ignore_invalid_urls.unwrap_or(true),
+        scrape_options: w.scrape_options.unwrap_or_default().into_domain()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::ErrorCode;
+    use serde_json::json;
+
+    #[test]
+    fn crawl_defaults_follow_contract() {
+        let c = parse_crawl_request(&json!({"url": "https://example.com/docs"})).unwrap();
+        assert_eq!(c.limit, 10_000);
+        assert_eq!(c.sitemap, SitemapMode::Include);
+        assert!(!c.allow_external_links && !c.allow_subdomains && !c.crawl_entire_domain);
+        assert!(!c.ignore_robots_txt && !c.regex_on_full_url && !c.ignore_query_parameters);
+    }
+
+    #[test]
+    fn crawl_parses_webhook_forms_and_rejects_bad_events() {
+        let c = parse_crawl_request(&json!({"url": "a.com", "webhook": "https://hook.example/x"}))
+            .unwrap();
+        assert_eq!(c.webhook.unwrap().url.as_str(), "https://hook.example/x");
+        let c = parse_crawl_request(&json!({"url": "a.com", "regexOnFullURL": true,
+            "webhook": {"url": "https://h.example", "events": ["page"], "metadata": {"k": 1}}}))
+        .unwrap();
+        assert!(c.regex_on_full_url);
+        assert_eq!(c.webhook.unwrap().events, vec!["page".to_string()]);
+        let bad = parse_crawl_request(
+            &json!({"url": "a.com", "webhook": {"url": "https://h.example", "events": ["nope"]}}),
+        );
+        assert_eq!(bad.unwrap_err().code, ErrorCode::BadRequest);
+    }
+
+    #[test]
+    fn map_defaults_follow_contract() {
+        let m = parse_map_request(&json!({"url": "example.com"})).unwrap();
+        assert_eq!(m.limit, 5000);
+        assert!(m.include_subdomains && m.ignore_query_parameters && !m.ignore_cache);
+        assert!(parse_map_request(&json!({"url": "a.com", "limit": 100001})).is_err());
+    }
+
+    #[test]
+    fn batch_ignores_invalid_urls_by_default() {
+        let b =
+            parse_batch_scrape_request(&json!({"urls": ["https://a.example", "ftp://x"]})).unwrap();
+        assert_eq!(b.urls.len(), 1);
+        assert_eq!(b.invalid_urls, vec!["ftp://x".to_string()]);
+        let strict =
+            parse_batch_scrape_request(&json!({"urls": ["ftp://x"], "ignoreInvalidURLs": false}));
+        assert_eq!(strict.unwrap_err().code, ErrorCode::InvalidUrl);
+    }
+
+    #[test]
+    fn search_defaults_and_sources() {
+        let s = parse_search_request(&json!({"query": "rust"})).unwrap();
+        assert_eq!(s.limit, 10);
+        assert_eq!(
+            s.sources,
+            vec![SearchSource::Web {
+                tbs: None,
+                location: None
+            }]
+        );
+        assert!(s.highlights);
+        let s = parse_search_request(
+            &json!({"query": "q", "sources": ["news", {"type": "images"}],
+            "categories": [{"type": "pdf"}, "research"]}),
+        )
+        .unwrap();
+        assert_eq!(s.sources.len(), 2);
+        assert_eq!(
+            s.categories,
+            vec!["pdf".to_string(), "research".to_string()]
+        );
+        let ex = parse_search_request(&json!({"query": "q", "sources": [{"type": "exchange"}]}));
+        assert_eq!(ex.unwrap_err().code, ErrorCode::FeatureNotImplemented);
+    }
+
+    #[test]
+    fn extract_requires_urls_or_prompt() {
+        assert!(parse_extract_request(&json!({})).is_err());
+        let e = parse_extract_request(&json!({"urls": ["https://a.example/*"], "prompt": "p"}))
+            .unwrap();
+        assert!(e.include_subdomains && e.ignore_invalid_urls && !e.show_sources);
+    }
+}

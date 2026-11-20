@@ -95,6 +95,10 @@ pub struct WireScrapeRequest {
 pub fn parse_scrape_request(body: &Value) -> FcResult<ScrapeRequest> {
     let wire: WireScrapeRequest = serde_json::from_value(body.clone())
         .map_err(|e| FcError::bad_request(format!("Bad Request: {e}")))?;
+    // Alexandria provider calls need no `url`; report the unbuilt feature, not a missing URL.
+    if wire.options.alexandria.is_some() {
+        return Err(FcError::not_implemented("alexandria"));
+    }
     let url = parse_target_url(wire.url.as_deref())?;
     let options = wire.options.into_domain()?;
     Ok(ScrapeRequest { url, options })
