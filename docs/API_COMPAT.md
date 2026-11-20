@@ -16,7 +16,7 @@ polling, pagination and webhooks. It does **not** cover:
 
 - hosted scraping success rates on sites that block bots;
 - the data coverage of Firecrawl's proprietary indexes;
-- the two exclusions below.
+- the two intentional exclusions in §11.
 
 ## Policy deviations
 
@@ -51,7 +51,7 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 404 | `SCRAPE_NO_CACHED_DATA` | Documented (`minAge`) | no |
 | 408 | `SCRAPE_TIMEOUT` | Documented as `Request Timeout` | yes |
 | 409 | `CONFLICT` | Documented | no |
-| 410 | `GONE` | Expired cursor or ZDR result (documented `zdr_expired`) | no |
+| 410 | `GONE` | Interact session already destroyed (documented); expired ZDR result (documented `zdr_expired`); ferrocrawl: expired cursor | no |
 | 413 | `PAYLOAD_TOO_LARGE` | Documented | no |
 | 422 | `UNPROCESSABLE_ENTITY` | Documented (schema or extraction) | no |
 | 429 | `RATE_LIMIT_EXCEEDED` / `CONCURRENCY_LIMIT_REACHED` | Documented | yes |
