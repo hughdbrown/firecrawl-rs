@@ -208,6 +208,21 @@ Remediation of the M2 review raised against `60f1e28` (fc-net), applied on `main
 - **Already fixed on `main`, re-verified here:** the two findings reported as persisting —
   the workflow-level `RUSTC_WRAPPER: sccache` (scoped to the clippy/test jobs by `c2010d5`)
   and the `b2ec81e` fmt-vs-clippy mis-statement (corrected by `215270e`).
+- **Recorder-stub record corrected (low): the `ca2a69a` commit message over-attributes the
+  params-preview symptom to the JS SDK.** Re-verified here by driving both pinned SDKs
+  against the literal pre-fix recorder (`c3c2b90`) and the current one: firecrawl-js
+  4.54.0's `crawlParamsPreview` printed `ok` in *both* runs — `res.data.data || {}` accepts
+  an array, and the pre-fix stub answered HTTP 200 with `success: true` — so the message's
+  "error instead of ok" symptom does not exist for JS. firecrawl-py 4.57.0's
+  `crawl_params_preview` did print `error` before the reorder (`AttributeError: 'list'
+  object has no attribute 'items'`: py iterates `data.items()`, and `status_body` serves
+  `"data": [DOC]`, a list) and `ok` after, so the claim holds for py. The recorded requests
+  for these calls are byte-identical across the reorder, so "no fixture regeneration
+  needed" holds. The reorder is kept: it restores the intended `{success, data: {url,
+  limit}}` stub shape for `POST /crawl/params-preview`, matching the `/crawl/active`
+  ordering, and un-breaks the py capture line. Stub responses stay non-normative (only
+  recorded *requests* are fixtures); and amending `ca2a69a` would rewrite every later hash
+  this record cites (`c2010d5`, `215270e`), so this note is the correction of record.
 
 Verification on this tree: `cargo fmt --all --check`, `cargo check --workspace --all-targets
 --locked`, clippy `-D warnings` (all-features and no-default-features), `cargo deny check`,
