@@ -710,9 +710,9 @@ reject it **before job creation** with the documented error.
 | Operation | What may exist under ZDR | Where | For how long |
 |---|---|---|---|
 | Sync scrape / parse / search / map | Content in process memory only; no job ID | Memory | Until the response is sent |
-| Crawl / batch scrape | Per-page results in **class 2** only, encrypted with a per-job key held in memory and in no storage class; URLs, status and counts as non-content metadata | DB rows (ciphertext) | Deleted when the page is returned by a poll, on job expiry, or at `zdr_result_ttl_secs` (default 600 s), whichever comes first. If the process restarts, the key is lost and pending results fail with a documented code |
+| Crawl / batch scrape | Per-page results in **class 2** only, encrypted with a per-job key held in memory and in no storage class; URLs, status and counts as non-content metadata | DB rows (ciphertext) | **Never deleted by the poll that first returns a page**: a repeated poll at the same cursor (e.g. after a dropped response) returns the same page again. A page's ciphertext is deleted only once the poll cursor has advanced past it (or another durable acknowledgement exists), on job expiry, or at `zdr_result_ttl_secs` (default 600 s), whichever comes first. If the process restarts, the key is lost and pending results fail with a documented code |
 | Crawl / batch webhooks | Event metadata only (IDs, status, counts); `page` events carry no content and point the receiver at polling | Outbox (class 5) | Until delivered or the outbox retention bound |
-| Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | As for crawl |
+| Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | **Contract-specific, not inherited from crawl.** The pinned contract keeps an agent result retrievable for **24 hours** (`v2-openapi.json`, agent `zeroDataRetention`), then deleted: use `zdr_agent_result_ttl_secs` (default 86400 s) and expose `expiresAt` accordingly; repeated `GET /v2/agent/{jobId}` within the window return the same result. Extract retention follows its pinned contract (record the evidence in `docs/CONFLICTS.md`), bounded by `zdr_result_ttl_secs` where the contract is silent |
 | Classes 1, 3, 4 | Nothing | n/a | n/a |
 
 Features that need class 1, 3 or 4 (`changeTracking`, screenshot/PDF/media artifacts,
@@ -727,18 +727,24 @@ says otherwise.
   cacheable by default.
 - When credential-dependent variants need to be told apart, use an HMAC-keyed fingerprint.
   Credential values never appear in cache keys, logs or filenames.
-- **Cache key = principal partition + normalized URL + a hash of the output-affecting
-  options.** Output-affecting options include `formats` (and their object options),
-  `onlyMainContent`, `onlyCleanContent`, `includeTags` / `excludeTags`, `parsers`,
-  `mobile`, `location`, `removeBase64Images`, `blockAds`, `waitFor` and the engine tier.
-  Derive the list from the pinned schema, and add a test that fails when a new scrape option
-  isn't classified as output-affecting or not.
-- **Privacy transformations are never served from an incompatible variant.** The cache stores
-  the *pre-transformation* source content (or a variant keyed by the full privacy policy).
-  On every hit, the requested `redactPII` (including `replaceStyle` and `entities`),
-  `checkPromptInjection` and `threatProtection` steps are **re-applied** to the cached content
-  before it is returned, exactly as on a miss. A cached final response is returned as-is only
-  when its recorded privacy policy is identical to the request's.
+- **Source-cache key = principal partition + normalized URL + a hash of the source-affecting
+  options.** The hash covers the options that change the *pre-transformation* content:
+  `formats` (and their object options, including extraction settings), `onlyMainContent`,
+  `onlyCleanContent`, `includeTags` / `excludeTags`, `parsers`, `mobile`, `location`,
+  `removeBase64Images`, `blockAds`, `waitFor` and the engine tier. It **excludes the privacy
+  transformations** — `redactPII`, `checkPromptInjection` and `threatProtection` — which
+  change the returned Markdown but not the cached source it is derived from; classifying
+  them as source-affecting would make the redacted-hit test below miss instead of hitting.
+  Derive the list from the pinned schema, and add a test that fails when a new scrape
+  option isn't classified as source-affecting, privacy, or neither.
+- **Privacy transformations are never served from an incompatible variant.** The source
+  cache stores the *pre-transformation* content under the source-cache key above, so an
+  unredacted scrape and a redacted one share one entry. On every hit, the requested
+  `redactPII` (including `replaceStyle` and `entities`), `checkPromptInjection` and
+  `threatProtection` steps are **re-applied** to the cached source before it is returned,
+  exactly as on a miss — no unredacted output is ever exposed. A cached *final* response is
+  a separate variant keyed by the **full privacy policy**, returned as-is only when its
+  recorded policy is identical to the request's.
 - Authorization, threat-protection and robots checks run **before** cached content is served.
 - **Test:** an unredacted scrape populates the cache; the same principal then requests the
   same URL with `redactPII` and receives a redacted response with `cacheState: hit`. Repeat
@@ -1154,6 +1160,7 @@ blob_dir = "./data/blobs"
 job_retention_hours = 24
 signed_url_ttl_secs = 3600
 zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.15.4
+zdr_agent_result_ttl_secs = 86400 # ZDR agent results: the contract's 24 h retrieval window, §2.15.4
 ```
 
 **ZDR approval is per effective endpoint.**
@@ -1163,14 +1170,20 @@ zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.
 - The approval is bound to the effective `(base_url, model)` pair: the top-level `[llm]`
   entry, each `[llm.agent_models]` override (which inherits `base_url` but **not**
   `zdr_safe`), `[llm.embeddings]`, and any other `ServiceClient` that receives page content.
-  If the operator changes `base_url` without re-asserting `zdr_safe`, approval is lost; config
-  load stores a fingerprint of the approved URL and warns when it no longer matches.
+  If the operator changes **either** `base_url` **or** `model` without re-asserting `zdr_safe`,
+  approval is lost. Config load stores a fingerprint of the approved **normalized
+  `(base_url, model)` pair** — for the top-level LLM, `[llm.embeddings]` and every resolved
+  agent override — and warns when either component no longer matches; affected ZDR requests
+  are rejected until the operator explicitly re-asserts approval.
 - A `zeroDataRetention` request is resolved to the exact endpoints it will use **before**
   any fetch. If any selected endpoint (including an agent model override chosen by the
   request's `model`) lacks approval, reject it with the documented ZDR error.
 - `doctor` lists each endpoint with its ZDR status.
 - **Test:** change only `base_url` on an approved config and assert a ZDR request is
-  rejected; repeat for an agent model override.
+  rejected. Then run **model-only** changes and assert the same rejection: change `model`
+  on the top-level `[llm]`, and change only the `model` of an `[llm.agent_models]`
+  override that inherits an **unchanged** `base_url`. Repeat both components for
+  `[llm.embeddings]`. Each component invalidates the approval on its own.
 
 ---
 
@@ -1404,6 +1417,10 @@ There's no operator override that runs Chromium without the enforced boundary.
 ### M8: Cache, change tracking, ZDR
 
 - **Storage:** the five storage classes and the cache-isolation rules (§2.15.4).
+- **Cache key:** the pre-transformation source-cache key of §2.15.4 (privacy
+  transformations excluded from the key, re-applied on every hit), including the test that
+  an unredacted scrape followed by a `redactPII` request returns redacted output with
+  `cacheState: hit`.
 - **Cache options:** `maxAge`, `minAge`, `storeInCache` (forced off for sensitive
   parameters), `lockdown` (exact error codes, no URL logging on a miss) and `ignoreCache`
   (map).
@@ -1415,8 +1432,15 @@ There's no operator override that runs Chromium without the enforced boundary.
     `removed`.
 - **`zeroDataRetention`:** implement the per-operation lifecycle table (§2.15.4). Test that:
   - sync operations write no content to any storage class;
-  - async jobs write content only as class-2 ciphertext, which is deleted after the poll that
-    returns it, at expiry, or at the TTL (fake `Clock`);
+  - async jobs write content only as class-2 ciphertext, which is deleted only after the
+    poll cursor advances past it (or another durable acknowledgement), at job expiry, or at
+    the TTL (fake `Clock`) — never by the first poll that returns it;
+  - a **dropped-response / repeated-poll test**: poll a crawl at a cursor, discard the
+    response, poll the same cursor again and receive the same page — no gap and no
+    purged-cursor error;
+  - the **agent retrieval window** (exercised in M13, once the agent exists): a finished ZDR
+    agent run's result is returned on every `GET /v2/agent/{jobId}` through the full 24 h
+    window (fake `Clock`), then purged with a documented error;
   - webhook outbox rows and logs hold no content;
   - unsupported ZDR combinations are rejected before a job row exists.
 - **Tests:** a fake `Clock` for all TTL behavior.
@@ -1564,6 +1588,9 @@ There's no operator override that runs Chromium without the enforced boundary.
 - **Tests:**
   - A scripted fake `LlmClient` drives deterministic multi-step runs against fixture sites.
   - Assert the trace ordering, budget stops, approval pauses and schema validation.
+  - A ZDR agent run's final result stays retrievable for the contract's 24-hour window
+    (`zdr_agent_result_ttl_secs`, fake `Clock`) and is then purged with a documented error
+    (the M8 lifecycle row).
 
 ### M14: Monitors (`fc-monitor`)
 
@@ -1817,7 +1844,11 @@ Never hit the live internet in the default suite.
 - [ ] ZDR follows the per-operation lifecycle (§2.15.4): no content in classes 1, 3, 4 or 5,
       class-2 content only as short-lived ciphertext, verified by test.
 - [ ] ZDR requests are rejected when any selected LLM endpoint lacks explicit `zdr_safe`
-      approval for its effective URL.
+      approval for its effective `(base_url, model)` pair; approval is invalidated when
+      either component changes, verified by test.
+- [ ] ZDR result deletion is acknowledgement-based, not first-poll: a repeated poll at the
+      same cursor returns the same page, and a finished ZDR agent run stays retrievable for
+      the contract's 24-hour window (fake `Clock`), verified by test.
 - [ ] A cache hit never returns content that skipped the requested `redactPII` /
       `checkPromptInjection` / `threatProtection` steps.
 - [ ] LLM injection posture holds across scrape, extract, agent, monitor judge and support/ask.
