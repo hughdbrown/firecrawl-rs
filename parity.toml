@@ -1,0 +1,115 @@
+# Parity status per contract item (read by `cargo xtask parity`).
+#
+# First matching pattern wins. A status of implemented/emulated only counts when every
+# referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
+# Until an endpoint is actually served, its items stay `missing` with the target milestone.
+
+[[item]]
+pattern = "*:* /v2/scrape/{jobId}/interact*"
+status = "missing"
+note = "target M12"
+
+[[item]]
+pattern = "*:* /v2/interact*"
+status = "missing"
+note = "target M12"
+
+[[item]]
+pattern = "*:* /v2/scrape*"
+status = "missing"
+note = "target M5"
+
+[[item]]
+pattern = "*:* /v2/batch/scrape*"
+status = "missing"
+note = "target M9"
+
+[[item]]
+pattern = "*:* /v2/crawl/params-preview*"
+status = "missing"
+note = "target M11"
+
+[[item]]
+pattern = "*:* /v2/crawl*"
+status = "missing"
+note = "target M9"
+
+[[item]]
+pattern = "*:* /v2/map*"
+status = "missing"
+note = "target M9 (search supplementation M10)"
+
+[[item]]
+pattern = "*:* /v2/search/research*"
+status = "missing"
+note = "target M15"
+
+[[item]]
+pattern = "*:* /v2/search/developer*"
+status = "missing"
+note = "target M15"
+
+[[item]]
+pattern = "*:* /v2/search/gov*"
+status = "missing"
+note = "target M15"
+
+[[item]]
+pattern = "*:* /v2/search*"
+status = "missing"
+note = "target M10"
+
+[[item]]
+pattern = "*:* /v2/extract*"
+status = "missing"
+note = "target M11"
+
+[[item]]
+pattern = "*:* /v2/parse*"
+status = "missing"
+note = "target M7"
+
+[[item]]
+pattern = "*:* /v2/agent*"
+status = "missing"
+note = "target M13"
+
+[[item]]
+pattern = "*:* /v2/monitor*"
+status = "missing"
+note = "target M14"
+
+[[item]]
+pattern = "*:* /v2/team/threat-protection*"
+status = "missing"
+note = "target M18"
+
+[[item]]
+pattern = "*:* /v2/team*"
+status = "missing"
+note = "target M18"
+
+[[item]]
+pattern = "*:* /v2/feedback*"
+status = "missing"
+note = "target M18"
+
+[[item]]
+pattern = "*:* /v2/support*"
+status = "missing"
+note = "target M18"
+
+[[item]]
+pattern = "*:* /v1/deep-research*"
+status = "missing"
+note = "target M19"
+
+[[item]]
+pattern = "*:* /v1/llmstxt*"
+status = "missing"
+note = "target M19"
+
+[[item]]
+pattern = "*:* /v1/*"
+status = "missing"
+note = "target M19"
