@@ -1,8 +1,9 @@
 //! Error taxonomy shared by every crate.
 //!
-//! [`ErrorCode`] mirrors the documented Firecrawl error codes (see `spec/raw/errors.md` and
-//! `docs/API_COMPAT.md`) plus a few ferrocrawl extension codes, each with its HTTP status and
-//! retryability. The wire adapter renders `{ "success": false, "error": ..., "code": ... }`.
+//! [`ErrorCode`] mirrors the documented Firecrawl error codes (see `spec/raw/errors.mdx`,
+//! materialized by `cargo xtask fetch-spec`, and `docs/API_COMPAT.md`) plus a few ferrocrawl
+//! extension codes, each with its HTTP status and retryability. The wire adapter renders
+//! `{ "success": false, "error": ..., "code": ... }`.
 
 use serde_json::Value;
 

@@ -370,7 +370,8 @@ pub struct OcrConfig {
 impl Default for OcrConfig {
     fn default() -> Self {
         Self {
-            engine: "tesseract".into(),
+            // §5 pins `ocrs` (pure Rust) as the default; `tesseract` is the optional feature.
+            engine: "ocrs".into(),
         }
     }
 }
@@ -564,6 +565,27 @@ mod tests {
         assert!(toml::from_str::<Config>(missing_hash).is_err());
         let missing_principal = "[[server.api_keys]]\nkey_sha256 = \"00\"\n";
         assert!(toml::from_str::<Config>(missing_principal).is_err());
+    }
+
+    #[test]
+    fn api_key_records_with_malformed_hash_or_blank_principal_are_errors() {
+        // Uppercase hex is rejected even at the right length; whitespace is not a principal.
+        let cfg: Config = toml::from_str(
+            "[[server.api_keys]]\nprincipal = \"   \"\n\
+             key_sha256 = \"A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2\"\n\
+             [[server.api_keys]]\nprincipal = \"alice\"\nkey_sha256 = \"abc123\"\n",
+        )
+        .unwrap();
+        let keys: Vec<_> = cfg
+            .validate()
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        assert!(keys.contains(&"server.api_keys[0].key_sha256".to_string()));
+        assert!(keys.contains(&"server.api_keys[0].principal".to_string()));
+        assert!(keys.contains(&"server.api_keys[1].key_sha256".to_string()));
+        assert!(!keys.contains(&"server.api_keys[1].principal".to_string()));
     }
 
     #[test]
