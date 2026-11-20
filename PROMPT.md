@@ -426,6 +426,15 @@ tables, formulas).
   define `zeroDataRetention` (start the session in ZDR mode) and `url` (open a fresh session
   when the scrape's replay context is unavailable — the ZDR row below); the pinned request
   schema has neither, so accept both and record the gap in `docs/CONFLICTS.md`.
+- The docs name one more field, `recordSession` (session recordings), but only in their ZDR
+  note — it is in neither the pinned request schema nor the docs' own request-body table,
+  and the docs define no delivery or retention for a recording. Session recordings are
+  therefore **out of scope**: a request that asks for one (`recordSession: true`) is
+  rejected with a documented error naming the field in **every** mode — under ZDR the
+  documented 400, otherwise the `FEATURE_NOT_IMPLEMENTED` error (§2.15.2) — never
+  accepted-and-ignored, never an apparent success with nothing recorded. A falsy
+  `recordSession` asks for the default no-recording behavior and is accepted. Record the
+  gap in the same `docs/CONFLICTS.md` entry as `zeroDataRetention` and `url`.
 - `DELETE /v2/scrape/{jobId}/interact` stops that session.
 
 **Continuation semantics by scrape kind.** Confirm against the pinned contract and the
@@ -454,16 +463,17 @@ never an undocumented upstream-looking field.
 
 **ZDR sessions:** a session started from a ZDR scrape, or created with
 `zeroDataRetention: true`, is a ZDR session, and later calls to it stay in ZDR mode even
-when they omit the flag. ZDR mode rejects `profile` and session recordings (the documented
+when they omit the flag. ZDR mode rejects `profile` and `recordSession` (the documented
 400) and cannot be switched on for an existing non-ZDR session (409 — stop it and start a
 new one).
 
 **Standalone sessions:**
 
 - `POST /v2/interact` takes `ttl`, `activityTtl`, `blockAds`, `location`, `profile`,
-  `streamWebView` and the docs-only `zeroDataRetention` (same `docs/CONFLICTS.md` gap as the
-  scrape-bound request). It returns `id`, `cdpUrl`, `liveViewUrl`,
-  `interactiveLiveViewUrl` and `expiresAt`.
+  `streamWebView`, the docs-only `zeroDataRetention` and the docs-named `recordSession`
+  (same `docs/CONFLICTS.md` gap, and the same all-modes rejection, as the scrape-bound
+  request). It returns `id`, `cdpUrl`, `liveViewUrl`, `interactiveLiveViewUrl` and
+  `expiresAt`.
 - `GET /v2/interact` lists sessions.
 - `POST /v2/interact/{sessionId}/execute` takes `{code, language: node | python | bash,
   timeout}`.
@@ -661,7 +671,8 @@ Lenient input never means pretending something worked.
 
 | Input | Behavior |
 |---|---|
-| Unknown field (not in the pinned spec) | Accept and ignore. Record it at debug level |
+| Unknown field (named by neither the pinned spec nor the docs) | Accept and ignore. Record it at debug level |
+| Docs-named field whose feature is out of scope (interact's `recordSession` — §2.7) | Reject with a documented error naming the field in all modes: the documented 400 under ZDR, `FEATURE_NOT_IMPLEMENTED` otherwise. Never accept-and-ignore, never a silent no-op |
 | Known field that isn't implemented yet (during development) | Explicit error with a ferrocrawl extension code `FEATURE_NOT_IMPLEMENTED` and the field name. Never a silent no-op, never fake success |
 | Known security/privacy option that can't be honored (`zeroDataRetention`, `redactPII`, `lockdown`, `threatProtection`, `checkPromptInjection`) | Reject the request |
 | Option forbidden by the security profile (`ignoreRobotsTxt`, `skipTlsVerification`, code execution) | Reject with a documented error |
@@ -745,8 +756,9 @@ Features that need class 1, 3 or 4 (`changeTracking`, screenshot/PDF/media artif
 `profile.saveChanges`) are rejected under ZDR unless the contract says otherwise. Interact
 is not among them: the documented ZDR flow (§2.7) is available — the scrape's replay state
 is never resumed (the 409), and a request with `url` opens a fresh ZDR session — while ZDR
-sessions still reject profiles and session recordings (the documented 400) and mid-session
-switches to ZDR (409).
+sessions still reject profiles and `recordSession` (the documented 400) and mid-session
+switches to ZDR (409). Interact's `recordSession` is out of scope everywhere (§2.7), not
+just under ZDR.
 
 **Cache rules:**
 
@@ -1599,9 +1611,13 @@ There's no operator override that runs Chromium without the enforced boundary.
   through the session, never via response fields (§2.7); seeded state for the HTTP and
   cache-hit rows; and the 409-then-`url` ZDR sequence.
 - **ZDR session mode:** inherited from a ZDR scrape or set with `zeroDataRetention: true`,
-  and kept on later calls to the same session; `profile`/session-recording combinations
+  and kept on later calls to the same session; `profile`/`recordSession` combinations
   return the documented 400, and switching a live session to ZDR returns the documented
   409. **Tests:** all three.
+- **Session recordings are out of scope** (§2.7): `recordSession` is rejected with a
+  documented error naming the field outside ZDR too (`FEATURE_NOT_IMPLEMENTED`), so no
+  mode ever returns an apparent success with nothing recorded. **Test:** a non-ZDR request
+  carrying `recordSession: true` gets the explicit error.
 - `GET` list and `DELETE` endpoints.
 - Authenticated CDP websocket proxy (`cdpUrl`).
 - Live view and interactive live view (screencast + input forwarding).
