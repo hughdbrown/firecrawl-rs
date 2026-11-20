@@ -23,8 +23,8 @@ DOC = {
 KEEP_HEADERS = {"content-type", "user-agent", "idempotency-key", "x-origin", "x-integration"}
 
 
-def status_body(base):
-    return {
+def status_body(version):
+    body = {
         "success": True,
         "status": "completed",
         "total": 1,
@@ -34,15 +34,20 @@ def status_body(base):
         "next": None,
         "data": [DOC],
     }
+    # firecrawl-js's v1 monitorJobStatus fetches `next` whenever the key is present, even null.
+    if version == "v1":
+        del body["next"]
+    return body
 
 
 def stub(method, path, base):
+    version = "v1" if path.startswith("/v1") else "v2"
     p = re.sub(r"^/v[12]", "", path)
     if p == "/scrape" and method == "POST":
         return {"success": True, "data": DOC}
     if p in ("/crawl", "/batch/scrape") and method == "POST":
         kind = "crawl" if p == "/crawl" else "batch/scrape"
-        return {"success": True, "id": JOB_ID, "url": f"{base}/v2/{kind}/{JOB_ID}", "invalidURLs": []}
+        return {"success": True, "id": JOB_ID, "url": f"{base}/{version}/{kind}/{JOB_ID}", "invalidURLs": []}
     if re.fullmatch(r"/(crawl|batch/scrape)/[^/]+/errors", p):
         return {"errors": [], "robotsBlocked": []}
     if p == "/crawl/active":
@@ -50,15 +55,60 @@ def stub(method, path, base):
     if p == "/crawl/params-preview":
         return {"success": True, "data": {"url": "https://example.com", "limit": 10}}
     if re.fullmatch(r"/(crawl|batch/scrape)/[^/]+", p):
-        return {"success": True, "status": "cancelled"} if method == "DELETE" else status_body(base)
+        return {"success": True, "status": "cancelled"} if method == "DELETE" else status_body(version)
     if p == "/map":
+        # v1 returns plain link strings; v2 returns link objects.
+        if version == "v1":
+            return {"success": True, "links": ["https://example.com/"]}
         return {"success": True, "links": [{"url": "https://example.com/"}]}
     if p == "/search":
+        # v1 returns a flat document list; v2 groups results by source.
+        if version == "v1":
+            return {"success": True, "data": [DOC]}
         return {"success": True, "data": {"web": [{"url": "https://example.com", "title": "t", "description": "d"}]}}
     if p in ("/extract", "/agent") and method == "POST":
         return {"success": True, "id": JOB_ID}
     if re.fullmatch(r"/(extract|agent)/[^/]+", p):
         return {"success": True, "status": "completed", "data": {"answer": "stub"}, "expiresAt": "2030-01-01T00:00:00.000Z"}
+    if p == "/deep-research" and method == "POST":
+        return {"success": True, "id": JOB_ID}
+    if re.fullmatch(r"/deep-research/[^/]+", p):
+        # Shape pinned by firecrawl-py's V1DeepResearchStatusResponse (all fields but id are required).
+        return {
+            "success": True,
+            "status": "completed",
+            "data": {"summary": "stub", "finalAnalysis": "stub"},
+            "expiresAt": "2030-01-01T00:00:00.000Z",
+            "currentDepth": 1,
+            "maxDepth": 1,
+            "activities": [],
+            "sources": [],
+            "summaries": [],
+        }
+    if p == "/llmstxt" and method == "POST":
+        return {"success": True, "id": JOB_ID}
+    if re.fullmatch(r"/llmstxt/[^/]+", p):
+        return {
+            "success": True,
+            "status": "completed",
+            "data": {"llmstxt": "# stub", "llmsfulltxt": "# stub (full)"},
+            "expiresAt": "2030-01-01T00:00:00.000Z",
+        }
+    if p == "/team/credit-usage/historical":
+        return {
+            "success": True,
+            "periods": [{"startDate": "2030-01-01T00:00:00.000Z", "endDate": "2030-01-31T00:00:00.000Z", "creditsUsed": 0}],
+        }
+    if p == "/team/token-usage/historical":
+        return {
+            "success": True,
+            "periods": [{"startDate": "2030-01-01T00:00:00.000Z", "endDate": "2030-01-31T00:00:00.000Z", "tokensUsed": 0}],
+        }
+    if p == "/team/credit-usage" and version == "v1":
+        # v1 returns snake_case fields (firecrawl-py's V1CreditUsageData requires them).
+        return {"success": True, "data": {"remaining_credits": 0, "plan_credits": 0}}
+    if p == "/team/token-usage" and version == "v1":
+        return {"success": True, "data": {"remaining_tokens": 0, "plan_tokens": 0}}
     if p.startswith("/team/"):
         return {"success": True, "data": {"remainingCredits": 0, "remainingTokens": 0, "planCredits": 0}}
     return {"success": True, "data": {}}
@@ -81,6 +131,12 @@ class Handler(BaseHTTPRequestHandler):
             body = {"_non_json_bytes": len(raw)}
         headers = {k.lower(): v for k, v in self.headers.items() if k.lower() in KEEP_HEADERS}
         headers["authorization"] = "present" if self.headers.get("authorization") else "absent"
+        # The multipart boundary is generated per request (axios: random suffix, requests: uuid4);
+        # normalize it so regenerated parse fixtures are byte-reproducible.
+        if "content-type" in headers:
+            headers["content-type"] = re.sub(
+                r"boundary=[^;]+", "boundary=<normalized>", headers["content-type"]
+            )
         record = {
             "method": self.command,
             "path": split.path,

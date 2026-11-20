@@ -87,6 +87,35 @@ const calls = [
   ["asyncBatchScrapeUrls_v1", () => c.asyncBatchScrapeUrls([URL])],
   ["checkBatchScrapeStatus_v1", () => c.checkBatchScrapeStatus(JOB)],
   ["checkBatchScrapeErrors_v1", () => c.checkBatchScrapeErrors(JOB)],
+  // --- v1 sub-client (c.v1): the legacy /v1 wire paths the pinned SDK still exposes (M19) ---
+  // crawlUrlAndWatch / batchScrapeUrlsAndWatch need a WebSocket and only repeat the
+  // status GETs already captured below by checkCrawlStatus/checkBatchScrapeStatus.
+  ["v1_scrapeUrl", () => c.v1.scrapeUrl(URL)],
+  ["v1_search", () => c.v1.search("ferrocrawl", { limit: 3 })],
+  ["v1_crawlUrl", () => c.v1.crawlUrl(URL, {}, 1)],
+  ["v1_asyncCrawlUrl", () => c.v1.asyncCrawlUrl(URL)],
+  ["v1_checkCrawlStatus", () => c.v1.checkCrawlStatus(JOB)],
+  ["v1_checkCrawlErrors", () => c.v1.checkCrawlErrors(JOB)],
+  ["v1_cancelCrawl", () => c.v1.cancelCrawl(JOB)],
+  ["v1_mapUrl", () => c.v1.mapUrl(URL)],
+  ["v1_batchScrapeUrls", () => c.v1.batchScrapeUrls([URL], {}, 1)],
+  ["v1_asyncBatchScrapeUrls", () => c.v1.asyncBatchScrapeUrls([URL])],
+  ["v1_checkBatchScrapeStatus", () => c.v1.checkBatchScrapeStatus(JOB)],
+  ["v1_checkBatchScrapeErrors", () => c.v1.checkBatchScrapeErrors(JOB)],
+  ["v1_extract", () => c.v1.extract([URL], { prompt: "title" })],
+  ["v1_asyncExtract", () => c.v1.asyncExtract([URL], { prompt: "title" })],
+  ["v1_getExtractStatus", () => c.v1.getExtractStatus(JOB)],
+  ["v1_deepResearch", () => c.v1.deepResearch("ferrocrawl wire protocol")],
+  ["v1_asyncDeepResearch", () => c.v1.asyncDeepResearch("ferrocrawl wire protocol")],
+  ["v1_checkDeepResearchStatus", () => c.v1.checkDeepResearchStatus(JOB)],
+  ["v1_generateLLMsText", () => c.v1.generateLLMsText(URL)],
+  ["v1_asyncGenerateLLMsText", () => c.v1.asyncGenerateLLMsText(URL)],
+  ["v1_checkGenerateLLMsTextStatus", () => c.v1.checkGenerateLLMsTextStatus(JOB)],
+  ["v1_getQueueStatus", () => c.v1.getQueueStatus()],
+  ["v1_getCreditUsage", () => c.v1.getCreditUsage()],
+  ["v1_getTokenUsage", () => c.v1.getTokenUsage()],
+  ["v1_getCreditUsageHistorical", () => c.v1.getCreditUsageHistorical(true)],
+  ["v1_getTokenUsageHistorical", () => c.v1.getTokenUsageHistorical(true)],
 ];
 
 for (const [name, call] of calls) {
@@ -96,4 +125,36 @@ for (const [name, call] of calls) {
   } catch (err) {
     console.log(`error ${name}: ${err?.name}: ${String(err?.message).slice(0, 120)}`);
   }
+}
+
+// Inventory assertion (M0a): every public method on the pinned client surface must appear in a
+// capture call above, so "wire fixtures exist for every SDK method" cannot drift silently when
+// the pinned version changes.
+const SKIP = new Set([
+  "isCloudService", "getVersion", "init", "resolveOrigin", // client bookkeeping; no request
+  "prepareHeaders", "postRequest", "getRequest", "deleteRequest", // transport helpers
+  "monitorJobStatus", "isRetryableError", "handleError",
+  "watcher", // returns a polling helper; issues no request until awaited
+  "crawlUrlAndWatch", "batchScrapeUrlsAndWatch", // WebSocket-only; repeat captured status GETs
+]);
+const surface = (obj, prefix) =>
+  Object.getOwnPropertyNames(Object.getPrototypeOf(obj))
+    .filter((n) => n !== "constructor" && !n.startsWith("_") && !SKIP.has(n) && typeof obj[n] === "function")
+    .map((n) => prefix + n);
+
+const inventory = [
+  ...surface(c, "c."),
+  ...surface(c.v1, "c.v1."),
+  ...surface(c.research, "c.research."),
+];
+const exercised = new Set();
+for (const [, call] of calls) {
+  for (const m of call.toString().matchAll(/\bc(?:\.v1|\.research)?\.[A-Za-z_$][\w$]*(?=\()/g)) {
+    exercised.add(m[0]);
+  }
+}
+const missing = inventory.filter((m) => !exercised.has(m));
+if (missing.length) {
+  console.error(`capture gap: pinned client methods with no capture call: ${missing.join(", ")}`);
+  process.exitCode = 1;
 }
