@@ -12,3 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+ipnet.workspace = true
+url.workspace = true
+texting_robots.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
