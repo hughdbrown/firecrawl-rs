@@ -47,10 +47,10 @@ def stub(method, path, base):
         return {"errors": [], "robotsBlocked": []}
     if p == "/crawl/active":
         return {"success": True, "crawls": []}
-    if re.fullmatch(r"/(crawl|batch/scrape)/[^/]+", p):
-        return {"success": True, "status": "cancelled"} if method == "DELETE" else status_body(base)
     if p == "/crawl/params-preview":
         return {"success": True, "data": {"url": "https://example.com", "limit": 10}}
+    if re.fullmatch(r"/(crawl|batch/scrape)/[^/]+", p):
+        return {"success": True, "status": "cancelled"} if method == "DELETE" else status_body(base)
     if p == "/map":
         return {"success": True, "links": [{"url": "https://example.com/"}]}
     if p == "/search":
