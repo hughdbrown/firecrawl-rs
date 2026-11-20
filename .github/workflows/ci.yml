@@ -10,9 +10,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Opt-in fast linker (PROMPT.md §8). Linker settings are only consulted when
-  # producing executables, so only jobs that link (test) install clang and lld;
-  # check-only jobs (clippy) can use the config without the packages.
+  # Opt-in fast linker (PROMPT.md §8). Check-mode cargo (clippy) still links and
+  # runs build scripts and proc-macro crates, and those links consult these
+  # linker settings, so every job passing this flag installs clang and lld.
   FAST_LINKER: --config .cargo/fast-linker.toml
 
 jobs:
@@ -37,7 +37,10 @@ jobs:
         with:
           components: clippy
       - uses: mozilla-actions/sccache-action@v0.0.9
-      # clippy runs rustc in check mode and never links, so clang/lld are not needed here.
+      # clippy's check mode still links build scripts and proc macros, and those
+      # links go through the fast-linker config (`clang ... -fuse-ld=lld`), so
+      # install clang/lld explicitly instead of relying on runner-image preinstalls.
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: cargo $FAST_LINKER clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo $FAST_LINKER clippy --workspace --all-targets --no-default-features --locked -- -D warnings
 
