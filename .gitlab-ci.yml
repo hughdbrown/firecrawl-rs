@@ -71,6 +71,13 @@ build-debug:
   script:
     - rustc --version
     - cargo build --workspace --locked
+  artifacts:
+    # Library targets compile to underscored names (target/debug/libfc_*.rlib),
+    # so a hyphenated package glob matches no build output; archive the
+    # user-facing binary the build actually emits.
+    paths:
+      - target/debug/ferrocrawl
+    expire_in: 1 week
 
 build-release:
   stage: build
@@ -92,6 +99,11 @@ audit:
   stage: audit
   script:
     - rustc --version
+    # cargo-audit installs into the job-local CARGO_HOME, which the rust
+    # image does not put on PATH; make the subcommand discoverable and keep
+    # the assertion below so a PATH regression fails loudly instead of the
+    # scan dying on a missing subcommand.
     - export PATH="$CARGO_HOME/bin:$PATH"
     - cargo install cargo-audit --locked
+    - command -v cargo-audit
     - cargo audit
