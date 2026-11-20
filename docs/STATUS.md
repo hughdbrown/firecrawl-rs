@@ -173,6 +173,49 @@ no dedicated test: every address reqwest can try comes from the guarded resolver
 7. **Subagent isolation slipped:** the `fc-extract` subagent wrote into the lead's `phase-2`
    worktree instead of its own, then created an unused `phase-2-extract` worktree.
 
+## Phase 2 post-review fixes (2026-11-20)
+
+Remediation of the M2 review raised against `60f1e28` (fc-net), applied on `main`:
+
+- **Fixed (high): `socks5://` proxies bypassed the guarded resolver.** Proxied clients got
+  no custom `dns_resolver`, so a `socks5://` (or `socks4://`) proxy made reqwest resolve the
+  fetch target locally with the *system* resolver and hand that unchecked address to the
+  proxy — breaking §1.6's "no second unchecked lookup". Clients for the local-resolve socks
+  schemes now attach `GuardedResolver`, so the tunnel address always passed policy. Tradeoff:
+  the dial to a *named* proxy host is guarded too, so private named socks proxies need a
+  `target_allowlist_cidrs` entry; IP-literal proxies are dialed directly and unaffected.
+  Pinned by two fake-socks tests: the CONNECT target is the guarded resolver's answer, and a
+  rebound private answer is refused before the proxy is contacted. Both fail without the fix.
+- **Fixed (medium): `auto` escalation could retry on the same country proxy.** Escalation
+  used `pool("enhanced", country)`, which prefers a country-tagged pool — the pool that just
+  served the blocked attempt. Escalation now uses the enhanced tier unambiguously and warns
+  instead of retrying when no enhanced tier is configured (`pool` prefers a country pool for
+  the first attempt too, so any country-pool "fallback" would be a same-proxy retry).
+  `proxy_used` now reports `country:XX` when a country pool served a fetch; the wire's
+  `proxyUsed` stays a tier name (`basic`/`enhanced`). Pinned by a fake-socks test asserting
+  the retry goes to the enhanced proxy, which fails without the fix.
+- **Fixed (medium): an oversized robots.txt lifted a site's restrictions.** A robots.txt over
+  the 512 KiB cap failed the fetch and mapped to `AllowAll`, discarding the site's rules.
+  The robots fetch now truncates at the cap (`FetchRequest::truncate_at_cap`) and parses the
+  prefix, as RFC 9309 §2.5 requires. Pinned by a 600 KiB fixture whose `Disallow` rules are
+  applied; fails without the fix.
+- **Fixed (low):** webhook callers can no longer duplicate `Content-Type` or
+  `X-Firecrawl-Signature` (rejected with `BadRequest` before delivery); a requested proxy
+  tier that isn't configured fetches directly with a warning (previously only `enhanced`
+  warned); the robots cache is bounded (expired entries first, then least-recently-fetched,
+  `DEFAULT_MAX_CACHED_RULES` = 4096, overridable via `RobotsCache::with_max_entries`); and
+  fc-net's unused `serde_json` dependency is removed.
+- **Already fixed on `main`, re-verified here:** the two findings reported as persisting —
+  the workflow-level `RUSTC_WRAPPER: sccache` (scoped to the clippy/test jobs by `c2010d5`)
+  and the `b2ec81e` fmt-vs-clippy mis-statement (corrected by `215270e`).
+
+Verification on this tree: `cargo fmt --all --check`, `cargo check --workspace --all-targets
+--locked`, clippy `-D warnings` (all-features and no-default-features), `cargo deny check`,
+`cargo xtask deps`, `cargo nextest run --workspace --locked --no-tests=fail` (197 passed,
+including 8 new fc-net regression tests), the contract-example selection (24 passed),
+`cargo test --workspace --doc --locked`, and the parity check — all green. The fake-socks
+regression tests were also each confirmed to fail with its fix reverted.
+
 ## Next: Phase 3 (M0b, M5, M6)
 
 1. **M0b:** prove sandboxed Chromium behind `fc-egress` blocks private destinations.
