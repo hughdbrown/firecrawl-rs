@@ -49,6 +49,8 @@ pub struct ServerConfig {
     pub artifact_origin: String,
     pub api_keys: Vec<ApiKeyConfig>,
     pub max_body_bytes: usize,
+    /// Requests per minute allowed per principal; 0 disables rate limiting.
+    pub rate_limit_per_minute: u32,
 }
 
 impl Default for ServerConfig {
@@ -61,6 +63,7 @@ impl Default for ServerConfig {
             artifact_origin: String::new(),
             api_keys: Vec::new(),
             max_body_bytes: 10 * 1024 * 1024,
+            rate_limit_per_minute: 0,
         }
     }
 }

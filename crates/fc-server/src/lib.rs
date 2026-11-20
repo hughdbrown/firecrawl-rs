@@ -1,1 +1,223 @@
 //! axum REST server exposing the Firecrawl-compatible API.
+//!
+//! Served in this phase: `POST /v2/scrape`, `GET /v2/scrape/{jobId}`, `/livez`, `/readyz`,
+//! `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
+//! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
+
+mod auth;
+mod metrics;
+mod ratelimit;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{DefaultBodyLimit, Extension, Path, State};
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use fc_core::config::Config;
+use fc_core::{Clock, ErrorCode, FcError, JobId, PrincipalId};
+use fc_scrape::Scraper;
+use fc_store::Store;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+pub use auth::Authenticator;
+pub use metrics::Metrics;
+pub use ratelimit::RateLimiter;
+
+/// Shared server state.
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub scraper: Scraper,
+    pub store: Store,
+    pub clock: Arc<dyn Clock>,
+    pub auth: Arc<Authenticator>,
+    pub limiter: Arc<RateLimiter>,
+    pub metrics: Arc<Metrics>,
+    /// Cancelled on shutdown so in-flight scrapes stop.
+    pub shutdown: CancellationToken,
+}
+
+impl AppState {
+    /// Assemble state from its parts.
+    #[must_use]
+    pub fn new(config: Arc<Config>, scraper: Scraper, store: Store, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            auth: Arc::new(Authenticator::from_config(&config)),
+            limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
+            metrics: Arc::new(Metrics::default()),
+            shutdown: CancellationToken::new(),
+            config,
+            scraper,
+            store,
+            clock,
+        }
+    }
+}
+
+/// An API error rendered in the documented shape.
+#[derive(Debug)]
+pub struct ApiError(pub FcError);
+
+impl From<FcError> for ApiError {
+    fn from(e: FcError) -> Self {
+        Self(e)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = StatusCode::from_u16(self.0.code.http_status())
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let mut response = (status, axum::Json(fc_wire::error_body(&self.0))).into_response();
+        if self.0.code == ErrorCode::RateLimited {
+            response
+                .headers_mut()
+                .insert("retry-after", HeaderValue::from_static("60"));
+        }
+        response
+    }
+}
+
+fn internal(context: &str, err: &dyn std::fmt::Display) -> ApiError {
+    // Internal causes are logged, never returned to clients.
+    tracing::error!(error = %err, "{context}");
+    ApiError(FcError::internal("Internal Server Error"))
+}
+
+/// The public API router.
+pub fn router(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/v2/scrape", post(scrape))
+        .route("/v2/scrape/{job_id}", get(scrape_status))
+        .fallback(fallback)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_principal,
+        ));
+    Router::new()
+        .route("/livez", get(livez))
+        .route("/health", get(livez))
+        .route("/readyz", get(readyz))
+        .merge(api)
+        .layer(DefaultBodyLimit::max(state.config.server.max_body_bytes))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            metrics::track,
+        ))
+        .with_state(state)
+}
+
+/// The admin router (`server.admin_bind`): metrics only, never on the public listener.
+pub fn admin_router(state: AppState) -> Router {
+    Router::new()
+        .route("/metrics", get(metrics::render))
+        .with_state(state)
+}
+
+/// The `METHOD /path` pairs the public router serves (for the route-coverage test).
+pub const SERVED_OPERATIONS: &[(&str, &str)] =
+    &[("POST", "/v2/scrape"), ("GET", "/v2/scrape/{jobId}")];
+
+async fn livez() -> axum::Json<Value> {
+    axum::Json(json!({ "status": "ok" }))
+}
+
+async fn readyz(State(state): State<AppState>) -> Response {
+    let database = state.store.is_ready().await;
+    let body = json!({
+        "status": if database { "ok" } else { "unavailable" },
+        "checks": {
+            "database": if database { "ok" } else { "failed" },
+            "llm": if state.config.llm.enabled { "configured" } else { "disabled" },
+            "browser": "disabled",
+        }
+    });
+    let status = if database {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (status, axum::Json(body)).into_response()
+}
+
+async fn fallback(uri: axum::http::Uri) -> ApiError {
+    let path = uri.path();
+    if path.starts_with("/v2/") || path.starts_with("/v1/") {
+        ApiError(FcError::not_implemented(&format!("endpoint {path}")))
+    } else {
+        ApiError(FcError::not_found("Endpoint"))
+    }
+}
+
+fn parse_json(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
+    let bytes = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError(FcError::new(
+                ErrorCode::PayloadTooLarge,
+                "Payload Too Large",
+            ))
+        } else {
+            ApiError(FcError::bad_request("Bad Request: unreadable body"))
+        }
+    })?;
+    serde_json::from_slice(&bytes).map_err(|e| {
+        ApiError(FcError::bad_request(format!(
+            "Bad Request: invalid JSON ({e})"
+        )))
+    })
+}
+
+async fn scrape(
+    State(state): State<AppState>,
+    Extension(principal): Extension<PrincipalId>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<axum::Json<Value>, ApiError> {
+    let request = fc_wire::parse_scrape_request(&parse_json(body)?)?;
+    let zdr = request.options.zero_data_retention;
+    let doc = state.scraper.scrape(&request, &state.shutdown).await?;
+    let wire = fc_wire::document_to_wire(&doc);
+    let id = doc
+        .metadata
+        .scrape_id
+        .as_deref()
+        .and_then(|s| s.parse::<JobId>().ok())
+        .unwrap_or_default();
+    let now = state.clock.now_utc();
+    let expires = now + Duration::from_secs(state.config.storage.job_retention_hours * 3600);
+    // Under ZDR only a content-free record (ID, owner, flag) is kept.
+    let stored = if zdr { None } else { Some(&wire) };
+    state
+        .store
+        .put_scrape(id, &principal, stored, now, expires)
+        .await
+        .map_err(|e| internal("storing scrape result", &e))?;
+    Ok(axum::Json(json!({ "success": true, "data": wire })))
+}
+
+async fn scrape_status(
+    State(state): State<AppState>,
+    Extension(principal): Extension<PrincipalId>,
+    Path(job_id): Path<String>,
+) -> Result<axum::Json<Value>, ApiError> {
+    let id: JobId = job_id.parse().map_err(|_| {
+        ApiError(FcError::bad_request(
+            "Invalid job ID format. Job ID must be a valid UUID.",
+        ))
+    })?;
+    let found = state
+        .store
+        .get_scrape(id, &principal, state.clock.now_utc())
+        .await
+        .map_err(|e| internal("loading scrape result", &e))?;
+    // Unknown, expired, foreign and ZDR (nothing stored) all look the same to the caller.
+    match found.and_then(|s| s.document) {
+        Some(document) => Ok(axum::Json(json!({ "success": true, "data": document }))),
+        None => Err(ApiError(FcError::not_found("Scrape job"))),
+    }
+}

@@ -12,3 +12,24 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+fc-wire.workspace = true
+fc-scrape.workspace = true
+fc-store.workspace = true
+axum.workspace = true
+tower.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+time.workspace = true
+http.workspace = true
+
+[dev-dependencies]
+fc-testkit.workspace = true
+fc-net.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

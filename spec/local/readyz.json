@@ -1,0 +1,14 @@
+{
+  "x-ferrocrawl-local": true,
+  "type": "object",
+  "required": ["status", "checks"],
+  "properties": {
+    "status": { "type": "string", "enum": ["ok", "unavailable"] },
+    "checks": {
+      "type": "object",
+      "required": ["database"],
+      "additionalProperties": { "type": "string", "enum": ["ok", "failed", "disabled", "configured"] }
+    }
+  },
+  "additionalProperties": false
+}

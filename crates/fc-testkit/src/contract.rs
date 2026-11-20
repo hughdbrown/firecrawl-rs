@@ -198,6 +198,28 @@ pub fn convert(value: Value) -> Value {
     }
 }
 
+/// Assert that `body` conforms to a local extension contract, `spec/local/<name>.json` (a JSON
+/// Schema for an endpoint that has no upstream operation, e.g. `livez`).
+///
+/// # Panics
+/// If the contract file is missing or invalid, or on any violation. An unknown name is a test
+/// failure, never a pass.
+pub fn assert_conforms_local(name: &str, body: &Value) {
+    let path = spec_dir().join("../local").join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("no local contract {} ({e})", path.display()));
+    let schema: Value = serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display()));
+    let validator = jsonschema::validator_for(&schema)
+        .unwrap_or_else(|e| panic!("local contract {name} does not compile: {e}"));
+    let violations: Vec<String> = validator.iter_errors(body).map(|e| e.to_string()).collect();
+    assert!(
+        violations.is_empty(),
+        "{name} violates its local contract:\n  {}\nbody: {body}",
+        violations.join("\n  ")
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

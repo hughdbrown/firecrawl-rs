@@ -9,5 +9,5 @@
 pub mod contract;
 pub mod server;
 
-pub use contract::{Contract, assert_conforms};
+pub use contract::{Contract, assert_conforms, assert_conforms_local};
 pub use server::{FixtureServer, test_config, write_test_config};
