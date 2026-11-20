@@ -12,6 +12,7 @@ from firecrawl import Firecrawl
 
 URL = "https://example.com"
 JOB = "019a0000-0000-7000-8000-000000000001"
+PARSE_FILE = __file__  # any local file; the SDK uploads its bytes
 
 
 def main():
@@ -48,6 +49,58 @@ def main():
         ("get_token_usage", lambda: c.get_token_usage()),
         ("get_queue_status", lambda: c.get_queue_status()),
         ("get_concurrency", lambda: c.get_concurrency()),
+        # --- remaining SDK methods (M0a: every pinned method) ---
+        ("agent_wait", lambda: c.agent(prompt="find the title", poll_interval=1)),
+        ("cancel_agent", lambda: c.cancel_agent(JOB)),
+        ("list_agents", lambda: c.list_agents()),
+        ("get_agent_trace", lambda: c.get_agent_trace(JOB)),
+        ("get_agent_snapshot", lambda: c.get_agent_snapshot(JOB, "snap-1")),
+        ("get_agent_thread", lambda: c.get_agent_thread("thread-1")),
+        ("extract_wait", lambda: c.extract(urls=[URL], prompt="title", poll_interval=1)),
+        ("wait_crawl", lambda: c.wait_crawl(JOB, poll_interval=1)),
+        ("get_crawl_status_page", lambda: c.get_crawl_status_page(sys.argv[1] + "/v2/crawl/" + JOB + "?skip=1")),
+        ("get_batch_scrape_status_page", lambda: c.get_batch_scrape_status_page(sys.argv[1] + "/v2/batch/scrape/" + JOB + "?skip=1")),
+        ("get_active_crawls", lambda: c.get_active_crawls()),
+        ("interact", lambda: c.interact(JOB, prompt="click the first link")),
+        ("scrape_execute", lambda: c.scrape_execute(JOB, code="await page.title()")),
+        ("stop_interaction", lambda: c.stop_interaction(JOB)),
+        ("stop_interactive_browser", lambda: c.stop_interactive_browser(JOB)),
+        ("delete_scrape_browser", lambda: c.delete_scrape_browser(JOB)),
+        ("browser", lambda: c.browser()),
+        ("browser_execute", lambda: c.browser_execute("sess-1", code="await page.title()")),
+        ("list_browsers", lambda: c.list_browsers()),
+        ("delete_browser", lambda: c.delete_browser("sess-1")),
+        ("parse", lambda: c.parse(PARSE_FILE)),
+        ("get_parse_formats", lambda: c.get_parse_formats()),
+        ("create_monitor", lambda: c.create_monitor(
+            name="m", schedule={"text": "every 30 minutes"}, targets=[{"type": "scrape", "urls": [URL]}])),
+        ("list_monitors", lambda: c.list_monitors()),
+        ("get_monitor", lambda: c.get_monitor(JOB)),
+        ("update_monitor", lambda: c.update_monitor(JOB, name="renamed")),
+        ("run_monitor", lambda: c.run_monitor(JOB)),
+        ("list_monitor_checks", lambda: c.list_monitor_checks(JOB)),
+        ("get_monitor_check", lambda: c.get_monitor_check(JOB, JOB)),
+        ("delete_monitor", lambda: c.delete_monitor(JOB)),
+        ("search_papers", lambda: c.search_papers("protein folding")),
+        ("inspect_paper", lambda: c.inspect_paper("arxiv:2101.00001")),
+        ("read_paper", lambda: c.read_paper("arxiv:2101.00001", "methods")),
+        ("related_papers", lambda: c.related_papers("arxiv:2101.00001", "similar methods")),
+        ("search_github", lambda: c.search_github("http client")),
+        ("developer_search", lambda: c.developer_search("tokio runtime")),
+        ("gov_search", lambda: c.gov_search("clean air act")),
+        ("find_tools", lambda: c.find_tools()),
+        ("scrape_alexandria", lambda: c.scrape_alexandria([{"provider": "fred", "capability": "series/observations"}])),
+        ("alexandria_feedback", lambda: c.alexandria_feedback({"rating": "good", "rationale": "fixture", "requested_website": {"url": URL, "requested_functionality": "fixture"}})),
+        ("scrape_url_v1", lambda: c.scrape_url(URL)),
+        ("crawl_url_v1", lambda: c.crawl_url(URL, poll_interval=1)),
+        ("async_crawl_url_v1", lambda: c.async_crawl_url(URL)),
+        ("check_crawl_status_v1", lambda: c.check_crawl_status(JOB)),
+        ("check_crawl_errors_v1", lambda: c.check_crawl_errors(JOB)),
+        ("map_url_v1", lambda: c.map_url(URL)),
+        ("batch_scrape_urls_v1", lambda: c.batch_scrape_urls([URL], poll_interval=1)),
+        ("async_batch_scrape_urls_v1", lambda: c.async_batch_scrape_urls([URL])),
+        ("check_batch_scrape_status_v1", lambda: c.check_batch_scrape_status(JOB)),
+        ("check_batch_scrape_errors_v1", lambda: c.check_batch_scrape_errors(JOB)),
     ]
     for name, call in calls:
         try:

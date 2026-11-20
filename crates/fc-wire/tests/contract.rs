@@ -210,6 +210,7 @@ fn shim_rejects_missing_required_fields() {
 fn captured_sdk_requests_parse() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/wire");
     let mut checked = 0;
+    let mut unbuilt = 0;
     let mut failures = Vec::new();
     for entry in std::fs::read_dir(&dir).expect("fixtures/wire exists") {
         let path = entry.unwrap().path();
@@ -228,12 +229,15 @@ fn captured_sdk_requests_parse() {
                 continue;
             };
             checked += 1;
-            if let Err(err) = parse(&record["body"]) {
-                failures.push(format!(
+            match parse(&record["body"]) {
+                Ok(()) => {}
+                // Requests for not-yet-built features (e.g. Alexandria) must say so explicitly.
+                Err(err) if err.code == ErrorCode::FeatureNotImplemented => unbuilt += 1,
+                Err(err) => failures.push(format!(
                     "{}: {method} {op_path}: {}",
                     path.display(),
                     err.message
-                ));
+                )),
             }
         }
     }
@@ -246,4 +250,5 @@ fn captured_sdk_requests_parse() {
         "captured SDK requests rejected:\n{}",
         failures.join("\n")
     );
+    eprintln!("parsed {checked} captured requests; {unbuilt} explicitly FEATURE_NOT_IMPLEMENTED");
 }
