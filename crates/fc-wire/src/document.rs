@@ -27,7 +27,11 @@ fn metadata_to_wire(meta: &Metadata) -> Value {
     if let Some(n) = meta.num_pages {
         m.insert("numPages".into(), json!(n));
     }
-    put_opt_str(&mut m, "provider", meta.provider.as_ref());
+    // The contract types `provider` as an object (`{id, creditsCost, steps}`), set when a
+    // third-party data provider served the URL; ferrocrawl reports its engine in `id`.
+    if let Some(provider) = &meta.provider {
+        m.insert("provider".into(), json!({ "id": provider }));
+    }
     if let Some(state) = meta.cache_state {
         m.insert("cacheState".into(), Value::String(state.into()));
     }
@@ -213,5 +217,44 @@ mod tests {
         doc.warn("a.");
         doc.warn("b.");
         assert_eq!(document_to_wire(&doc)["warning"], "a. b.");
+    }
+
+    #[test]
+    fn provider_serializes_as_the_contract_object_shape() {
+        let mut doc = sample();
+        doc.metadata.provider = Some("ferrocrawl-http".into());
+        assert_eq!(
+            document_to_wire(&doc)["metadata"]["provider"],
+            json!({"id": "ferrocrawl-http"})
+        );
+        // Omitted entirely when no provider served the URL.
+        assert!(
+            document_to_wire(&sample())["metadata"]
+                .get("provider")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn change_tracking_keys_are_exact() {
+        let doc = Document {
+            change_tracking: Some(ChangeTrackingResult {
+                previous_scrape_at: None,
+                change_status: "changed",
+                visibility: "visible",
+                diff: Some(Value::String("- old\n+ new".into())),
+                json: None,
+            }),
+            ..sample()
+        };
+        let ct = &document_to_wire(&doc)["changeTracking"];
+        let mut keys: Vec<_> = ct.as_object().unwrap().keys().collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["changeStatus", "diff", "previousScrapeAt", "visibility"]
+        );
+        assert_eq!(ct["previousScrapeAt"], Value::Null);
+        assert_eq!(ct["diff"], json!("- old\n+ new"));
     }
 }

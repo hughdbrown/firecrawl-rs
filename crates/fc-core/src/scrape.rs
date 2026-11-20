@@ -361,7 +361,7 @@ pub enum EngineUsed {
 }
 
 impl EngineUsed {
-    /// Name reported in `metadata.provider`.
+    /// Name reported in `metadata.provider.id` (upstream types `provider` as an object).
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {

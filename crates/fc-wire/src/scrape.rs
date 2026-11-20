@@ -139,6 +139,7 @@ impl WireScrapeOptions {
         for (field, set) in [
             ("threatProtection", self.threat_protection.is_some()),
             ("alexandria", self.alexandria.is_some()),
+            ("auditMetadata", self.audit_metadata.is_some()),
             ("domainTools", self.domain_tools == Some(true)),
         ] {
             if set {
@@ -243,31 +244,68 @@ fn str_field<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&
     map.get(key).and_then(Value::as_str)
 }
 
+/// `map[key]` when absent or null; a wrong-typed value is an error, never a silent default.
+fn opt_str<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> FcResult<Option<&'a str>> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(FcError::bad_request(format!("`{key}` must be a string"))),
+    }
+}
+
+/// `map[key]` as a boolean when present; wrong types are rejected, not defaulted.
+fn opt_bool(map: &serde_json::Map<String, Value>, key: &str) -> FcResult<Option<bool>> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(FcError::bad_request(format!("`{key}` must be a boolean"))),
+    }
+}
+
+/// `map[key]` as a non-negative integer when present; wrong types are rejected, not defaulted.
+fn opt_u64(map: &serde_json::Map<String, Value>, key: &str) -> FcResult<Option<u64>> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| FcError::bad_request(format!("`{key}` must be a non-negative integer"))),
+        Some(_) => Err(FcError::bad_request(format!("`{key}` must be an integer"))),
+    }
+}
+
 fn parse_screenshot(map: &serde_json::Map<String, Value>) -> FcResult<ScreenshotSpec> {
-    let quality = match map.get("quality").and_then(Value::as_u64) {
-        Some(q) if (1..=100).contains(&q) => u8::try_from(q).ok(),
-        Some(_) => return Err(FcError::bad_request("screenshot quality must be 1-100")),
+    let quality = match opt_u64(map, "quality")? {
         None => None,
+        Some(q) if (1..=100).contains(&q) => u8::try_from(q).ok(),
+        Some(_) => {
+            return Err(FcError::bad_request(
+                "screenshot quality must be an integer 1-100",
+            ));
+        }
     };
     let viewport = match map.get("viewport") {
+        None | Some(Value::Null) => None,
         Some(Value::Object(v)) => {
-            let w = v.get("width").and_then(Value::as_u64);
-            let h = v.get("height").and_then(Value::as_u64);
-            match (w, h) {
-                (Some(w), Some(h)) => Some((
-                    u32::try_from(w).map_err(|_| FcError::bad_request("viewport too large"))?,
-                    u32::try_from(h).map_err(|_| FcError::bad_request("viewport too large"))?,
-                )),
-                _ => return Err(FcError::bad_request("viewport requires width and height")),
-            }
+            let width = opt_u64(v, "width")?
+                .ok_or_else(|| FcError::bad_request("viewport requires an integer `width`"))?;
+            let height = opt_u64(v, "height")?
+                .ok_or_else(|| FcError::bad_request("viewport requires an integer `height`"))?;
+            Some((
+                u32::try_from(width)
+                    .map_err(|_| FcError::bad_request("viewport width is too large"))?,
+                u32::try_from(height)
+                    .map_err(|_| FcError::bad_request("viewport height is too large"))?,
+            ))
         }
-        _ => None,
+        Some(_) => {
+            return Err(FcError::bad_request(
+                "viewport must be an object with `width` and `height`",
+            ));
+        }
     };
     Ok(ScreenshotSpec {
-        full_page: map
-            .get("fullPage")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        full_page: opt_bool(map, "fullPage")?.unwrap_or(false),
         quality,
         viewport,
     })
@@ -382,11 +420,21 @@ pub fn parse_action(value: &Value) -> FcResult<Action> {
     };
     Ok(match kind {
         "wait" => {
-            let duration = map
-                .get("milliseconds")
-                .and_then(Value::as_u64)
-                .map(Duration::from_millis);
-            let selector = str_field(map, "selector").map(str::to_string);
+            // The contract has two `additionalProperties: false` variants: by duration
+            // (`milliseconds`) or for an element (`selector`) — never both.
+            let duration = match opt_u64(map, "milliseconds")? {
+                None => None,
+                Some(ms) if ms >= 1 => Some(Duration::from_millis(ms)),
+                Some(_) => {
+                    return Err(FcError::bad_request("wait milliseconds must be at least 1"));
+                }
+            };
+            let selector = opt_str(map, "selector")?.map(str::to_string);
+            if duration.is_some() && selector.is_some() {
+                return Err(FcError::bad_request(
+                    "wait action takes `milliseconds` or `selector`, not both",
+                ));
+            }
             if duration.is_none() && selector.is_none() {
                 return Err(FcError::bad_request(
                     "wait action needs `milliseconds` or `selector`",
@@ -396,28 +444,53 @@ pub fn parse_action(value: &Value) -> FcResult<Action> {
         }
         "click" => Action::Click {
             selector: need("selector")?,
-            all: map.get("all").and_then(Value::as_bool).unwrap_or(false),
+            all: opt_bool(map, "all")?.unwrap_or(false),
         },
         "write" => Action::Write {
             text: need("text")?,
         },
         "press" => Action::Press { key: need("key")? },
-        "scroll" => Action::Scroll {
-            down: str_field(map, "direction") != Some("up"),
-            selector: str_field(map, "selector").map(str::to_string),
-        },
+        "scroll" => {
+            // Contract default is `down`; only `up` and `down` are accepted.
+            let down = match opt_str(map, "direction")? {
+                None => true,
+                Some("up") => false,
+                Some("down") => true,
+                Some(other) => {
+                    return Err(FcError::bad_request(format!(
+                        "unknown scroll direction `{other}` (expected up | down)"
+                    )));
+                }
+            };
+            Action::Scroll {
+                down,
+                selector: opt_str(map, "selector")?.map(str::to_string),
+            }
+        }
         "screenshot" => Action::Screenshot(parse_screenshot(map)?),
         "scrape" => Action::Scrape,
         "executeJavascript" => Action::ExecuteJavascript {
             script: need("script")?,
         },
         "pdf" | "generatePDF" => Action::GeneratePdf {
-            format: str_field(map, "format").map(str::to_string),
-            landscape: map
-                .get("landscape")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            scale: map.get("scale").and_then(Value::as_f64),
+            format: match opt_str(map, "format")? {
+                None => None,
+                Some(
+                    f @ ("A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "Letter" | "Legal"
+                    | "Tabloid" | "Ledger"),
+                ) => Some(f.to_string()),
+                Some(other) => {
+                    return Err(FcError::bad_request(format!(
+                        "unknown pdf format `{other}`"
+                    )));
+                }
+            },
+            landscape: opt_bool(map, "landscape")?.unwrap_or(false),
+            scale: match map.get("scale") {
+                None | Some(Value::Null) => None,
+                Some(Value::Number(n)) => n.as_f64(),
+                Some(_) => return Err(FcError::bad_request("pdf scale must be a number")),
+            },
         },
         other => return Err(FcError::bad_request(format!("unknown action `{other}`"))),
     })
@@ -434,7 +507,7 @@ fn parse_parsers(values: &[Value]) -> FcResult<Parsers> {
             Value::String(s) if s == "image" => parsers.image = true,
             Value::Object(m) => match str_field(m, "type") {
                 Some("pdf") => {
-                    let mode = match str_field(m, "mode") {
+                    let mode = match opt_str(m, "mode")? {
                         None | Some("auto") => PdfMode::Auto,
                         Some("fast") => PdfMode::Fast,
                         Some("ocr") => PdfMode::Ocr,
@@ -444,18 +517,17 @@ fn parse_parsers(values: &[Value]) -> FcResult<Parsers> {
                             )));
                         }
                     };
-                    let max_pages = match m.get("maxPages").and_then(Value::as_u64) {
+                    let max_pages = match opt_u64(m, "maxPages")? {
+                        None => None,
                         Some(n) if (1..=10_000).contains(&n) => u32::try_from(n).ok(),
                         Some(_) => return Err(FcError::bad_request("maxPages must be 1-10000")),
-                        None => None,
                     };
-                    let flag = |k: &str| m.get(k).and_then(Value::as_bool).unwrap_or(false);
                     parsers.pdf = Some(PdfParser {
                         mode,
                         max_pages,
-                        pages: flag("pages"),
-                        blocks: flag("blocks"),
-                        page_markers: flag("pageMarkers"),
+                        pages: opt_bool(m, "pages")?.unwrap_or(false),
+                        blocks: opt_bool(m, "blocks")?.unwrap_or(false),
+                        page_markers: opt_bool(m, "pageMarkers")?.unwrap_or(false),
                     });
                 }
                 Some("image") => parsers.image = true,
@@ -467,8 +539,18 @@ fn parse_parsers(values: &[Value]) -> FcResult<Parsers> {
     Ok(parsers)
 }
 
+/// Entity buckets the pinned `RedactPIIEntity` schema allows.
+const REDACT_ENTITIES: &[&str] = &[
+    "PERSON",
+    "EMAIL",
+    "PHONE",
+    "LOCATION",
+    "FINANCIAL",
+    "SECRET",
+];
+
 fn parse_redact(map: &serde_json::Map<String, Value>) -> FcResult<RedactPii> {
-    let mode = match str_field(map, "mode") {
+    let mode = match opt_str(map, "mode")? {
         None | Some("accurate") => RedactMode::Accurate,
         Some("aggressive") => RedactMode::Aggressive,
         Some("fast") => RedactMode::Fast,
@@ -478,7 +560,7 @@ fn parse_redact(map: &serde_json::Map<String, Value>) -> FcResult<RedactPii> {
             )));
         }
     };
-    let replace_style = match str_field(map, "replaceStyle") {
+    let replace_style = match opt_str(map, "replaceStyle")? {
         None | Some("tag") => ReplaceStyle::Tag,
         Some("mask") => ReplaceStyle::Mask,
         Some("remove") => ReplaceStyle::Remove,
@@ -488,15 +570,26 @@ fn parse_redact(map: &serde_json::Map<String, Value>) -> FcResult<RedactPii> {
             )));
         }
     };
-    let entities = map
-        .get("entities")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let entities = match map.get("entities") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| {
+                let name = v
+                    .as_str()
+                    .ok_or_else(|| FcError::bad_request("redactPII entities must be strings"))?;
+                if REDACT_ENTITIES.contains(&name) {
+                    Ok(name.to_string())
+                } else {
+                    Err(FcError::bad_request(format!(
+                        "unknown redactPII entity `{name}` (expected one of {})",
+                        REDACT_ENTITIES.join(" | ")
+                    )))
+                }
+            })
+            .collect::<FcResult<Vec<_>>>()?,
+        Some(_) => return Err(FcError::bad_request("redactPII entities must be an array")),
+    };
     Ok(RedactPii {
         mode,
         entities,
@@ -564,6 +657,109 @@ mod tests {
         let tp =
             parse_scrape_request(&json!({"url": "a.com", "threatProtection": {}})).unwrap_err();
         assert_eq!(tp.code, ErrorCode::FeatureNotImplemented);
+    }
+
+    #[test]
+    fn audit_metadata_is_rejected_as_unbuilt() {
+        // SIEM attribution must never be silently dropped (PROMPT.md §2.15.2).
+        let err = parse_scrape_request(&json!({
+            "url": "a.com", "auditMetadata": {"username": "alice"}
+        }))
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
+        assert!(err.message.contains("auditMetadata"));
+    }
+
+    #[test]
+    fn redact_entities_are_a_closed_enum() {
+        let req = parse_scrape_request(&json!({
+            "url": "a.com",
+            "redactPII": {"mode": "fast", "entities": ["EMAIL", "PERSON"]}
+        }))
+        .unwrap();
+        assert_eq!(
+            req.options.redact_pii.unwrap().entities,
+            ["EMAIL", "PERSON"]
+        );
+        let typo = parse_scrape_request(&json!({
+            "url": "a.com", "redactPII": {"mode": "fast", "entities": ["EMIAL"]}
+        }))
+        .unwrap_err();
+        assert_eq!(typo.code, ErrorCode::BadRequest);
+        let mixed = parse_scrape_request(&json!({
+            "url": "a.com", "redactPII": {"entities": ["EMAIL", 42]}
+        }))
+        .unwrap_err();
+        assert_eq!(mixed.code, ErrorCode::BadRequest);
+        let not_array =
+            parse_scrape_request(&json!({"url": "a.com", "redactPII": {"entities": "EMAIL"}}))
+                .unwrap_err();
+        assert_eq!(not_array.code, ErrorCode::BadRequest);
+    }
+
+    #[test]
+    fn wrong_typed_options_are_rejected_not_defaulted() {
+        for body in [
+            json!({"url": "a.com", "formats": [{"type": "screenshot", "quality": "80"}]}),
+            json!({"url": "a.com", "formats": [{"type": "screenshot", "viewport": 4}]}),
+            json!({"url": "a.com", "formats": [{"type": "screenshot", "fullPage": "yes"}]}),
+            json!({"url": "a.com", "formats": [{"type": "screenshot", "viewport": {"width": "1", "height": 2}}]}),
+            json!({"url": "a.com", "actions": [{"type": "wait", "milliseconds": 500, "selector": "#x"}]}),
+            json!({"url": "a.com", "actions": [{"type": "wait", "milliseconds": 0}]}),
+            json!({"url": "a.com", "actions": [{"type": "click", "selector": "#b", "all": "yes"}]}),
+            json!({"url": "a.com", "actions": [{"type": "scroll", "direction": "downwards"}]}),
+            json!({"url": "a.com", "actions": [{"type": "scroll", "direction": 4}]}),
+            json!({"url": "a.com", "actions": [{"type": "pdf", "format": "a4"}]}),
+            json!({"url": "a.com", "actions": [{"type": "pdf", "landscape": 1}]}),
+            json!({"url": "a.com", "actions": [{"type": "pdf", "scale": "1"}]}),
+            json!({"url": "a.com", "parsers": [{"type": "pdf", "maxPages": "10"}]}),
+            json!({"url": "a.com", "parsers": [{"type": "pdf", "pages": "true"}]}),
+            json!({"url": "a.com", "parsers": [{"type": "pdf", "blocks": 1}]}),
+            json!({"url": "a.com", "parsers": [{"type": "pdf", "pageMarkers": "no"}]}),
+            json!({"url": "a.com", "redactPII": {"mode": 42}}),
+            json!({"url": "a.com", "redactPII": {"replaceStyle": "TAG"}}),
+        ] {
+            let err = parse_scrape_request(&body).unwrap_err();
+            assert_eq!(
+                err.code,
+                ErrorCode::BadRequest,
+                "expected BAD_REQUEST for {body}, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn strictly_typed_options_parse() {
+        let req = parse_scrape_request(&json!({
+            "url": "a.com",
+            "formats": [{"type": "screenshot", "quality": 80,
+                         "viewport": {"width": 1280, "height": 720}, "fullPage": false}],
+            "actions": [
+                {"type": "wait", "milliseconds": 500},
+                {"type": "wait", "selector": "#x"},
+                {"type": "scroll", "direction": "down"},
+                {"type": "scroll"},
+                {"type": "pdf", "format": "A4", "landscape": true, "scale": 0.5}
+            ],
+            "parsers": [{"type": "pdf", "mode": "fast", "maxPages": 10, "pageMarkers": true}]
+        }))
+        .unwrap();
+        let Format::Screenshot(spec) = &req.options.formats[0] else {
+            panic!("expected screenshot format");
+        };
+        assert_eq!(spec.quality, Some(80));
+        assert_eq!(spec.viewport, Some((1280, 720)));
+        assert!(matches!(
+            req.options.actions[3],
+            Action::Scroll { down: true, .. }
+        ));
+        assert!(matches!(
+            req.options.actions[4],
+            Action::GeneratePdf { format: Some(ref f), landscape: true, scale: Some(0.5) } if f == "A4"
+        ));
+        let pdf = req.options.parsers.pdf.unwrap();
+        assert_eq!(pdf.max_pages, Some(10));
+        assert!(pdf.page_markers);
     }
 
     #[test]
