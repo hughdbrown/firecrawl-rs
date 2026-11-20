@@ -96,4 +96,4 @@ jobs:
       # --no-tests=fail: an empty selection is a failure, never a vacuous pass.
       - run: >-
           cargo nextest run --workspace --locked --no-tests=fail
-          -E 'binary(contract) | test(/contract|conform|rejects/)'
+          -E 'binary(contract) | test(/contract|conform|reject/)'
