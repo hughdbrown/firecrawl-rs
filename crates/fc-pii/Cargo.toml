@@ -12,3 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
