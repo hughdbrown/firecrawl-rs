@@ -343,12 +343,15 @@ count toward either gate (§10).
   `headers`, and any `profile`), as Firecrawl documents. Requests with them are never served
   from or written to the shared cache.
 - `zeroDataRetention`: none of the storage classes in §2.15.4 are written beyond what's needed
-  to produce the response, with operational logs reduced to non-content metadata. LLM calls go
+  to produce the response — the only later-purpose artifact is §2.15.4's content-free
+  interact record — with operational logs reduced to non-content metadata. LLM calls go
   only to endpoints explicitly approved with `zdr_safe` (§5, per effective endpoint). If a
   requested feature can't run under ZDR, reject the request instead of degrading silently.
   The async lifecycle (crawl, batch, agent) is defined in §2.15.4.
-- `GET /v2/scrape/{jobId}`: scrapes get a stored job ID (except under ZDR) so they can be
-  fetched again and used with interact.
+- `GET /v2/scrape/{jobId}`: scrapes get a stored job ID so they can be fetched again and
+  used with interact. Under ZDR nothing fetchable is stored: the response still carries the
+  job ID, and §2.15.4's content-free record keeps it resolvable for the documented interact
+  flow (§2.7), but `GET` has no stored result to return and reports not found.
 
 ### 2.2 Batch scrape
 
@@ -416,7 +419,10 @@ tables, formulas).
 
 - `POST /v2/scrape/{jobId}/interact` takes `{code, language, timeout, origin}` or
   `{prompt, ...}`, never both. It creates a session at the same page state as the scrape,
-  reusing the scrape's `profile` and `location`, and reuses it on later calls.
+  reusing the scrape's `profile` and `location`, and reuses it on later calls. The docs also
+  define `zeroDataRetention` (start the session in ZDR mode) and `url` (open a fresh session
+  when the scrape's replay context is unavailable — the ZDR row below); the pinned request
+  schema has neither, so accept both and record the gap in `docs/CONFLICTS.md`.
 - `DELETE /v2/scrape/{jobId}/interact` stops that session.
 
 **Continuation semantics by scrape kind.** Confirm against the pinned contract and the
@@ -424,20 +430,37 @@ interact docs snapshot; record differences in `docs/CONFLICTS.md`.
 
 | Scrape kind | Retained state | Interact behavior |
 |---|---|---|
-| Browser scrape | The browser context (cookies, storage, current URL, DOM) kept **warm** for `interact.resume_ttl_secs` (default 600 s) after the scrape, owned by the principal, then serialized (cookies + storage + URL, no DOM) until job retention ends | Within the warm TTL: resume the live context exactly. After it: restore the serialized state into a new context and **re-navigate**, returning `resumed: "renavigated"` (or the documented equivalent field/warning) |
-| HTTP-engine scrape | URL, final redirect target, response cookies, request `headers`/`location`/`profile` | Fresh navigation in a new browser context seeded with that state, with a warning that the page may differ from the scraped content |
-| Cache-hit scrape | Only the cached entry's URL and request options | As for HTTP: fresh navigation with a warning |
-| ZDR scrape | Nothing (no job ID) | Not available |
+| Browser scrape | The browser context (cookies, storage, current URL, DOM) kept **warm** for `interact.resume_ttl_secs` (default 600 s) after the scrape, owned by the principal, then serialized (cookies + storage + URL, no DOM) until job retention ends | Within the warm TTL: resume the live context exactly. After it: restore the serialized state into a new context and **re-navigate** to the recorded URL |
+| HTTP-engine scrape | URL, final redirect target, response cookies, request `headers`/`location`/`profile` | Fresh navigation in a new browser context seeded with that state; the live page may differ from the scraped content |
+| Cache-hit scrape | Only the cached entry's URL and request options | As for HTTP: fresh navigation |
+| ZDR scrape | Nothing: no scraped URL, page content or replay state (§2.15.4). This row overrides the browser row — no warm context, no serialized state | The documented ZDR flow: no replay context exists, so return the documented 409 replay-context error (`interactWithScrapeBrowserSession`); a request that also supplies `url` opens a fresh ZDR session at that URL without replaying the scrape's actions, and the session stays in ZDR mode |
 | Expired / purged job | Nothing | The documented not-found / expired error |
 
 Warm contexts count against the browser pool and the per-principal budgets (§2.15.6), and
 are evicted first under pressure (evicted contexts fall back to the serialized row).
 
+**No wire-level continuation signal.** Neither the pinned `interactWithScrapeBrowserSession`
+200 response schema nor the interact docs define a `resumed` or `warning` field, so the
+continuation mode never appears as extra response fields: every successful response matches
+the pinned schema exactly (§7, contract tests). The mode is observable through the session
+itself — the re-navigated URL, the restored cookies and storage — and in operational logs;
+tests assert it there, never in the response body. The one documented caller-visible signal
+is the 409 replay-context error. If a wire-level signal is ever needed, it must be a
+reviewed deviation (§7: a `spec/deviations/` overlay plus a `docs/API_COMPAT.md` entry),
+never an undocumented upstream-looking field.
+
+**ZDR sessions:** a session started from a ZDR scrape, or created with
+`zeroDataRetention: true`, is a ZDR session, and later calls to it stay in ZDR mode even
+when they omit the flag. ZDR mode rejects `profile` and session recordings (the documented
+400) and cannot be switched on for an existing non-ZDR session (409 — stop it and start a
+new one).
+
 **Standalone sessions:**
 
-- `POST /v2/interact` takes `ttl`, `activityTtl`, `blockAds`, `location`, `profile` and
-  `streamWebView`. It returns `id`, `cdpUrl`, `liveViewUrl`, `interactiveLiveViewUrl` and
-  `expiresAt`.
+- `POST /v2/interact` takes `ttl`, `activityTtl`, `blockAds`, `location`, `profile`,
+  `streamWebView` and the docs-only `zeroDataRetention` (same `docs/CONFLICTS.md` gap as the
+  scrape-bound request). It returns `id`, `cdpUrl`, `liveViewUrl`,
+  `interactiveLiveViewUrl` and `expiresAt`.
 - `GET /v2/interact` lists sessions.
 - `POST /v2/interact/{sessionId}/execute` takes `{code, language: node | python | bash,
   timeout}`.
@@ -709,15 +732,18 @@ reject it **before job creation** with the documented error.
 
 | Operation | What may exist under ZDR | Where | For how long |
 |---|---|---|---|
-| Sync scrape / parse / search / map | Content in process memory only; no job ID | Memory | Until the response is sent |
+| Sync scrape / parse / search / map | Content in process memory only; no stored result. A ZDR *scrape* keeps a content-free record — job ID, principal and the ZDR flag, never the URL, content or replay state — so the interact endpoint can return the documented 409 and accept `url` (§2.7) | Memory (content); the record is a DB row of non-content metadata | Until the response is sent; the record until job expiry |
 | Crawl / batch scrape | Per-page results in **class 2** only, encrypted with a per-job key held in memory and in no storage class; URLs, status and counts as non-content metadata | DB rows (ciphertext) | **Never deleted by the poll that first returns a page**: a repeated poll at the same cursor (e.g. after a dropped response) returns the same page again. A page's ciphertext is deleted only once the poll cursor has advanced past it (or another durable acknowledgement exists), on job expiry, or at `zdr_result_ttl_secs` (default 600 s), whichever comes first. If the process restarts, the key is lost and pending results fail with a documented code |
 | Crawl / batch webhooks | Event metadata only (IDs, status, counts); `page` events carry no content and point the receiver at polling | Outbox (class 5) | Until delivered or the outbox retention bound |
 | Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | **Contract-specific, not inherited from crawl.** The pinned contract keeps an agent result retrievable for **24 hours** (`v2-openapi.json`, agent `zeroDataRetention`), then deleted: use `zdr_agent_result_ttl_secs` (default 86400 s) and expose `expiresAt` accordingly; repeated `GET /v2/agent/{jobId}` within the window return the same result. Extract retention follows its pinned contract (record the evidence in `docs/CONFLICTS.md`), bounded by `zdr_result_ttl_secs` where the contract is silent |
 | Classes 1, 3, 4 | Nothing | n/a | n/a |
 
 Features that need class 1, 3 or 4 (`changeTracking`, screenshot/PDF/media artifacts,
-`profile.saveChanges`, interact continuation) are rejected under ZDR unless the contract
-says otherwise.
+`profile.saveChanges`) are rejected under ZDR unless the contract says otherwise. Interact
+is not among them: the documented ZDR flow (§2.7) is available — the scrape's replay state
+is never resumed (the 409), and a request with `url` opens a fresh ZDR session — while ZDR
+sessions still reject profiles and session recordings (the documented 400) and mid-session
+switches to ZDR (409).
 
 **Cache rules:**
 
@@ -1435,7 +1461,8 @@ There's no operator override that runs Chromium without the enforced boundary.
     following the docs. A timeout, 5xx, block or policy failure is an **error**, never
     `removed`.
 - **`zeroDataRetention`:** implement the per-operation lifecycle table (§2.15.4). Test that:
-  - sync operations write no content to any storage class;
+  - sync operations write no content to any storage class — a ZDR scrape leaves only the
+    content-free record of §2.15.4 (job ID and ZDR flag; no URL, no content);
   - async jobs write content only as class-2 ciphertext, which is deleted only after the
     poll cursor advances past it (or another durable acknowledgement), at job expiry, or at
     the TTL (fake `Clock`) — never by the first poll that returns it;
@@ -1553,9 +1580,17 @@ There's no operator override that runs Chromium without the enforced boundary.
 
 - Sessions from scrape jobs and standalone sessions, with TTL and activity TTL.
 - **Scrape continuation** per the table in §2.7: warm-context retention for browser scrapes,
-  serialized-state fallback, and fresh navigation with a warning for HTTP and cache-hit
-  scrapes. **Tests:** one per row, including warm-TTL expiry with the fake `Clock` and
-  eviction under pool pressure.
+  serialized-state re-navigation after the warm TTL, fresh seeded navigation for HTTP and
+  cache-hit scrapes, the documented ZDR flow (409 when no replay context exists; a request
+  with `url` opens a fresh ZDR session without replaying the scrape's actions), and the
+  expired-job error. **Tests:** one per row — warm-TTL expiry with the fake `Clock` and
+  eviction under pool pressure; the re-navigated URL and restored cookies/storage observed
+  through the session, never via response fields (§2.7); seeded state for the HTTP and
+  cache-hit rows; and the 409-then-`url` ZDR sequence.
+- **ZDR session mode:** inherited from a ZDR scrape or set with `zeroDataRetention: true`,
+  and kept on later calls to the same session; `profile`/session-recording combinations
+  return the documented 400, and switching a live session to ZDR returns the documented
+  409. **Tests:** all three.
 - `GET` list and `DELETE` endpoints.
 - Authenticated CDP websocket proxy (`cdpUrl`).
 - Live view and interactive live view (screencast + input forwarding).
