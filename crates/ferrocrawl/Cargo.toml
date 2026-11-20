@@ -12,3 +12,23 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+fc-wire.workspace = true
+fc-net.workspace = true
+fc-scrape.workspace = true
+fc-adblock.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+anyhow.workspace = true
+toml.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+fc-testkit.workspace = true
+assert_cmd.workspace = true
+axum.workspace = true
+tempfile.workspace = true

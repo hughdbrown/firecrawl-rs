@@ -12,7 +12,7 @@ only on the layers below them, and the binary `ferrocrawl` composes everything (
 ## Dependency diagram
 
 `cargo xtask deps` enforces this diagram (the source is `xtask/src/deps.rs`). Any edge not
-listed fails CI. Every crate may also dev-depend on `fc-testkit`.
+listed fails CI. Every crate may also dev-depend on `fc-testkit` and (for tests only) `fc-wire`.
 
 ```text
 fc-core          ← (nothing)

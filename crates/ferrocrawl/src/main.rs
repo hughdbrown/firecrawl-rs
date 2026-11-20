@@ -1,3 +1,255 @@
-//! ferrocrawl binary.
+//! `ferrocrawl`: self-hosted, credit-free, Firecrawl-compatible scraping CLI and server.
 
-fn main() {}
+mod config;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use fc_adblock::AdBlocker;
+use fc_core::FcError;
+use fc_core::config::Config;
+use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
+use fc_scrape::Scraper;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "ferrocrawl",
+    version,
+    about = "Self-hosted, credit-free, Firecrawl-compatible web scraping"
+)]
+struct Cli {
+    /// Configuration file (default: $FERROCRAWL_CONFIG, then ./ferrocrawl.toml).
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Scrape one URL and print the result (Markdown by default).
+    Scrape(ScrapeArgs),
+    /// Download the configured ad/cookie filter lists into the local cache.
+    AdblockUpdate,
+}
+
+#[derive(Debug, clap::Args)]
+struct ScrapeArgs {
+    /// URL to scrape.
+    url: String,
+    /// Output formats (repeatable): markdown, html, rawHtml, rawBase64, links, images.
+    #[arg(long = "format", short = 'f')]
+    formats: Vec<String>,
+    /// Print the full Firecrawl-shaped JSON response instead of the primary format.
+    #[arg(long)]
+    json: bool,
+    /// Write output to a file instead of stdout.
+    #[arg(long, short = 'o')]
+    output: Option<PathBuf>,
+    /// Keep the whole page instead of only the main content.
+    #[arg(long)]
+    full_page: bool,
+    /// Only keep elements matching these CSS selectors (repeatable).
+    #[arg(long = "include-tag")]
+    include_tags: Vec<String>,
+    /// Remove elements matching these CSS selectors (repeatable).
+    #[arg(long = "exclude-tag")]
+    exclude_tags: Vec<String>,
+    /// Engine: auto, http or browser.
+    #[arg(long, default_value = "auto")]
+    engine: String,
+    /// Request timeout in milliseconds.
+    #[arg(long)]
+    timeout: Option<u64>,
+    /// Emulate a mobile client.
+    #[arg(long)]
+    mobile: bool,
+    /// Redact PII from Markdown with the pattern-based (fast) mode.
+    #[arg(long)]
+    redact_pii: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("FERROCRAWL_LOG")
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .init();
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("error: starting the async runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(cli)) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<ExitCode> {
+    let config = config::load(cli.config.as_deref())?;
+    match cli.command {
+        Command::Scrape(args) => scrape(config, args).await,
+        Command::AdblockUpdate => adblock_update(&config).await,
+    }
+}
+
+fn adblock_dir(config: &Config) -> PathBuf {
+    Path::new(&config.storage.blob_dir)
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("adblock")
+}
+
+fn load_adblock(config: &Config) -> Option<Arc<AdBlocker>> {
+    let dir = adblock_dir(config);
+    let lists: Vec<String> = config
+        .adblock
+        .lists
+        .iter()
+        .filter_map(|name| {
+            std::fs::read_to_string(dir.join(format!("{}.txt", sanitize(name)))).ok()
+        })
+        .collect();
+    if lists.is_empty() {
+        tracing::debug!(
+            "no cached filter lists in {}; run `ferrocrawl adblock-update`",
+            dir.display()
+        );
+        return None;
+    }
+    Some(Arc::new(AdBlocker::from_lists(&lists)))
+}
+
+fn sanitize(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+async fn adblock_update(config: &Config) -> Result<ExitCode> {
+    let dir = adblock_dir(config);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(60))
+        .user_agent(config.fetch.user_agent.clone())
+        .build()?;
+    for name in &config.adblock.lists {
+        let Some(url) = fc_adblock::list_url(name) else {
+            eprintln!("skipping unknown list `{name}`");
+            continue;
+        };
+        let text = client
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        let path = dir.join(format!("{}.txt", sanitize(name)));
+        std::fs::write(&path, &text).with_context(|| format!("writing {}", path.display()))?;
+        println!(
+            "{name}: {} lines → {}",
+            text.lines().count(),
+            path.display()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn scrape_body(args: &ScrapeArgs) -> Value {
+    let mut body = json!({
+        "url": args.url,
+        "onlyMainContent": !args.full_page,
+        "x-engine": args.engine,
+        "mobile": args.mobile,
+    });
+    if !args.formats.is_empty() {
+        body["formats"] = json!(args.formats);
+    }
+    if !args.include_tags.is_empty() {
+        body["includeTags"] = json!(args.include_tags);
+    }
+    if !args.exclude_tags.is_empty() {
+        body["excludeTags"] = json!(args.exclude_tags);
+    }
+    if let Some(t) = args.timeout {
+        body["timeout"] = json!(t);
+    }
+    if args.redact_pii {
+        body["redactPII"] = json!({"mode": "fast"});
+    }
+    body
+}
+
+async fn scrape(config: Config, args: ScrapeArgs) -> Result<ExitCode> {
+    let request = match fc_wire::parse_scrape_request(&scrape_body(&args)) {
+        Ok(r) => r,
+        Err(e) => return Ok(report_error(&e, args.json)),
+    };
+    let fetcher =
+        TargetFetcher::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
+    let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(24 * 3600));
+    let adblock = load_adblock(&config);
+    let scraper = Scraper::new(Arc::new(config), fetcher, robots, adblock);
+    let doc = match scraper.scrape(&request, &CancellationToken::new()).await {
+        Ok(d) => d,
+        Err(e) => return Ok(report_error(&e, args.json)),
+    };
+    let output = if args.json {
+        serde_json::to_string_pretty(&fc_wire::scrape_response(&doc))?
+    } else {
+        let primary = request
+            .options
+            .formats
+            .first()
+            .map(fc_core::scrape::Format::name)
+            .unwrap_or("markdown");
+        let wire = fc_wire::document_to_wire(&doc);
+        match wire.get(primary) {
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => serde_json::to_string_pretty(other)?,
+            None => String::new(),
+        }
+    };
+    for warning in &doc.warnings {
+        eprintln!("warning: {warning}");
+    }
+    match &args.output {
+        Some(path) => {
+            std::fs::write(path, output).with_context(|| format!("writing {}", path.display()))?
+        }
+        None => println!("{output}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn report_error(err: &FcError, json_output: bool) -> ExitCode {
+    if json_output {
+        println!("{}", fc_wire::error_body(err));
+    } else {
+        eprintln!("error [{}]: {}", err.code.as_str(), err.message);
+    }
+    ExitCode::FAILURE
+}

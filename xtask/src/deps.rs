@@ -1,7 +1,8 @@
 //! Enforce the internal crate dependency diagram documented in `docs/DESIGN.md`.
 //!
 //! Each crate lists the internal crates it may depend on (normal and dev dependencies alike,
-//! except that any crate may dev-depend on `fc-testkit`). Any other internal edge fails.
+//! except that any crate may dev-depend on `fc-testkit` and, to build requests and check wire
+//! output in tests, on `fc-wire`). Any other internal edge fails.
 
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -125,7 +126,7 @@ pub fn run(root: &std::path::Path) -> Result<()> {
                 continue;
             }
             let is_dev = dep["kind"].as_str() == Some("dev");
-            if is_dev && dep_name == "fc-testkit" {
+            if is_dev && matches!(dep_name, "fc-testkit" | "fc-wire") {
                 continue;
             }
             if !permitted.contains(&dep_name) {
