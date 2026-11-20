@@ -728,8 +728,17 @@ says otherwise.
 
 - Before a job creation is acknowledged, the job and its initial work items are committed in
   one transaction.
-- `Idempotency-Key` on creation requests is honored: the same key and body return the same
-  job.
+- `Idempotency-Key` on creation requests is honored. Records are scoped to
+  **(principal, creation operation, key)**, with a hash of the request body:
+  - the same principal, operation, key and body resolve **atomically** (a unique constraint
+    on the scope, not a read-then-insert) to the original job, including under concurrent
+    retries;
+  - the same scope with a different body returns the documented conflict error;
+  - a different principal using the same key is fully independent and never sees, or is
+    blocked by, another principal's job;
+  - records expire with the job's retention.
+  - **Test:** two principals submit identical bodies with the same key and get two jobs;
+    concurrent same-principal submissions get one.
 
 **State machines.** Document and test explicit states for each of these:
 
@@ -747,16 +756,28 @@ Internal states can be richer than the states the wire adapter exposes.
   attempts.
 - Each work item has a unique ID, and inserting a result is atomic with completing the item.
 
-**Restart policy (v1).**
+**Replay safety (applies to every re-execution path).** The same rule governs ordinary
+retries, proxy/engine escalation (`proxy: auto`, HTTP→browser), and lease recovery after a
+restart or lost lease:
 
-- Resume fetch work that's safe to repeat, using leases and dedup keys.
-- **Never** automatically replay browser action sequences or sandbox code whose completion
-  is uncertain. Mark them failed with a documented code.
+- **Safe to repeat:** fetches without `actions` (GET navigation, sitemaps, robots), and
+  parsing. Resume or retry these using leases and dedup keys.
+- **Not safe to repeat once started:** browser action sequences (`actions`, interact
+  prompts), `executeJavascript`, and sandbox code. Each such unit records a durable
+  "side effects may have started" marker before its first action is dispatched. After that
+  marker, a timeout, connection reset, crash or lost lease is **never** retried, escalated or
+  replayed automatically; the item fails with a documented code (e.g. `ACTION_OUTCOME_UNKNOWN`)
+  and the error says whether the action may have run. A failure *before* the marker (e.g.
+  the initial navigation timed out) is retryable.
+- **Tests:** a fixture form endpoint that counts submissions, with a response delay longer
+  than the action timeout: assert exactly one submission across ordinary retries, `proxy:
+  auto` escalation and a kill-and-restart.
 
 **Retries.**
 
 - Classify every failure as retryable (timeouts, 429, 5xx, connection reset) or terminal (4xx,
-  policy blocks, robots blocks).
+  policy blocks, robots blocks), **subject to the replay-safety rule above**: a retryable
+  class doesn't permit re-running a unit past its side-effect marker.
 - Retry with exponential backoff and full jitter, honor `Retry-After`, and stop at an overall
   deadline.
 
@@ -773,6 +794,18 @@ It doesn't mean every computation disappears instantly.
 - Results get stable, append-only sequence numbers.
 - Pages are capped by item count **and** bytes (≈10 MB, matching Firecrawl's documented page
   size).
+- **Oversized single items.** Decide, from the pinned contract and SDK polling behavior
+  (record the choice in `docs/CONFLICTS.md`), between:
+  1. a page containing exactly that one item, exceeding the byte cap, with `next` pointing
+     past it; or
+  2. replacing the item's oversized fields (e.g. `rawBase64`, `screenshot` data) with an
+     artifact reference or a documented per-item size error, *before* it is assigned a
+     sequence number, so every page honors the cap.
+
+  Default to option 2 if the contract is silent. The item-level byte check runs before the
+  result enters the sequence, never at page-assembly time. **Test:** a batch where one item
+  alone exceeds the cap, polled to completion; assert every item appears exactly once and the
+  cursor advances past it.
 - `next` is present for unfinished jobs, as documented. Polling at the current end of a
   running job returns the documented shape with no duplicates.
 - Expired or retention-purged cursors get a documented error.
@@ -1361,6 +1394,10 @@ features on that platform are allowed only under the `local` profile, and `docto
     server. Assert exact URL sets per option combination.
   - **Kill-and-restart test:** kill the worker mid-crawl, restart it, and assert there are no
     duplicate or lost results and that browser-action items are not replayed.
+  - **Replay safety:** the submission-counting fixture from §2.15.5 for retries, escalation
+    and restart.
+  - **Idempotency:** per-principal scoping and atomic same-principal resolution.
+  - **Oversized item:** a single result larger than the page byte cap.
   - **Cancellation:** assert the bound using the monotonic clock.
   - **Pagination:** poll while the crawl is running and assert no duplicates and no gaps.
   - **Webhooks:** check delivery with a wiremock receiver, including a crash between the state
