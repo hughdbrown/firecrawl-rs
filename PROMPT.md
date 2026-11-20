@@ -1271,10 +1271,14 @@ Enforced browser egress is required in **both** profiles; a loopback API bind li
 call ferrocrawl, not where an untrusted page can connect. If the boundary can't be enforced on
 a platform (e.g. macOS without a container runtime):
 
-- HTTP scraping and every non-browser feature stay available;
+- HTTP scraping and the features that don't depend on the unavailable isolation boundary
+  stay available;
 - browser-backed requests (`actions`, JS rendering, screenshots, `generatePDF`, interact,
   browser escalation under `proxy: auto`) return a documented error (e.g.
   `BROWSER_EGRESS_UNAVAILABLE`), never a silent HTTP-only result;
+- media formats (`audio` / `video`, M17) and sandbox-dependent interact code execution
+  (`node` / `python` / `bash`, §1.6) return their own documented errors and never run
+  without the boundary;
 - `doctor` reports the missing isolation mechanism and how to install one (Docker/Podman,
   Colima, etc.).
 
