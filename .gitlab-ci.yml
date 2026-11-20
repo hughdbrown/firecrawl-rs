@@ -12,12 +12,13 @@
 
 workflow:
   rules:
-    # Branch pushes: only the default branch.
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    # Default-branch pushes only; the source gate excludes scheduled,
+    # web, API and triggered pipelines.
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
     # Merge requests: any source branch.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    # Tags: release pipelines.
-    - if: '$CI_COMMIT_TAG'
+    # Pushed tags only: release pipelines.
+    - if: '$CI_COMMIT_TAG && $CI_PIPELINE_SOURCE == "push"'
 
 stages:
   - lint
