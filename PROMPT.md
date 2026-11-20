@@ -1326,7 +1326,10 @@ a platform (e.g. macOS without a container runtime):
   (`node` / `python` / `bash`, §1.6) return their own documented errors and never run
   without the boundary;
 - `doctor` reports the missing isolation mechanism and how to install one (Docker/Podman,
-  Colima, etc.).
+  Colima, etc.);
+- **Test:** with the isolation mechanism reporting unavailable — forced off at unit level, no
+  real platform needed — a fixture HTTP scrape still succeeds, and browser-backed, media and
+  sandbox-code requests each fail with their documented error, never an unisolated run.
 
 There's no operator override that runs Chromium without the enforced boundary.
 
@@ -1906,6 +1909,8 @@ Never hit the live internet in the default suite.
 - [ ] Chromium, sandboxes and the media downloader can reach the network only via
       `fc-egress`, in both security profiles. The M0b tests pass in CI: rebinding,
       public→private redirect, workers, WebSockets, WebRTC, DoH, and media redirects/manifests.
+      The no-isolation fallback is tested too: HTTP scraping still succeeds while
+      browser-backed, media and sandbox-code requests fail with their documented errors.
 - [ ] Egress policy applies to the initial URL, redirects, browser navigations and
       subresources, sandbox egress, webhooks, sitemaps, agent tools, monitor targets and index
       adapters.
