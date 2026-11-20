@@ -1,0 +1,112 @@
+# Pinned upstream contract sources (PROMPT.md §2.0).
+# Bytes are fetched from raw.githubusercontent.com/<repository>/<revision>/<path>
+# and verified against sha256. Re-pin only with `cargo xtask fetch-spec --update`.
+
+repository = "firecrawl/firecrawl-docs"
+revision = "86942e11d6d7d7b9cdd3ad8e65d0e6807fa0cfd7"
+retrieved = "2026-11-20"
+
+[[file]]
+name = "v2-openapi.json"
+path = "api-reference/v2-openapi.json"
+sha256 = "0276c965b1db295ca798d3a37571bf2f02bae7a8ad6e0c548fa8a23664253109"
+
+[[file]]
+name = "v1-openapi.json"
+path = "api-reference/v1-openapi.json"
+sha256 = "d30b8816c05054b596b02d7dc8f39cb186ac79108b03113f3f4c9eee86300781"
+
+[[file]]
+name = "webhooks-openapi.json"
+path = "api-reference/webhooks-openapi.json"
+sha256 = "73f98adf93e919073c186fa2d376073910cea1aae2daa0491fff07f921b76d46"
+
+[[file]]
+name = "errors.mdx"
+path = "api-reference/errors.mdx"
+sha256 = "2c475ada778a956cdaa6ffffe04dd2dec2f55eb72ec45cdfd9a93e0bac17703b"
+
+[[file]]
+name = "webhooks-overview.mdx"
+path = "webhooks/overview.mdx"
+sha256 = "90fd7f5a7f7164895b09ac5799f9470142bf27abc42a26560f9b82bf62343a53"
+
+[[file]]
+name = "webhooks-events.mdx"
+path = "webhooks/events.mdx"
+sha256 = "cae31242a1af2edef3c7338a1498fafa2296d69b2aa279ad02091e173caeaf5a"
+
+[[file]]
+name = "webhooks-security.mdx"
+path = "webhooks/security.mdx"
+sha256 = "7a841f3515ea3cc37e8866eb0d301ec21e07d7dc0c8c2061e273b976fc170c33"
+
+[[file]]
+name = "features-scrape.mdx"
+path = "features/scrape.mdx"
+sha256 = "1689cb7b32f620954cc5e352b089e5569af520afb36bb0338460780bef321906"
+
+[[file]]
+name = "features-crawl.mdx"
+path = "features/crawl.mdx"
+sha256 = "77a60386302fbbc1bc46f16883396040c0c26337c1694223636a75f2da056cad"
+
+[[file]]
+name = "features-map.mdx"
+path = "features/map.mdx"
+sha256 = "26bf873f4e4ec7074019362257cddd6c913c6e4fcbcb3de10569ae46a2c69333"
+
+[[file]]
+name = "features-batch-scrape.mdx"
+path = "features/batch-scrape.mdx"
+sha256 = "73216998c1c1cda6ad1839e852be2c5e24150df197e9a5030c3a5dacc90a2e78"
+
+[[file]]
+name = "features-search.mdx"
+path = "features/search.mdx"
+sha256 = "aa3b1db774c3cd9b53a982d60dceae0dd40ad9d645b88ff6182ea8318a5943d9"
+
+[[file]]
+name = "features-change-tracking.mdx"
+path = "features/change-tracking.mdx"
+sha256 = "ab103338cb5a120f61f0ff3a6306d1d35b6f43319d999137f607068067a32d96"
+
+[[file]]
+name = "features-interact.mdx"
+path = "features/interact.mdx"
+sha256 = "ee2c79412de7fb4a46b74f9324e7cfead8aaa934e6271be78a7552131b726e27"
+
+[[file]]
+name = "features-agent.mdx"
+path = "features/agent.mdx"
+sha256 = "077dbaa2298458d6f73c41d542d70d9b759bd99c192f2c6facb3c5d33fbc1fbf"
+
+[[file]]
+name = "features-monitoring.mdx"
+path = "features/monitoring.mdx"
+sha256 = "75df340c2dae275a1ea1e9853c98fcfe99d85bc913d917ccbac04c08cb19cc77"
+
+[[file]]
+name = "features-parse.mdx"
+path = "features/parse.mdx"
+sha256 = "57c8ccb059f91306667695931d6f63a577fc7a10b9a338b4c41f18f176648cc7"
+
+[[file]]
+name = "features-proxies.mdx"
+path = "features/proxies.mdx"
+sha256 = "eb1f0b5344f8130480e9c391a69addc9539b23e3586707f7c57f7ef6b8f6eb20"
+
+[[file]]
+name = "features-pii-redaction.mdx"
+path = "features/pii-redaction.mdx"
+sha256 = "587272107bba8b6ab69a8fea65bd484c739ae17b022152fc73ccc1ace40f5c4a"
+
+[[file]]
+name = "features-lockdown.mdx"
+path = "features/lockdown.mdx"
+sha256 = "d77190e1117c63daecab7616e38e8e1892f65b17d359a7742ef18f1f51672a86"
+
+[[file]]
+name = "features-threat-protection.mdx"
+path = "features/threat-protection.mdx"
+sha256 = "1c0f63b34c0188ad5835914d8ab6480cd2ff4b1b4f584b4d3e74af4d8f6b9af6"
