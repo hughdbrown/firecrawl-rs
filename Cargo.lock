@@ -1003,6 +1003,19 @@ version = "0.1.0"
 [[package]]
 name = "fc-egress"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "fc-core",
+ "fc-net",
+ "fc-policy",
+ "fc-testkit",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
 
 [[package]]
 name = "fc-extract"

@@ -12,3 +12,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+fc-policy.workspace = true
+fc-net.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+fc-testkit.workspace = true
+axum.workspace = true
+reqwest.workspace = true
