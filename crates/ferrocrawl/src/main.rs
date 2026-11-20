@@ -37,6 +37,8 @@ enum Command {
     Scrape(ScrapeArgs),
     /// Download the configured ad/cookie filter lists into the local cache.
     AdblockUpdate,
+    /// Run the Firecrawl-compatible REST server.
+    Serve,
 }
 
 #[derive(Debug, clap::Args)]
@@ -105,6 +107,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Scrape(args) => scrape(config, args).await,
         Command::AdblockUpdate => adblock_update(&config).await,
+        Command::Serve => serve(config).await,
     }
 }
 
@@ -252,4 +255,71 @@ fn report_error(err: &FcError, json_output: bool) -> ExitCode {
         eprintln!("error [{}]: {}", err.code.as_str(), err.message);
     }
     ExitCode::FAILURE
+}
+
+async fn serve(config: Config) -> Result<ExitCode> {
+    let fetcher =
+        TargetFetcher::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
+    let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(24 * 3600));
+    let adblock = load_adblock(&config);
+    let store = fc_store::Store::open(&config.storage.database_url)
+        .await
+        .with_context(|| format!("opening database {}", config.storage.database_url))?;
+    let config = Arc::new(config);
+    let scraper = Scraper::new(config.clone(), fetcher, robots, adblock);
+    let state = fc_server::AppState::new(
+        config.clone(),
+        scraper,
+        store.clone(),
+        Arc::new(fc_core::SystemClock),
+    );
+
+    let public = tokio::net::TcpListener::bind(config.server.bind)
+        .await
+        .with_context(|| format!("binding {}", config.server.bind))?;
+    let admin = tokio::net::TcpListener::bind(config.server.admin_bind)
+        .await
+        .with_context(|| format!("binding admin listener {}", config.server.admin_bind))?;
+    eprintln!(
+        "ferrocrawl listening on http://{} (admin http://{}), profile {:?}, auth {}",
+        public.local_addr()?,
+        admin.local_addr()?,
+        config.security.profile,
+        if state.auth.is_open() { "off" } else { "on" }
+    );
+
+    let shutdown = state.shutdown.clone();
+    let signal = shutdown.clone();
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        signal.cancel();
+    });
+    // Hourly retention sweep.
+    let sweeper = shutdown.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tokio::select! {
+                () = sweeper.cancelled() => break,
+                _ = tick.tick() => {
+                    if let Err(e) = store.purge_expired(fc_core::Clock::now_utc(&fc_core::SystemClock)).await {
+                        tracing::warn!(error = %e, "retention sweep failed");
+                    }
+                }
+            }
+        }
+    });
+
+    let admin_shutdown = shutdown.clone();
+    let admin_task = tokio::spawn(
+        axum::serve(admin, fc_server::admin_router(state.clone()))
+            .with_graceful_shutdown(async move { admin_shutdown.cancelled().await })
+            .into_future(),
+    );
+    axum::serve(public, fc_server::router(state))
+        .with_graceful_shutdown(async move { shutdown.cancelled().await })
+        .await
+        .context("serving")?;
+    let _ = admin_task.await;
+    Ok(ExitCode::SUCCESS)
 }

@@ -17,6 +17,9 @@ fc-wire.workspace = true
 fc-net.workspace = true
 fc-scrape.workspace = true
 fc-adblock.workspace = true
+fc-server.workspace = true
+fc-store.workspace = true
+axum.workspace = true
 clap.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -30,5 +33,4 @@ reqwest.workspace = true
 [dev-dependencies]
 fc-testkit.workspace = true
 assert_cmd.workspace = true
-axum.workspace = true
 tempfile.workspace = true

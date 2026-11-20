@@ -108,7 +108,19 @@ test-doc:
 # the gated suites exist, so a not-yet-written suite is never reported as passed.
 test-gated: spec
     FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation)'
+
+# Pinned official SDKs against a running ferrocrawl (needs uv and node; installs the locked SDKs).
+test-compat: spec
+    cd tests/compat/python && uv sync --locked -q
+    cd tests/compat/node && npm ci --ignore-scripts --no-audit --no-fund
+    cargo {{cargo_config}} nextest run -p ferrocrawl --locked --run-ignored only --no-tests=fail \
+        -E 'test(pinned_sdks)'
+
+# The M21 gate: every pinned operation must be served (expected to fail until then).
+test-route-coverage: spec
+    cargo {{cargo_config}} nextest run -p fc-server --locked --run-ignored only --no-tests=fail \
+        -E 'test(routes_cover_every_pinned_operation)'
 
 # Everything CI runs, in CI order.
 ci: fmt-check check clippy deps deny test test-contract test-doc parity-check

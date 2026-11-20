@@ -4,6 +4,217 @@
 # referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
 # Until an endpoint is actually served, its items stay `missing` with the target milestone.
 
+# --- Phase 3 (M5): /v2/scrape served. Only items with a passing test are listed; the
+# remaining scrape items fall through to the `missing` patterns below.
+
+[[item]]
+pattern = "op:POST /v2/scrape"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id"]
+
+[[item]]
+pattern = "op:GET /v2/scrape/{jobId}"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id"]
+
+[[item]]
+pattern = "param:GET /v2/scrape/{jobId}?jobId"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#url"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#formats"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#onlyMainContent"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#includeTags"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#excludeTags"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#removeBase64Images"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#headers"
+status = "implemented"
+tests = ["fc-net::caller_headers_survive_same_origin_and_are_stripped_cross_origin"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#timeout"
+status = "implemented"
+tests = ["fc-net::page_deadline_and_cancellation"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#skipTlsVerification"
+status = "implemented"
+tests = ["fc-scrape::shared_profile_rejects_skip_tls"]
+note = "gated by the security profile"
+
+[[item]]
+pattern = "req:POST /v2/scrape#zeroDataRetention"
+status = "implemented"
+tests = ["fc-server::zero_data_retention_scrapes_are_not_retrievable"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#blockAds"
+status = "emulated"
+tests = ["fc-scrape::block_ads_applies_cosmetic_filters"]
+note = "cosmetic filters from operator-downloaded lists; network blocking arrives with the browser (M6)"
+
+[[item]]
+pattern = "req:POST /v2/scrape#proxy"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier"]
+note = "operator-configured proxy tiers"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#proxy=auto"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#proxy=basic"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#proxy=enhanced"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=markdown"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=html"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=rawHtml"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=links"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=rawBase64"
+status = "implemented"
+tests = ["fc-scrape::text_pdf_and_raw_base64_dispatch"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#success"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.markdown"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.html"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.rawHtml"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.links"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.metadata"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.rawBase64"
+status = "implemented"
+tests = ["fc-scrape::text_pdf_and_raw_base64_dispatch"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.warning"
+status = "implemented"
+tests = ["fc-scrape::client_rendered_pages_carry_a_warning"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#success"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.markdown"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.html"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.rawHtml"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.links"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.metadata"
+status = "implemented"
+tests = ["fc-server::scrape_then_fetch_by_job_id", "fc-scrape::scrapes_main_content_to_markdown_with_metadata"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.rawBase64"
+status = "implemented"
+tests = ["fc-scrape::text_pdf_and_raw_base64_dispatch"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.warning"
+status = "implemented"
+tests = ["fc-scrape::client_rendered_pages_carry_a_warning"]
+
 [[item]]
 pattern = "*:* /v2/scrape/{jobId}/interact*"
 status = "missing"

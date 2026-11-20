@@ -1,0 +1,168 @@
+//! `ferrocrawl serve` end to end: the real binary serving the REST API, exercised over HTTP and
+//! (gated) by the pinned official Firecrawl SDKs with only the base URL changed (PROMPT.md M5).
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration-test helpers fail the test on setup errors"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use axum::Router;
+use axum::routing::get;
+use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use serde_json::{Value, json};
+
+const PAGE: &str = "<html><head><title>Compat Page</title></head><body><nav>Menu</nav>\
+<main><h1>Compat Page</h1><p>Served through ferrocrawl for SDK compatibility.</p>\
+<a href=\"/next\">Next</a></main></body></html>";
+
+struct Server {
+    child: Child,
+    base: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+async fn start(fixture_port: u16) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, admin) = (free_port(), free_port());
+    let mut config = test_config(&[fixture_port]);
+    config.server.bind = format!("127.0.0.1:{port}").parse().unwrap();
+    config.server.admin_bind = format!("127.0.0.1:{admin}").parse().unwrap();
+    config.server.public_base_url = format!("http://127.0.0.1:{port}");
+    config.storage.database_url = format!("sqlite://{}/db/ferrocrawl.db", dir.path().display());
+    config.storage.blob_dir = dir.path().join("blobs").display().to_string();
+    let path = dir.path().join("ferrocrawl.toml");
+    std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
+    let child = Command::new(assert_cmd::cargo::cargo_bin("ferrocrawl"))
+        .arg("--config")
+        .arg(&path)
+        .arg("serve")
+        .env_remove("FERROCRAWL_CONFIG")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let server = Server {
+        child,
+        base: format!("http://127.0.0.1:{port}"),
+        _dir: dir,
+    };
+    let client = reqwest::Client::new();
+    for _ in 0..100 {
+        if client
+            .get(format!("{}/livez", server.base))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success())
+        {
+            return server;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("ferrocrawl serve did not become live");
+}
+
+async fn fixture() -> FixtureServer {
+    FixtureServer::start(Router::new().route("/page", get(|| async { axum::response::Html(PAGE) })))
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_answers_scrape_and_status_over_http() {
+    let site = fixture().await;
+    let server = start(site.port()).await;
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("{}/v2/scrape", server.base))
+        .json(&json!({"url": site.url("/page").as_str(), "formats": ["markdown", "links"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.unwrap();
+    assert_conforms("POST", "/scrape", 200, &body);
+    assert!(
+        body["data"]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Served through ferrocrawl")
+    );
+    let id = body["data"]["metadata"]["scrapeId"].as_str().unwrap();
+    let again: Value = client
+        .get(format!("{}/v2/scrape/{id}", server.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(again["data"]["markdown"], body["data"]["markdown"]);
+    let ready: Value = client
+        .get(format!("{}/readyz", server.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ready["checks"]["database"], "ok");
+}
+
+fn compat_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/compat")
+}
+
+fn run_sdk(mut command: Command, base: &str, target: &str) {
+    let output = command.arg(base).arg(target).output().unwrap();
+    assert!(
+        output.status.success(),
+        "SDK compat script failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The pinned official SDKs scrape through ferrocrawl with only the base URL changed.
+/// Gated: needs `uv`, `node` and the installed pinned packages (`just test-compat`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires uv/node and pinned SDKs; run with `just test-compat`"]
+async fn pinned_sdks_scrape_through_ferrocrawl() {
+    let site = fixture().await;
+    let server = start(site.port()).await;
+    let target = site.url("/page").to_string();
+    let base = server.base.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut py = Command::new("uv");
+        py.current_dir(compat_dir().join("python")).args([
+            "run",
+            "--locked",
+            "python",
+            "-I",
+            "compat_scrape.py",
+        ]);
+        run_sdk(py, &base, &target);
+        let mut js = Command::new("node");
+        js.current_dir(compat_dir().join("node"))
+            .arg("compat_scrape.mjs");
+        run_sdk(js, &base, &target);
+    })
+    .await
+    .unwrap();
+}
