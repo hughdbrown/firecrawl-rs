@@ -6,17 +6,21 @@ Each call is attempted independently; SDK-side parsing errors against the stub a
 do not stop the capture (only the recorded requests matter).
 """
 
+import re
 import sys
+from pathlib import Path
 
-from firecrawl import Firecrawl
+from firecrawl import Firecrawl, V1FirecrawlApp
+from firecrawl.v2 import FirecrawlClient as V2FirecrawlClient
 
 URL = "https://example.com"
 JOB = "019a0000-0000-7000-8000-000000000001"
-PARSE_FILE = __file__  # any local file; the SDK uploads its bytes
 
 
 def main():
     c = Firecrawl(api_key="fc-test", api_url=sys.argv[1])
+    v1 = c.v1  # the unified client's legacy sub-client (V1Proxy over V1FirecrawlApp)
+    v1app = V1FirecrawlApp(api_key="fc-test", api_url=sys.argv[1])  # top-level v1 export
     calls = [
         ("scrape", lambda: c.scrape(URL)),
         ("scrape_formats", lambda: c.scrape(
@@ -47,6 +51,9 @@ def main():
         ("get_agent_status", lambda: c.get_agent_status(JOB)),
         ("get_credit_usage", lambda: c.get_credit_usage()),
         ("get_token_usage", lambda: c.get_token_usage()),
+        # Not re-bound on the unified client; reachable through the public .v2 proxy.
+        ("get_credit_usage_historical", lambda: c.v2.get_credit_usage_historical(by_api_key=True)),
+        ("get_token_usage_historical", lambda: c.v2.get_token_usage_historical(by_api_key=True)),
         ("get_queue_status", lambda: c.get_queue_status()),
         ("get_concurrency", lambda: c.get_concurrency()),
         # --- remaining SDK methods (M0a: every pinned method) ---
@@ -70,7 +77,7 @@ def main():
         ("browser_execute", lambda: c.browser_execute("sess-1", code="await page.title()")),
         ("list_browsers", lambda: c.list_browsers()),
         ("delete_browser", lambda: c.delete_browser("sess-1")),
-        ("parse", lambda: c.parse(PARSE_FILE)),
+        ("parse", lambda: c.parse(b"hello", filename="a.txt", content_type="text/plain")),
         ("get_parse_formats", lambda: c.get_parse_formats()),
         ("create_monitor", lambda: c.create_monitor(
             name="m", schedule={"text": "every 30 minutes"}, targets=[{"type": "scrape", "urls": [URL]}])),
@@ -101,6 +108,37 @@ def main():
         ("async_batch_scrape_urls_v1", lambda: c.async_batch_scrape_urls([URL])),
         ("check_batch_scrape_status_v1", lambda: c.check_batch_scrape_status(JOB)),
         ("check_batch_scrape_errors_v1", lambda: c.check_batch_scrape_errors(JOB)),
+        # --- v1 sub-client: the legacy /v1 wire paths the pinned SDK still exposes (M19) ---
+        # c.v1 proxies the V1FirecrawlApp methods the unified client re-exports.
+        ("v1_scrape_url", lambda: v1.scrape_url(URL)),
+        ("v1_crawl_url", lambda: v1.crawl_url(URL, poll_interval=1)),
+        ("v1_async_crawl_url", lambda: v1.async_crawl_url(URL)),
+        ("v1_check_crawl_status", lambda: v1.check_crawl_status(JOB)),
+        ("v1_map_url", lambda: v1.map_url(URL)),
+        ("v1_batch_scrape_urls", lambda: v1.batch_scrape_urls([URL], poll_interval=1)),
+        ("v1_async_batch_scrape_urls", lambda: v1.async_batch_scrape_urls([URL])),
+        ("v1_extract", lambda: v1.extract(urls=[URL], prompt="title")),
+        ("v1_deep_research", lambda: v1.deep_research("ferrocrawl wire protocol")),
+        ("v1_generate_llms_text", lambda: v1.generate_llms_text(URL)),
+        # The proxy stops here; the rest of V1FirecrawlApp's public surface is captured
+        # through the top-level export (identical wire: same class, same origin default).
+        # crawl_url_and_watch / batch_scrape_urls_and_watch need a WebSocket and only
+        # repeat the status GETs already captured by check_crawl_status.
+        ("v1_search", lambda: v1app.search("ferrocrawl", limit=3)),
+        ("v1_check_crawl_errors", lambda: v1app.check_crawl_errors(JOB)),
+        ("v1_cancel_crawl", lambda: v1app.cancel_crawl(JOB)),
+        ("v1_check_batch_scrape_status", lambda: v1app.check_batch_scrape_status(JOB)),
+        ("v1_check_batch_scrape_errors", lambda: v1app.check_batch_scrape_errors(JOB)),
+        ("v1_async_extract", lambda: v1app.async_extract(urls=[URL], prompt="title")),
+        ("v1_get_extract_status", lambda: v1app.get_extract_status(JOB)),
+        ("v1_async_deep_research", lambda: v1app.async_deep_research("ferrocrawl wire protocol")),
+        ("v1_check_deep_research_status", lambda: v1app.check_deep_research_status(JOB)),
+        ("v1_async_generate_llms_text", lambda: v1app.async_generate_llms_text(URL)),
+        ("v1_check_generate_llms_text_status", lambda: v1app.check_generate_llms_text_status(JOB)),
+        ("v1_get_credit_usage", lambda: v1app.get_credit_usage()),
+        ("v1_get_token_usage", lambda: v1app.get_token_usage()),
+        ("v1_get_credit_usage_historical", lambda: v1app.get_credit_usage_historical(by_api_key=True)),
+        ("v1_get_token_usage_historical", lambda: v1app.get_token_usage_historical(by_api_key=True)),
     ]
     for name, call in calls:
         try:
@@ -108,6 +146,23 @@ def main():
             print(f"ok    {name}")
         except Exception as exc:  # noqa: BLE001 - capture continues past SDK parsing errors
             print(f"error {name}: {type(exc).__name__}: {str(exc)[:120]}")
+
+    # Inventory assertion (M0a): every public method on the pinned client surface must appear in
+    # a capture call above, so "wire fixtures exist for every SDK method" cannot drift silently
+    # when the pinned version changes.
+    src = Path(__file__).read_text()
+    v2_exercised = set(re.findall(r"\bc(?:\.v2)?\.(\w+)\(", src))
+    v1_exercised = set(re.findall(r"\b(?:c\.v1|v1app|v1)\.(\w+)\(", src))
+    skip_v2 = {"watcher"}  # returns a polling helper; issues no request until awaited
+    skip_v1 = {"crawl_url_and_watch", "batch_scrape_urls_and_watch"}  # WebSocket-only
+    v2_inventory = (
+        {n for n in dir(c) if not n.startswith("_") and callable(getattr(c, n, None))}
+        | {n for n in dir(V2FirecrawlClient) if not n.startswith("_") and callable(getattr(V2FirecrawlClient, n, None))}
+    ) - skip_v2
+    v1_inventory = {n for n in dir(v1app) if not n.startswith("_") and callable(getattr(v1app, n, None))} - skip_v1
+    missing = sorted(v2_inventory - v2_exercised) + sorted(v1_inventory - v1_exercised)
+    if missing:
+        raise SystemExit(f"capture gap: pinned client methods with no capture call: {', '.join(missing)}")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ polling, pagination and webhooks. It does **not** cover:
 
 - hosted scraping success rates on sites that block bots;
 - the data coverage of Firecrawl's proprietary indexes;
-- the two exclusions below.
+- the two intentional exclusions in §11.
 
 ## Policy deviations
 
@@ -28,7 +28,7 @@ polling, pagination and webhooks. It does **not** cover:
 | `location.country` | Geo-located proxies | `Accept-Language`, timezone, locale and geolocation emulation, plus country-tagged proxies when configured; otherwise a `warning` | §2.12 |
 | `ignoreRobotsTxt`, `skipTlsVerification`, interact code execution | Allowed per request | Allowed under the `local` security profile. Under `shared`, each needs its operator flag; otherwise `SECURITY_PROFILE_FORBIDDEN` | §1.6 |
 | Browser and media egress | Hosted isolation | Always enforced through `fc-egress`. If no isolation mechanism exists, browser-backed and media requests return `BROWSER_EGRESS_UNAVAILABLE` | M0b |
-| robots.txt on `/scrape` | Not checked | Checked by default (`ROBOTS_BLOCKED`); `fetch.respect_robots_default = false` restores Firecrawl behavior | §1.5, CONFLICTS C-013 |
+| robots.txt on `/scrape` | Not checked | Checked by default (`ROBOTS_BLOCKED`); `fetch.respect_robots_default = false` restores Firecrawl behavior | §1.5, CONFLICTS C-015 |
 | Unbuilt features | n/a | `FEATURE_NOT_IMPLEMENTED` (HTTP 501) naming the field. Never a silent no-op | §2.15.2 |
 
 ## Error codes
@@ -52,7 +52,7 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 404 | `SCRAPE_NO_CACHED_DATA` | Documented (`minAge`) | no |
 | 408 | `SCRAPE_TIMEOUT` | Documented as `Request Timeout` | yes |
 | 409 | `CONFLICT` | Documented | no |
-| 410 | `GONE` | Expired cursor or ZDR result (documented `zdr_expired`) | no |
+| 410 | `GONE` | Interact session already destroyed (documented); expired ZDR result (documented `zdr_expired`); ferrocrawl: expired cursor | no |
 | 413 | `PAYLOAD_TOO_LARGE` | Documented | no |
 | 422 | `UNPROCESSABLE_ENTITY` | Documented (schema or extraction) | no |
 | 429 | `RATE_LIMIT_EXCEEDED` / `CONCURRENCY_LIMIT_REACHED` | Documented | yes |

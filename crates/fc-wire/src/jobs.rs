@@ -161,7 +161,12 @@ pub fn parse_crawl_request(body: &Value) -> FcResult<CrawlRequest> {
         }
     }
     let delay = match w.delay {
-        Some(d) if d.is_finite() && d >= 0.0 => Some(Duration::from_secs_f64(d)),
+        // `Duration::from_secs_f64` panics on out-of-range values, so use the fallible
+        // constructor: a huge finite delay is a 400, never a process crash.
+        Some(d) if d.is_finite() && d >= 0.0 => Some(
+            Duration::try_from_secs_f64(d)
+                .map_err(|_| FcError::bad_request("delay is out of range"))?,
+        ),
         Some(_) => return Err(FcError::bad_request("delay must be a non-negative number")),
         None => None,
     };
@@ -207,12 +212,17 @@ struct WireMap {
     location: Option<WireLocation>,
     #[serde(rename = "threatProtection")]
     threat_protection: Option<Value>,
+    #[serde(rename = "auditMetadata")]
+    audit_metadata: Option<Value>,
 }
 
 /// Parse `POST /v2/map`.
 pub fn parse_map_request(body: &Value) -> FcResult<MapRequest> {
     let w: WireMap = decode(body)?;
-    reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
+    reject_unbuilt(&[
+        ("threatProtection", w.threat_protection.is_some()),
+        ("auditMetadata", w.audit_metadata.is_some()),
+    ])?;
     let url = parse_target_url(w.url.as_deref())?;
     let limit = positive("limit", w.limit)?.unwrap_or(5000);
     if limit > 100_000 {
@@ -372,6 +382,16 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         }
         categories.push(name);
     }
+    if categories.len() > 1 && categories.iter().any(|c| c == "developer" || c == "gov") {
+        return Err(FcError::bad_request(
+            "`developer` and `gov` must be the only entry in categories",
+        ));
+    }
+    if !w.include_domains.is_empty() && !w.exclude_domains.is_empty() {
+        return Err(FcError::bad_request(
+            "includeDomains cannot be used with excludeDomains",
+        ));
+    }
     let scrape_options = match w.scrape_options {
         Some(o) => Some(o.into_domain()?),
         None => None,
@@ -420,7 +440,8 @@ struct WireExtract {
 pub fn parse_extract_request(body: &Value) -> FcResult<ExtractRequest> {
     let w: WireExtract = decode(body)?;
     reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
-    if w.urls.is_empty() && w.prompt.is_none() {
+    let prompt = w.prompt.filter(|p| !p.trim().is_empty());
+    if w.urls.is_empty() && prompt.is_none() {
         return Err(FcError::bad_request("urls or prompt is required"));
     }
     if w.schema.as_ref().is_some_and(|schema| !schema.is_object()) {
@@ -428,7 +449,7 @@ pub fn parse_extract_request(body: &Value) -> FcResult<ExtractRequest> {
     }
     Ok(ExtractRequest {
         urls: w.urls,
-        prompt: w.prompt,
+        prompt,
         schema: w.schema,
         enable_web_search: w.enable_web_search.unwrap_or(false),
         ignore_sitemap: w.ignore_sitemap.unwrap_or(false),
@@ -471,11 +492,38 @@ mod tests {
     }
 
     #[test]
+    fn crawl_delay_out_of_range_is_a_bad_request() {
+        // `Duration::from_secs_f64` panics on huge values; the parser must 400 instead.
+        let err = parse_crawl_request(&json!({"url": "a.com", "delay": 1e20})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
+        assert!(err.message.contains("delay"));
+        assert_eq!(
+            parse_crawl_request(&json!({"url": "a.com", "delay": -1.0}))
+                .unwrap_err()
+                .code,
+            ErrorCode::BadRequest
+        );
+        let c = parse_crawl_request(&json!({"url": "a.com", "delay": 1.5})).unwrap();
+        assert_eq!(c.delay, Some(Duration::from_millis(1500)));
+    }
+
+    #[test]
     fn map_defaults_follow_contract() {
         let m = parse_map_request(&json!({"url": "example.com"})).unwrap();
         assert_eq!(m.limit, 5000);
         assert!(m.include_subdomains && m.ignore_query_parameters && !m.ignore_cache);
         assert!(parse_map_request(&json!({"url": "a.com", "limit": 100001})).is_err());
+    }
+
+    #[test]
+    fn map_audit_metadata_is_rejected_as_unbuilt() {
+        // SIEM attribution must never be silently dropped (PROMPT.md §2.15.2).
+        let err = parse_map_request(&json!({
+            "url": "a.com", "auditMetadata": {"username": "alice"}
+        }))
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
+        assert!(err.message.contains("auditMetadata"));
     }
 
     #[test]
@@ -516,10 +564,41 @@ mod tests {
     }
 
     #[test]
+    fn search_rejects_conflicting_categories_and_domains() {
+        // `developer` and `gov` must be the only entry in the categories array.
+        let dev = parse_search_request(&json!({"query": "q", "categories": ["developer", "pdf"]}));
+        assert_eq!(dev.unwrap_err().code, ErrorCode::BadRequest);
+        let gov = parse_search_request(
+            &json!({"query": "q", "categories": [{"type": "gov"}, {"type": "research"}]}),
+        );
+        assert_eq!(gov.unwrap_err().code, ErrorCode::BadRequest);
+        // includeDomains cannot be used with excludeDomains.
+        let domains = parse_search_request(
+            &json!({"query": "q", "includeDomains": ["a.com"], "excludeDomains": ["b.com"]}),
+        );
+        assert_eq!(domains.unwrap_err().code, ErrorCode::BadRequest);
+        // Single-category and single-domain-list requests keep parsing.
+        assert!(parse_search_request(&json!({"query": "q", "categories": ["developer"]})).is_ok());
+        assert!(parse_search_request(&json!({"query": "q", "includeDomains": ["a.com"]})).is_ok());
+        assert!(parse_search_request(&json!({"query": "q", "excludeDomains": ["b.com"]})).is_ok());
+    }
+
+    #[test]
     fn extract_requires_urls_or_prompt() {
         assert!(parse_extract_request(&json!({})).is_err());
+        // A whitespace-only prompt is not extractable and must not satisfy the requirement.
+        assert_eq!(
+            parse_extract_request(&json!({"prompt": "  "}))
+                .unwrap_err()
+                .code,
+            ErrorCode::BadRequest
+        );
         let e = parse_extract_request(&json!({"urls": ["https://a.example/*"], "prompt": "p"}))
             .unwrap();
         assert!(e.include_subdomains && e.ignore_invalid_urls && !e.show_sources);
+        // A blank prompt alongside URLs is treated as absent, like in crawl.
+        let e = parse_extract_request(&json!({"urls": ["https://a.example/*"], "prompt": " "}))
+            .unwrap();
+        assert_eq!(e.prompt, None);
     }
 }

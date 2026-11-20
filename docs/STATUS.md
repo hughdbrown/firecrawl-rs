@@ -70,10 +70,22 @@
 **Skipped or not run:**
 
 - **GitHub Actions:** never executed, because there's no remote. Every job was run locally
-  instead, as listed above.
+  instead, as listed above — but local runs are not equivalent evidence: they reuse this
+  machine's environment (sccache is on `PATH` here) and so cannot surface CI-environment
+  failures. The workflow-level `RUSTC_WRAPPER: sccache` added in `bbd4588` is the case in
+  point: it passed locally yet would have failed the deps, parity and contract-example
+  jobs on `ubuntu-latest`, which does not preinstall sccache. `c2010d5` scopes the wrapper
+  to the clippy and test jobs that install it; the GHA jobs remain unverified on a real
+  runner.
 - **Gated suites:** none exist yet.
 - **Per-commit builds:** each commit was not built individually. One intermediate commit,
-  `b2ec81e` (fc-testkit), fails `clippy -D warnings`; `6501448` fixes it.
+  `b2ec81e` (fc-testkit), fails `cargo fmt --all --check`, not `clippy -D warnings`: the
+  arguments of its single-line `#![expect(clippy::panic, reason = "...")]` attribute
+  exceed rustfmt's function-like-attribute width budget (`attr_fn_like_width`, 70 by
+  default), so rustfmt requires the attribute split across lines. `6501448` makes exactly
+  that rewrap and fixes it, and with it applied the history runs `just ci` clean. (Both
+  `clippy -D warnings` variants pass at `b2ec81e`; this corrects an earlier draft of this
+  record, which misattributed the failure to clippy.)
 
 ## Deviations from the plan (recorded for review)
 
@@ -150,8 +162,8 @@ no dedicated test: every address reqwest can try comes from the guarded resolver
 1. **The egress proxy (`fc-egress`) and the scoped-TLS test moved to Phase 3.** `fc-egress`
    only matters once the browser exists (M0b/M6). `skipTlsVerification` uses a dedicated
    client keyed by the flag; an HTTPS fixture test for it lands with M5.
-2. **Robots on `/scrape` (CONFLICTS C-013):** checked by default; needs review.
-3. **`redactPII` (CONFLICTS C-014):** only `{"mode":"fast"}` until the LLM lands in M11.
+2. **Robots on `/scrape` (CONFLICTS C-015):** checked by default; needs review.
+3. **`redactPII` (CONFLICTS C-016):** only `{"mode":"fast"}` until the LLM lands in M11.
 4. **Threat protection** is implemented as an engine in `fc-policy` but not yet wired to the
    `threatProtection` request field (still `FEATURE_NOT_IMPLEMENTED`); wiring lands with the
    team policy API in M18.
