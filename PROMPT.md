@@ -326,8 +326,9 @@ count toward either gate (§10).
   from or written to the shared cache.
 - `zeroDataRetention`: none of the storage classes in §2.15.4 are written beyond what's needed
   to produce the response, with operational logs reduced to non-content metadata. LLM calls go
-  only to endpoints marked `zdr_safe` in config. If a requested feature can't run under ZDR,
-  reject the request instead of degrading silently.
+  only to endpoints explicitly approved with `zdr_safe` (§5, per effective endpoint). If a
+  requested feature can't run under ZDR, reject the request instead of degrading silently.
+  The async lifecycle (crawl, batch, agent) is defined in §2.15.4.
 - `GET /v2/scrape/{jobId}`: scrapes get a stored job ID (except under ZDR) so they can be
   fetched again and used with interact.
 
@@ -670,6 +671,22 @@ behavior under ZDR:
 
 Don't describe a request as "not stored" when only the cache write was skipped.
 
+**ZDR lifecycle per operation.** Confirm each row against the pinned contract and record any
+difference in `docs/CONFLICTS.md`. Where the contract doesn't permit an async ZDR operation,
+reject it **before job creation** with the documented error.
+
+| Operation | What may exist under ZDR | Where | For how long |
+|---|---|---|---|
+| Sync scrape / parse / search / map | Content in process memory only; no job ID | Memory | Until the response is sent |
+| Crawl / batch scrape | Per-page results in **class 2** only, encrypted with a per-job key held in memory and in no storage class; URLs, status and counts as non-content metadata | DB rows (ciphertext) | Deleted when the page is returned by a poll, on job expiry, or at `zdr_result_ttl_secs` (default 600 s), whichever comes first. If the process restarts, the key is lost and pending results fail with a documented code |
+| Crawl / batch webhooks | Event metadata only (IDs, status, counts); `page` events carry no content and point the receiver at polling | Outbox (class 5) | Until delivered or the outbox retention bound |
+| Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | As for crawl |
+| Classes 1, 3, 4 | Nothing | n/a | n/a |
+
+Features that need class 1, 3 or 4 (`changeTracking`, screenshot/PDF/media artifacts,
+`profile.saveChanges`, interact continuation) are rejected under ZDR unless the contract
+says otherwise.
+
 **Cache rules:**
 
 - The cache is partitioned by principal by default. Sharing across principals is an explicit
@@ -678,7 +695,22 @@ Don't describe a request as "not stored" when only the cache write was skipped.
   cacheable by default.
 - When credential-dependent variants need to be told apart, use an HMAC-keyed fingerprint.
   Credential values never appear in cache keys, logs or filenames.
+- **Cache key = principal partition + normalized URL + a hash of the output-affecting
+  options.** Output-affecting options include `formats` (and their object options),
+  `onlyMainContent`, `onlyCleanContent`, `includeTags` / `excludeTags`, `parsers`,
+  `mobile`, `location`, `removeBase64Images`, `blockAds`, `waitFor` and the engine tier.
+  Derive the list from the pinned schema, and add a test that fails when a new scrape option
+  isn't classified as output-affecting or not.
+- **Privacy transformations are never served from an incompatible variant.** The cache stores
+  the *pre-transformation* source content (or a variant keyed by the full privacy policy).
+  On every hit, the requested `redactPII` (including `replaceStyle` and `entities`),
+  `checkPromptInjection` and `threatProtection` steps are **re-applied** to the cached content
+  before it is returned, exactly as on a miss. A cached final response is returned as-is only
+  when its recorded privacy policy is identical to the request's.
 - Authorization, threat-protection and robots checks run **before** cached content is served.
+- **Test:** an unredacted scrape populates the cache; the same principal then requests the
+  same URL with `redactPII` and receives a redacted response with `cacheState: hit`. Repeat
+  for `checkPromptInjection` (the 403/warning behavior still fires on a hit).
 
 **Artifact delivery:**
 
@@ -1020,12 +1052,12 @@ enabled = false                     # LLM features return a documented error unt
 base_url = "http://localhost:11434/v1"
 model = ""                          # must be set explicitly; `doctor` lists models the endpoint serves
 api_key = ""
-zdr_safe = true                     # local endpoint: OK for zeroDataRetention requests
+zdr_safe = false                    # must be set explicitly per endpoint; see below
 max_repair_attempts = 1
 [llm.agent_models]                  # Firecrawl model names → your models; empty = use `model`
-# "spark-1-mini" = { model = "..." }
-# "spark-1-pro"  = { model = "..." }
-# "spark-2"      = { model = "..." }
+# "spark-1-mini" = { model = "...", base_url = "...", zdr_safe = false }
+# "spark-1-pro"  = { model = "...", base_url = "...", zdr_safe = false }
+# "spark-2"      = { model = "...", base_url = "...", zdr_safe = false }
 [llm.embeddings]
 model = ""                          # optional; enables re-ranking when set
 
@@ -1050,7 +1082,24 @@ database_url = "sqlite://./data/ferrocrawl.db"
 blob_dir = "./data/blobs"
 job_retention_hours = 24
 signed_url_ttl_secs = 3600
+zdr_result_ttl_secs = 600         # ZDR async results (class 2 ciphertext), §2.15.4
 ```
+
+**ZDR approval is per effective endpoint.**
+
+- `zdr_safe` defaults to `false` everywhere. It is an operator assertion about one specific
+  endpoint, never inherited from a default.
+- The approval is bound to the effective `(base_url, model)` pair: the top-level `[llm]`
+  entry, each `[llm.agent_models]` override (which inherits `base_url` but **not**
+  `zdr_safe`), `[llm.embeddings]`, and any other `ServiceClient` that receives page content.
+  If the operator changes `base_url` without re-asserting `zdr_safe`, approval is lost; config
+  load stores a fingerprint of the approved URL and warns when it no longer matches.
+- A `zeroDataRetention` request is resolved to the exact endpoints it will use **before**
+  any fetch. If any selected endpoint (including an agent model override chosen by the
+  request's `model`) lacks approval, reject it with the documented ZDR error.
+- `doctor` lists each endpoint with its ZDR status.
+- **Test:** change only `base_url` on an approved config and assert a ZDR request is
+  rejected; repeat for an agent model override.
 
 ---
 
@@ -1274,7 +1323,12 @@ features on that platform are allowed only under the `local` profile, and `docto
   - `removed` is reported only on positive evidence (404/410, or a permanent redirect away),
     following the docs. A timeout, 5xx, block or policy failure is an **error**, never
     `removed`.
-- **`zeroDataRetention`:** tested by asserting that no content lands in any storage class.
+- **`zeroDataRetention`:** implement the per-operation lifecycle table (§2.15.4). Test that:
+  - sync operations write no content to any storage class;
+  - async jobs write content only as class-2 ciphertext, which is deleted after the poll that
+    returns it, at expiry, or at the TTL (fake `Clock`);
+  - webhook outbox rows and logs hold no content;
+  - unsupported ZDR combinations are rejected before a job row exists.
 - **Tests:** a fake `Clock` for all TTL behavior.
 
 ### M9: Crawl, map, batch, jobs, webhooks
@@ -1607,7 +1661,12 @@ Never hit the live internet in the default suite.
       user headers are redacted.
 - [ ] Profiles are isolated per API key (one key can't read another key's profile). Optional
       at-rest encryption.
-- [ ] ZDR writes no content to any of the five storage classes, verified by test.
+- [ ] ZDR follows the per-operation lifecycle (§2.15.4): no content in classes 1, 3, 4 or 5,
+  class-2 content only as short-lived ciphertext, verified by test.
+- [ ] ZDR requests are rejected when any selected LLM endpoint lacks explicit `zdr_safe`
+  approval for its effective URL.
+- [ ] A cache hit never returns content that skipped the requested `redactPII` /
+  `checkPromptInjection` / `threatProtection` steps.
 - [ ] LLM injection posture holds across scrape, extract, agent, monitor judge and support/ask.
 
 ---
