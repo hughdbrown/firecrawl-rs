@@ -6,8 +6,10 @@
 //! responses). `format` keywords are not asserted.
 //!
 //! Union (`anyOf`) failures are flattened to their branch violations, so every violation names
-//! the offending instance path instead of hiding behind one aggregate message.
+//! the offending instance path instead of hiding behind one aggregate message; a leaf that fails
+//! in more than one branch is reported once.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -83,7 +85,8 @@ impl Contract {
     }
 
     /// Validate `body` against the response schema. Returns one violation per failed leaf, each
-    /// naming the offending instance path (`anyOf` failures are flattened to their branches).
+    /// naming the offending instance path (`anyOf` failures are flattened to their branches; a
+    /// leaf that fails in several branches is listed once).
     ///
     /// # Panics
     /// If the operation/status has no schema in the contract (a test bug, not a pass).
@@ -100,6 +103,10 @@ impl Contract {
         for error in validator.iter_errors(body) {
             flatten_violation(&error, &mut violations);
         }
+        // Union branches can fail on the same leaf (both branches of the scrape response union
+        // require `success: boolean`), so keep only the first copy of each line, in order.
+        let mut seen = HashSet::new();
+        violations.retain(|violation| seen.insert(violation.clone()));
         violations
     }
 }
@@ -123,6 +130,7 @@ fn with_components(schema: Value, components: &Value) -> Value {
 /// Union errors (`anyOf`/`oneOf`) are aggregates whose `Display` discards the branch failures, so
 /// descend into the branches and report each nested leaf instead. An invalid body always yields at
 /// least one violation: unions whose branches report no leaves fall back to the aggregate message.
+/// Leaves repeated across branches are appended as-is; the caller deduplicates the lines.
 fn flatten_violation(error: &ValidationError<'_>, violations: &mut Vec<String>) {
     let branches = match error.kind() {
         ValidationErrorKind::AnyOf { context }
@@ -242,6 +250,13 @@ mod tests {
         assert!(
             violations.len() > 1,
             "union failure must list branch violations, got: {violations:?}"
+        );
+        let mut seen = std::collections::HashSet::new();
+        assert!(
+            violations
+                .iter()
+                .all(|violation| seen.insert(violation.as_str())),
+            "each distinct violation must be listed once, got: {violations:?}"
         );
         for instance_path in ["/success", "/data/markdown", "/data/metadata/statusCode"] {
             assert!(
