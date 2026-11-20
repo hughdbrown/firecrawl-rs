@@ -112,7 +112,7 @@ fn detectors() -> &'static Detectors {
             .collect(),
             email: re(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}\b"),
             card: re(r"\b(?:\d[ \-]?){12,18}\d\b"),
-            iban: re(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b"),
+            iban: re(r"\b[A-Z]{2}[0-9]{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b"),
             ssn: re(r"\b(?:00[1-9]|0[1-9]\d|[1-578]\d{2}|6[0-57-9]\d|66[0-57-9])-(?:0[1-9]|[1-9]\d)-(?:000[1-9]|00[1-9]\d|0[1-9]\d{2}|[1-9]\d{3})\b"),
             phone: re(r"(?:\+\d{1,3}[ .\-]?)?(?:\(\d{2,4}\)[ .\-]?|\b\d{2,4}[ .\-])\d{3,4}[ .\-]\d{3,4}\b"),
         }
@@ -149,6 +149,16 @@ pub fn luhn_valid(number: &str) -> bool {
 #[must_use]
 pub fn iban_valid(iban: &str) -> bool {
     let compact: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    // Valid IBANs are uppercase letters and digits only. Reject anything else before the
+    // slicing below: the IBAN regex's `\d` is Unicode-aware, so candidates can contain
+    // non-ASCII digit lookalikes (e.g. Devanagari digits) whose multi-byte characters make
+    // byte offset 4 an invalid slice boundary.
+    if !compact
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        return false;
+    }
     if !(15..=34).contains(&compact.len()) {
         return false;
     }
@@ -170,52 +180,47 @@ pub fn iban_valid(iban: &str) -> bool {
 }
 
 /// Detect spans of the requested pattern-detectable buckets. Spans never overlap; earlier,
-/// more specific detectors (secrets, then email, then financial) win.
+/// more specific detectors (secrets, then email, then financial) win. Overlap resolution
+/// always runs over every bucket, regardless of which entities are requested, so a filtered
+/// request never reports a fragment of a more specific match (e.g. a card number) as a less
+/// specific entity (e.g. PHONE); spans outside the request are dropped afterwards.
 #[must_use]
 pub fn detect(text: &str, entities: &[Entity]) -> Vec<Span> {
     let d = detectors();
-    let wanted = |e: Entity| entities.contains(&e);
     let mut spans: Vec<Span> = Vec::new();
     let push = |start: usize, end: usize, entity: Entity, spans: &mut Vec<Span>| {
         if !spans.iter().any(|s| start < s.end && s.start < end) {
             spans.push(Span { start, end, entity });
         }
     };
-    if wanted(Entity::Secret) {
-        for re in &d.secret {
-            for m in re.find_iter(text) {
-                push(m.start(), m.end(), Entity::Secret, &mut spans);
-            }
+    for re in &d.secret {
+        for m in re.find_iter(text) {
+            push(m.start(), m.end(), Entity::Secret, &mut spans);
         }
     }
-    if wanted(Entity::Email) {
-        for m in d.email.find_iter(text) {
-            push(m.start(), m.end(), Entity::Email, &mut spans);
-        }
+    for m in d.email.find_iter(text) {
+        push(m.start(), m.end(), Entity::Email, &mut spans);
     }
-    if wanted(Entity::Financial) {
-        for m in d.card.find_iter(text) {
-            if luhn_valid(m.as_str()) {
-                push(m.start(), m.end(), Entity::Financial, &mut spans);
-            }
-        }
-        for m in d.iban.find_iter(text) {
-            if iban_valid(m.as_str()) {
-                push(m.start(), m.end(), Entity::Financial, &mut spans);
-            }
-        }
-        for m in d.ssn.find_iter(text) {
+    for m in d.card.find_iter(text) {
+        if luhn_valid(m.as_str()) {
             push(m.start(), m.end(), Entity::Financial, &mut spans);
         }
     }
-    if wanted(Entity::Phone) {
-        for m in d.phone.find_iter(text) {
-            let n = digits(m.as_str()).len();
-            if (9..=15).contains(&n) {
-                push(m.start(), m.end(), Entity::Phone, &mut spans);
-            }
+    for m in d.iban.find_iter(text) {
+        if iban_valid(m.as_str()) {
+            push(m.start(), m.end(), Entity::Financial, &mut spans);
         }
     }
+    for m in d.ssn.find_iter(text) {
+        push(m.start(), m.end(), Entity::Financial, &mut spans);
+    }
+    for m in d.phone.find_iter(text) {
+        let n = digits(m.as_str()).len();
+        if (9..=15).contains(&n) {
+            push(m.start(), m.end(), Entity::Phone, &mut spans);
+        }
+    }
+    spans.retain(|s| entities.contains(&s.entity));
     spans.sort_by_key(|s| s.start);
     spans
 }
@@ -277,6 +282,24 @@ mod tests {
     }
 
     #[test]
+    fn iban_validator_rejects_non_ascii_candidates_without_panicking() {
+        // The IBAN regex's `\d` is Unicode-aware, so non-ASCII digit lookalikes can reach
+        // `iban_valid` (and its slicing) through `detect`; multi-byte characters used to
+        // panic at the non-char boundary at byte 4.
+        assert!(!iban_valid("GB०१ABCD1234"));
+        assert!(!iban_valid("日本語日本語日本"));
+        assert!(!iban_valid("gb82 west 1234 5698 7654 32"));
+        assert!(!iban_valid("GB82-1234-5698-7654-32!"));
+        // Valid IBANs are uppercase letters and digits only, so they still pass.
+        assert!(iban_valid("GB82 WEST 1234 5698 7654 32"));
+        // Detection and redaction stay panic-free and leave the lookalike text untouched.
+        let text = "Pay GB०१ABCD1234 or 日本語日本語日本 now";
+        assert!(detect(text, &Entity::ALL).is_empty());
+        assert_eq!(redact(text, &[Entity::Financial], ReplaceStyle::Tag), text);
+        assert_eq!(redact(text, &[], ReplaceStyle::Mask), text);
+    }
+
+    #[test]
     fn secrets_are_detected_first() {
         let text = "key AKIAIOSFODNN7EXAMPLE and token ghp_abcdefghijklmnopqrstuvwxyz0123456789 and api_key=abcd1234efgh";
         let out = redact(text, &[Entity::Secret], ReplaceStyle::Tag);
@@ -303,6 +326,32 @@ mod tests {
             "Email x@y.com, call <PHONE>, in 2024 version 1.2.3."
         );
         assert!(detect("Released 2024-05-01, build 20240501.", &Entity::ALL).is_empty());
+    }
+
+    #[test]
+    fn entity_filters_do_not_fragment_more_specific_matches() {
+        // The first 12 digits of this card number pass the PHONE detector's 9..=15 digit
+        // filter. Requesting only PHONE must not tag that fragment (with trailing digits
+        // left behind) as a PHONE: overlap resolution runs over every bucket first, then
+        // the request filter is applied.
+        let text = "Card 4111 1111 1111 1111";
+        assert_eq!(
+            redact(text, &[Entity::Phone], ReplaceStyle::Tag),
+            "Card 4111 1111 1111 1111"
+        );
+        assert_eq!(detect(text, &[Entity::Phone]), []);
+        assert_eq!(
+            redact(text, &[Entity::Financial], ReplaceStyle::Tag),
+            "Card <FINANCIAL>"
+        );
+        assert_eq!(
+            detect(text, &Entity::ALL),
+            vec![Span {
+                start: 5,
+                end: 24,
+                entity: Entity::Financial
+            }]
+        );
     }
 
     #[test]
