@@ -109,6 +109,7 @@ quick-xml = "0.42"
 flate2 = "1.1"
 psl = "2.1"
 idna = "1.1"
+adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 
 # storage / misc
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
