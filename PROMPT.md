@@ -98,10 +98,13 @@ count toward either gate (§10).
      repo. If redistribution isn't clearly permitted, have `xtask fetch-spec` download it into
      a git-ignored `spec/` directory, verified against a committed SHA-256, **from an
      immutable, revision-addressed source** (§2.0). A checksum alone only detects drift; it
-     can't recover the pinned bytes. Immutable, revision-addressed retrieval is required for
-     every raw download. If neither vendoring nor a revision-addressed upstream source
-     exists, §2.0's derived-contract branch applies instead: no raw download happens, and the
-     license-permitted derived contract plus its pin metadata are committed to the repo.
+     can't recover the pinned bytes. Immutable, revision-addressed retrieval is required
+     wherever raw bytes are pinned. If neither vendoring nor a revision-addressed upstream
+     source exists, §2.0's derived-contract branch applies instead: the raw spec is fetched
+     once into the git-ignored `spec/raw/` (its URL, retrieval date and SHA-256 recorded in
+     `spec/SOURCES.md` for drift detection) purely to derive the contract, and no raw bytes
+     are pinned — only the license-permitted derived contract plus its pin metadata are
+     committed to the repo.
 4. **Billing fields are emulated, not enforced.**
    - `creditsUsed` and the `/team/*usage*` endpoints report a local "compute unit" count, for
      visibility only. They never block a request.
