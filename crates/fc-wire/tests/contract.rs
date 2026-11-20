@@ -1,6 +1,6 @@
 //! Wire responses validated against the pinned Firecrawl v2 contract.
 
-use fc_core::scrape::{ActionResults, AttributeResult, Document, Metadata};
+use fc_core::scrape::{ActionResults, AttributeResult, ChangeTrackingResult, Document, Metadata};
 use fc_core::{ErrorCode, FcError};
 use fc_testkit::assert_conforms;
 use fc_wire::{error_body, scrape_response};
@@ -10,6 +10,25 @@ fn full_document() -> Document {
         markdown: Some("# Title".into()),
         html: Some("<h1>Title</h1>".into()),
         raw_html: Some("<html><h1>Title</h1></html>".into()),
+        raw_base64: Some("aVR1bGU=".into()),
+        audio: Some("https://files.example/a.mp3".into()),
+        video: Some("https://files.example/v.mp4".into()),
+        answer: Some("A natural-language answer.".into()),
+        highlights: Some("Relevant source text.".into()),
+        json: Some(serde_json::json!({"title": "Title"})),
+        branding: Some(serde_json::json!({
+            "colorScheme": "light",
+            "logo": "https://files.example/logo.png"
+        })),
+        product: Some(serde_json::json!({
+            "title": "Widget",
+            "url": "https://example.com/widget",
+            "variants": []
+        })),
+        menu: Some(serde_json::json!({"isMenu": true, "sections": []})),
+        blocks: Some(serde_json::json!([
+            {"pageNumber": 1, "width": 800.0, "height": 600.0, "status": "ok", "items": []}
+        ])),
         links: Some(vec!["https://example.com/a".into()]),
         images: Some(vec!["https://example.com/i.png".into()]),
         attributes: Some(vec![AttributeResult {
@@ -25,15 +44,24 @@ fn full_document() -> Document {
             javascript_returns: vec![serde_json::json!(42)],
             pdfs: vec![],
         }),
+        pages: Some(vec![(1, "# Page 1".into())]),
+        change_tracking: Some(ChangeTrackingResult {
+            previous_scrape_at: None,
+            change_status: "changed",
+            visibility: "visible",
+            diff: Some(serde_json::Value::String("- old\n+ new".into())),
+            json: None,
+        }),
+        warnings: vec!["Extraction was approximate.".into()],
         metadata: Metadata {
             title: Some("Title".into()),
             source_url: "https://example.com".into(),
             url: "https://example.com/".into(),
             status_code: 200,
             content_type: Some("text/html; charset=utf-8".into()),
+            provider: Some("ferrocrawl-http".into()),
             ..Metadata::default()
         },
-        ..Document::default()
     }
 }
 

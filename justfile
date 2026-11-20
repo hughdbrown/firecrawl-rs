@@ -98,15 +98,17 @@ test-crate crate: spec
 # rejecting (negative) tests. Fails if it selects zero tests.
 test-contract: spec
     cargo {{cargo_config}} nextest run --workspace --locked --no-tests=fail \
-        -E 'binary(contract) | test(/contract|conform|rejects/)'
+        -E 'binary(contract) | test(/contract|conform|reject/)'
 
 # Doc tests (nextest does not run them).
 test-doc:
     cargo {{cargo_config}} test --workspace --doc --locked
 
-# Gated real-browser / real-service suites (Rust tests marked #[ignore]).
+# Gated real-browser / real-service suites (Rust tests marked #[ignore]). Fails until
+# the gated suites exist, so a not-yet-written suite is never reported as passed.
 test-gated: spec
-    FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked --run-ignored only
+    FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
+        --run-ignored only --no-tests=fail
 
 # Everything CI runs, in CI order.
 ci: fmt-check check clippy deps deny test test-contract test-doc parity-check

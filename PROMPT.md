@@ -752,7 +752,7 @@ reject it **before job creation** with the documented error.
 | Sync scrape / parse / search / map | Content in process memory only; no stored result. A ZDR *scrape* keeps a content-free record — job ID, principal and the ZDR flag, never the URL, content or replay state — so the interact endpoint can return the documented 409 and accept `url` (§2.7) | Memory (content); the record is a DB row of non-content metadata | Until the response is sent; the record until job expiry |
 | Crawl / batch scrape | Per-page results in **class 2** only, encrypted with a per-job key held in memory and in no storage class; URLs, status and counts as non-content metadata | DB rows (ciphertext) | **Never deleted by the poll that first returns a page**: a repeated poll at the same cursor (e.g. after a dropped response) returns the same page again. A page's ciphertext is deleted only once the poll cursor has advanced past it (or another durable acknowledgement exists), on job expiry, or at `zdr_result_ttl_secs` (default 600 s), whichever comes first. If the process restarts, the key is lost and pending results fail with a documented code |
 | Crawl / batch webhooks | Event metadata only (IDs, status, counts); `page` events carry no content and point the receiver at polling | Outbox (class 5) | Until delivered or the outbox retention bound |
-| Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | **Contract-specific, not inherited from crawl.** The pinned contract keeps an agent result retrievable for **24 hours** (`v2-openapi.json`, agent `zeroDataRetention`), then deleted: use `zdr_agent_result_ttl_secs` (default 86400 s) and expose `expiresAt` accordingly; repeated `GET /v2/agent/{jobId}` within the window return the same result. Extract retention follows its pinned contract (record the evidence in `docs/CONFLICTS.md`), bounded by `zdr_result_ttl_secs` where the contract is silent |
+| Agent / extract (async) | The final result only, under the same class-2 rule; no traces, snapshots or thread history | DB rows (ciphertext) | **Contract-specific, not inherited from crawl.** The pinned contract keeps an agent result retrievable for **24 hours** (`v2-openapi.json`, agent `zeroDataRetention`), then deleted: use `zdr_agent_result_ttl_secs` (default 86400 s) and expose `expiresAt` accordingly; repeated `GET /v2/agent/{jobId}` within the window return the same result. As for crawl, the class-2 key is memory-only: a process restart inside the window loses it and retrieval fails with the same documented code. Extract retention follows its pinned contract (record the evidence in `docs/CONFLICTS.md`), bounded by `zdr_result_ttl_secs` where the contract is silent |
 | Classes 1, 3, 4 | Nothing | n/a | n/a |
 
 Features that need class 1, 3 or 4 (`changeTracking`, screenshot/PDF/media artifacts,
@@ -1181,6 +1181,7 @@ max_repair_attempts = 1
 # "spark-2"      = { model = "...", base_url = "...", zdr_safe = false }
 [llm.embeddings]
 model = ""                          # optional; enables re-ranking when set
+zdr_safe = false                    # embeddings receive page content too; see the approval rules below
 
 [media]
 yt_dlp = "yt-dlp"
@@ -1326,7 +1327,10 @@ a platform (e.g. macOS without a container runtime):
   (`node` / `python` / `bash`, §1.6) return their own documented errors and never run
   without the boundary;
 - `doctor` reports the missing isolation mechanism and how to install one (Docker/Podman,
-  Colima, etc.).
+  Colima, etc.);
+- **Test:** with the isolation mechanism reporting unavailable — forced off at unit level, no
+  real platform needed — a fixture HTTP scrape still succeeds, and browser-backed, media and
+  sandbox-code requests each fail with their documented error, never an unisolated run.
 
 There's no operator override that runs Chromium without the enforced boundary.
 
@@ -1498,9 +1502,9 @@ There's no operator override that runs Chromium without the enforced boundary.
   - async jobs write content only as class-2 ciphertext, which is deleted only after the
     poll cursor advances past it (or another durable acknowledgement), at job expiry, or at
     the TTL (fake `Clock`) — never by the first poll that returns it;
-  - a **dropped-response / repeated-poll test**: poll a crawl at a cursor, discard the
-    response, poll the same cursor again and receive the same page — no gap and no
-    purged-cursor error;
+  - a **dropped-response / repeated-poll test**: poll a crawl **and a batch scrape** at a
+    cursor, discard the response, poll the same cursor again and receive the same page —
+    no gap and no purged-cursor error;
   - the **agent retrieval window** (exercised in M13, once the agent exists): a finished ZDR
     agent run's result is returned on every `GET /v2/agent/{jobId}` through the full 24 h
     window (fake `Clock`), then purged with a documented error;
@@ -1906,6 +1910,8 @@ Never hit the live internet in the default suite.
 - [ ] Chromium, sandboxes and the media downloader can reach the network only via
       `fc-egress`, in both security profiles. The M0b tests pass in CI: rebinding,
       public→private redirect, workers, WebSockets, WebRTC, DoH, and media redirects/manifests.
+      The no-isolation fallback is tested too: HTTP scraping still succeeds while
+      browser-backed, media and sandbox-code requests fail with their documented errors.
 - [ ] Egress policy applies to the initial URL, redirects, browser navigations and
       subresources, sandbox egress, webhooks, sitemaps, agent tools, monitor targets and index
       adapters.

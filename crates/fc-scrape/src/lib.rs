@@ -115,7 +115,7 @@ impl Scraper {
                 url: resp.url.to_string(),
                 status_code: resp.status,
                 content_type: content_type.clone(),
-                engine: Some(EngineUsed::Http.as_str().to_string()),
+                provider: Some(EngineUsed::Http.as_str().to_string()),
                 proxy_used: Some(match resp.proxy_used {
                     "enhanced" => "enhanced",
                     _ => "basic",
