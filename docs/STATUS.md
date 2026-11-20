@@ -70,10 +70,22 @@
 **Skipped or not run:**
 
 - **GitHub Actions:** never executed, because there's no remote. Every job was run locally
-  instead, as listed above.
+  instead, as listed above — but local runs are not equivalent evidence: they reuse this
+  machine's environment (sccache is on `PATH` here) and so cannot surface CI-environment
+  failures. The workflow-level `RUSTC_WRAPPER: sccache` added in `bbd4588` is the case in
+  point: it passed locally yet would have failed the deps, parity and contract-example
+  jobs on `ubuntu-latest`, which does not preinstall sccache. `c2010d5` scopes the wrapper
+  to the clippy and test jobs that install it; the GHA jobs remain unverified on a real
+  runner.
 - **Gated suites:** none exist yet.
 - **Per-commit builds:** each commit was not built individually. One intermediate commit,
-  `b2ec81e` (fc-testkit), fails `clippy -D warnings`; `6501448` fixes it.
+  `b2ec81e` (fc-testkit), fails `cargo fmt --all --check`, not `clippy -D warnings`: the
+  arguments of its single-line `#![expect(clippy::panic, reason = "...")]` attribute
+  exceed rustfmt's function-like-attribute width budget (`attr_fn_like_width`, 70 by
+  default), so rustfmt requires the attribute split across lines. `6501448` makes exactly
+  that rewrap and fixes it, and with it applied the history runs `just ci` clean. (Both
+  `clippy -D warnings` variants pass at `b2ec81e`; this corrects an earlier draft of this
+  record, which misattributed the failure to clippy.)
 
 ## Deviations from the plan (recorded for review)
 
