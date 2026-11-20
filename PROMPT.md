@@ -1210,8 +1210,18 @@ destinations stay unreachable. The real-browser tests must show that each of the
 
 Write the results in `docs/adr/000N-browser-egress.md`.
 
-If the boundary can't be enforced on a platform (e.g. macOS without containers), browser
-features on that platform are allowed only under the `local` profile, and `doctor` says so.
+Enforced browser egress is required in **both** profiles; a loopback API bind limits who can
+call ferrocrawl, not where an untrusted page can connect. If the boundary can't be enforced on
+a platform (e.g. macOS without a container runtime):
+
+- HTTP scraping and every non-browser feature stay available;
+- browser-backed requests (`actions`, JS rendering, screenshots, `generatePDF`, interact,
+  browser escalation under `proxy: auto`) return a documented error (e.g.
+  `BROWSER_EGRESS_UNAVAILABLE`), never a silent HTTP-only result;
+- `doctor` reports the missing isolation mechanism and how to install one (Docker/Podman,
+  Colima, etc.).
+
+There's no operator override that runs Chromium without the enforced boundary.
 
 ### M1: Wire DTOs, domain types and errors (`fc-wire`, `fc-core`)
 
@@ -1533,6 +1543,20 @@ features on that platform are allowed only under the `local` profile, and `docto
 
 - `audio` and `video` via yt-dlp/ffmpeg, with timeouts, size caps and an allowlist of hosts
   (configurable).
+- **Media egress is enforced, not trusted.** The host allowlist is a policy filter, not the
+  boundary; yt-dlp follows redirects, HLS/DASH manifests and CDN hops on its own.
+  - Run yt-dlp in the same kind of isolated network namespace/container as the browser
+    (M0b), whose only route out is `fc-egress`. Every connection it opens, including
+    redirects, manifest segments and secondary API calls, gets connection-bound target
+    validation (§1.6) plus the host allowlist.
+  - ffmpeg gets **local input only** (files yt-dlp already downloaded), with network
+    protocols disabled (`-protocol_whitelist file,pipe`). Where remuxing a remote stream is
+    unavoidable, it runs under the same isolation.
+  - Without an isolation mechanism, media formats return a documented error, as for the
+    browser.
+- **Tests:** an allowed media fixture that redirects to a private address, a manifest whose
+  segments point at `169.254.169.254`, and a segment on a non-allowlisted host; assert each is
+  blocked and the job fails with a documented code.
 - Output stored in the artifact storage class (§2.15.4), owned by its principal, and served
   via signed URLs that expire in 1 hour.
 
@@ -1669,8 +1693,9 @@ Never hit the live internet in the default suite.
 
 - [ ] Connection-bound validation (no second unchecked lookup) is proven through the real HTTP
       client, including on retries and fallbacks.
-- [ ] Chromium and sandboxes can reach the network only via `fc-egress`. The M0b tests pass in
-      CI: rebinding, public→private redirect, workers, WebSockets, WebRTC, DoH.
+- [ ] Chromium, sandboxes and the media downloader can reach the network only via
+      `fc-egress`, in both security profiles. The M0b tests pass in CI: rebinding,
+      public→private redirect, workers, WebSockets, WebRTC, DoH, and media redirects/manifests.
 - [ ] Egress policy applies to the initial URL, redirects, browser navigations and
       subresources, sandbox egress, webhooks, sitemaps, agent tools, monitor targets and index
       adapters.
@@ -1699,11 +1724,11 @@ Never hit the live internet in the default suite.
 - [ ] Profiles are isolated per API key (one key can't read another key's profile). Optional
       at-rest encryption.
 - [ ] ZDR follows the per-operation lifecycle (§2.15.4): no content in classes 1, 3, 4 or 5,
-  class-2 content only as short-lived ciphertext, verified by test.
+      class-2 content only as short-lived ciphertext, verified by test.
 - [ ] ZDR requests are rejected when any selected LLM endpoint lacks explicit `zdr_safe`
-  approval for its effective URL.
+      approval for its effective URL.
 - [ ] A cache hit never returns content that skipped the requested `redactPII` /
-  `checkPromptInjection` / `threatProtection` steps.
+      `checkPromptInjection` / `threatProtection` steps.
 - [ ] LLM injection posture holds across scrape, extract, agent, monitor judge and support/ask.
 
 ---
