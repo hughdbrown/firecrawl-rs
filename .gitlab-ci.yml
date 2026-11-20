@@ -1,0 +1,96 @@
+# GitLab CI pipeline for ferrocrawl.
+#
+# Toolchain pinning: the image below is pinned to the Rust series required
+# by the tracked rust-toolchain.toml (channel 1.100.0), and rust-toolchain.toml
+# itself makes rustup resolve every job to exactly that toolchain — so jobs
+# report a 1.100.x compiler even if the image drifts to a newer patch within
+# the series. When bumping the pinned Rust version, update all of:
+#   1. the image tag in `default.image`
+#   2. the cache key prefix in `default.cache.key.prefix`
+#   3. rust-toolchain.toml
+# so the cache is invalidated together with the pin.
+
+workflow:
+  rules:
+    # Branch pushes: only the default branch.
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    # Merge requests: any source branch.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    # Tags: release pipelines.
+    - if: '$CI_COMMIT_TAG'
+
+stages:
+  - lint
+  - build
+  - test
+  - audit
+
+variables:
+  CARGO_TERM_COLOR: "always"
+  # Distinct from the repo's tracked .cargo/config.toml (the xtask alias lives
+  # there); CARGO_HOME must not overlay it.
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo-home"
+
+default:
+  # Pinned to the 1.100 series; rust-toolchain.toml resolves the exact patch.
+  image: rust:1.100
+  cache:
+    # Prefix must stay synchronized with the pinned image above so a Rust
+    # version bump invalidates every cached build.
+    key:
+      prefix: "rust-1.100"
+      files:
+        - Cargo.lock
+    paths:
+      - .cargo-home/registry
+      - .cargo-home/git
+      - target/
+
+fmt:
+  stage: lint
+  script:
+    - rustc --version
+    - cargo fmt --all --check
+
+clippy:
+  stage: lint
+  script:
+    - rustc --version
+    - cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    - cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+
+doc:
+  stage: build
+  script:
+    - rustc --version
+    - cargo doc --workspace --no-deps --locked
+
+build-debug:
+  stage: build
+  script:
+    - rustc --version
+    - cargo build --workspace --locked
+
+build-release:
+  stage: build
+  script:
+    - rustc --version
+    - cargo build --workspace --release --locked
+
+test:
+  stage: test
+  script:
+    - rustc --version
+    # Contract bytes come only from the immutable revision in spec/pins.toml;
+    # spec/raw/ is git-ignored, so tests fetch it first.
+    - cargo xtask fetch-spec
+    # Unit, integration and doc tests.
+    - cargo test --workspace --locked
+
+audit:
+  stage: audit
+  script:
+    - rustc --version
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - cargo install cargo-audit --locked
+    - cargo audit
