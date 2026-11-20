@@ -208,7 +208,13 @@ fn latest_revision() -> Result<String> {
         .output()
         .context("running curl for the GitHub commits API")?;
     if !output.status.success() {
-        bail!("could not query the latest {REPOSITORY} revision");
+        // curl's stderr names the cause (HTTP status vs timeout vs DNS failure), so a failed
+        // --update is diagnosable from CI logs; unauthenticated API calls are rate-limited.
+        bail!(
+            "could not query the latest {REPOSITORY} revision ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
     let commits: Value = serde_json::from_slice(&output.stdout)?;
     commits

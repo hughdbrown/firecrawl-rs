@@ -87,6 +87,28 @@
 3. **The MCP server and CLI are pinned but not exercised.** Their `tools/list` snapshot and
    CLI parity are M20.
 
+## Post-review fixes (2026-11-20)
+
+Remediation of the phase-1 review (findings were raised against `a222585`; applied and
+re-verified at `147cba3`+):
+
+- **Fixed:** `xtask fetch-spec --update` now reports *why* the GitHub commits-API call
+  failed (curl's exit status and captured stderr) instead of a bare "could not query the
+  latest revision" line. Unauthenticated API calls are rate-limited, so a CI failure needs
+  the HTTP status vs timeout vs DNS cause in the log.
+- **Already resolved by later commits, re-verified here:** the `Cargo.lock` matches the
+  25-crate manifests (`fc-core`/`fc-wire`/`fc-testkit` landed in 72ce949/b2ec81e/2c792b2, so
+  `--locked` builds pass); the root test run covers `xtask` (CI and the justfile invoke
+  `nextest run --workspace --locked`, which lists xtask's 4 tests); and `docs/DESIGN.md`
+  (e9f124b) holds the dependency diagram that `cargo xtask deps` enforces.
+
+Verification, in a clean worktree at `147cba3` plus this fix: `cargo fmt --all --check`,
+`cargo check --workspace --all-targets --locked`, clippy `-D warnings` (all-features and
+no-default-features), `cargo deny check`, `cargo xtask deps`, `cargo xtask fetch-spec`,
+`cargo nextest run --workspace --locked --no-tests=fail` (41 passed, xtask's 4 included),
+`cargo test --workspace --doc --locked`, and `cargo xtask parity` with
+`git diff --exit-code -- docs/PARITY.md` — all green.
+
 ## Next: Phase 2 (M2, M3, M4)
 
 1. **M2 (`fc-policy`, `fc-net`, `fc-adblock`):**
