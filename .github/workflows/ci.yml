@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTC_WRAPPER: sccache
+  SCCACHE_GHA_ENABLED: "true"
+  # Opt-in fast linker (PROMPT.md §8); clang and lld are installed below.
+  FAST_LINKER: --config .cargo/fast-linker.toml
+
+jobs:
+  # --- M0 jobs -------------------------------------------------------------------------------
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: clippy
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: cargo $FAST_LINKER clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo $FAST_LINKER clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      # Contract bytes come only from the immutable revision in spec/pins.toml.
+      - run: cargo xtask fetch-spec
+      - run: cargo $FAST_LINKER nextest run --workspace --locked --no-tests=fail
+      - run: cargo $FAST_LINKER test --workspace --doc --locked
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - run: cargo xtask deps
+
+  # --- M0a: parity report must match the committed docs/PARITY.md ----------------------------
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - run: cargo xtask fetch-spec
+      - run: cargo xtask parity
+      - name: docs/PARITY.md is up to date
+        run: git diff --exit-code -- docs/PARITY.md
+
+  # --- M1: contract examples, deserialization and fail-closed schema validation ---------------
+  contract-example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo xtask fetch-spec
+      # --no-tests=fail: an empty selection is a failure, never a vacuous pass.
+      - run: >-
+          cargo nextest run --workspace --locked --no-tests=fail
+          -E 'binary(contract) | test(/contract|conform|rejects/)'
