@@ -1464,7 +1464,7 @@ There's no operator override that runs Chromium without the enforced boundary.
   - work items with leases;
   - the retry classifier;
   - persisted cancellation with a bound;
-  - the v1 restart policy;
+  - the replay-safety rule for every re-execution path;
   - pagination capped by items and bytes, using `public_base_url`;
   - accounting semantics that match the docs.
 - **Endpoints:** `/crawl/active` and `/errors`, for both crawl and batch.
