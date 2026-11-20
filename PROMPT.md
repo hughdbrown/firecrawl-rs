@@ -70,7 +70,7 @@ count toward either gate (§10).
 ## 1. Non-negotiable constraints
 
 1. **Parity is measured, not claimed.** The pinned OpenAPI spec is the contract.
-   - `cargo xtask parity` (M0) generates `docs/PARITY.md`, listing every path+method, request
+   - `cargo xtask parity` (M0a) generates `docs/PARITY.md`, listing every path+method, request
      field, response field and enum value from the spec. Each gets a status: `implemented` /
      `emulated` (works, backed by a local substitute; see §2.12) / `missing`.
    - CI fails on any `missing` entry from M21 onward.
@@ -98,7 +98,10 @@ count toward either gate (§10).
      repo. If redistribution isn't clearly permitted, have `xtask fetch-spec` download it into
      a git-ignored `spec/` directory, verified against a committed SHA-256, **from an
      immutable, revision-addressed source** (§2.0). A checksum alone only detects drift; it
-     can't recover the pinned bytes.
+     can't recover the pinned bytes. Immutable, revision-addressed retrieval is required for
+     every raw download. If neither vendoring nor a revision-addressed upstream source
+     exists, §2.0's derived-contract branch applies instead: no raw download happens, and the
+     license-permitted derived contract plus its pin metadata are committed to the repo.
 4. **Billing fields are emulated, not enforced.**
    - `creditsUsed` and the `/team/*usage*` endpoints report a local "compute unit" count, for
      visibility only. They never block a request.
@@ -1267,9 +1270,11 @@ zdr_agent_result_ttl_secs = 86400 # ZDR agent results: the contract's 24 h retri
   - Everything starts `missing`.
 - **Route coverage:** a test that asserts `axum` routes ⊇ spec operations. Mark it `#[ignore]`
   until M21.
-- **CI:** add the parity job (generation is deterministic; CI fails if the committed
-  `docs/PARITY.md` differs) and the M1 contract-example job, both reading only the immutable
-  source (§2.0).
+- **CI:** add **only the parity job** (generation is deterministic; CI fails if the committed
+  `docs/PARITY.md` differs), reading only the immutable source (§2.0). Do **not** add the
+  contract-example job yet: the deserialization and schema-validation tests it runs don't
+  exist until M1, so on an M0a fresh checkout it would either fail on missing tests or run
+  zero tests and report a vacuous pass. M1 adds it.
 - **Accept when:**
   - the parity CI job is green on a fresh checkout;
   - the parity report lists all pinned v2 operations (57 at the time of writing) and the 21
@@ -1329,6 +1334,9 @@ There's no operator override that runs Chromium without the enforced boundary.
   - Exact-bytes serialization tests for each response type.
   - Serialize our responses and **validate them against the spec's response schemas** with
     `jsonschema`, after an OpenAPI 3 → JSON Schema shim in `fc-testkit`.
+- **CI:** add the contract-example job, running the example-deserialization and
+  schema-validation tests above. It reads only the immutable contract source (§2.0), and it
+  **fails when it runs zero tests**, so an empty job is never reported as passing.
 
 ### M2: Policy and networking (`fc-policy`, `fc-net`, `fc-adblock`)
 
@@ -1411,6 +1419,9 @@ There's no operator override that runs Chromium without the enforced boundary.
   - `oneshot` route tests, with every response validated by `assert_conforms` (the pinned
     spec for upstream operations, `spec/local/` for `/livez`, `/readyz`, `/health` and
     `/v2/files/{id}`);
+  - the `assert_conforms` **fail-closed tests** (§7): an unknown `op_id`, an upstream-schema
+    mismatch, a local-contract mismatch and an unregistered deviation each fail the helper,
+    while a registered overlay and conforming upstream and local responses are accepted;
   - a cross-principal access test (expect 404) for every ID-bearing route.
 - **First compat tests:** the pinned Python and JS SDKs' `scrape` methods against a running
   server, in a CI job gated by its own workflow condition (not `#[ignore]`, since these aren't
@@ -1783,6 +1794,18 @@ Never hit the live internet in the default suite.
 
    An `op_id` that resolves to none of these is itself a test failure, so no endpoint goes
    unvalidated.
+
+   **The routing is fail-closed, and the fail-closed paths are tested.** Behavioral tests of
+   `assert_conforms` must prove every rejection path, not just the happy one:
+   - an unknown `op_id` fails;
+   - a body that violates the pinned upstream schema for that operation and status fails;
+   - a body that violates the `spec/local/` contract for a local endpoint fails;
+   - a deviation-shaped response with no overlay registered in `docs/API_COMPAT.md` fails;
+   - a response matching a registered `spec/deviations/` overlay is accepted;
+   - ordinarily conforming upstream and local responses remain accepted.
+
+   A suite that only ever feeds the helper conforming bodies would pass even if the
+   validation were a no-op; these tests are what make its green runs mean anything.
 7. **Gated suites** run in separate CI jobs:
    - Rust suites (real Chromium, real sandbox, real Ollama, live upstream smoke tests) use
      `#[ignore]` plus an env gate.
