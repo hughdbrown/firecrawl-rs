@@ -6,9 +6,12 @@
 //! - `parity [--check]`: generate `docs/PARITY.md` from the pinned contracts and `parity.toml`.
 //! - `deps`: enforce the internal crate dependency diagram.
 //! - `doctor-build`: report optional build accelerators (clang, lld, sccache).
+//! - `gen-doc-fixtures [--native-images]`: write the generated document corpus for
+//!   `fc-docparse` into `fixtures/docs/`.
 
 mod contract;
 mod deps;
+mod doc_fixtures;
 mod parity;
 
 use std::path::{Path, PathBuf};
@@ -35,8 +38,9 @@ fn run() -> Result<()> {
         Some("parity") => parity::run(&root, flag("--check")),
         Some("deps") => deps::run(&root),
         Some("doctor-build") => doctor_build(),
+        Some("gen-doc-fixtures") => doc_fixtures::run(&root, flag("--native-images")),
         _ => bail!(
-            "usage: cargo xtask <fetch-spec [--update] | parity [--check] | deps | doctor-build>"
+            "usage: cargo xtask <fetch-spec [--update] | parity [--check] | deps | doctor-build | gen-doc-fixtures [--native-images]>"
         ),
     }
 }

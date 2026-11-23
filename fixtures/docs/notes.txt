@@ -1,0 +1,5 @@
+Quarterly Report
+
+Revenue grew by 12% in the third quarter.
+* not a list in plain text
+Café & naïve <markup> stay *literal*.
