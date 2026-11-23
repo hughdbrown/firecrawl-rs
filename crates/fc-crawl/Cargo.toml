@@ -28,5 +28,7 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+fc-testkit.workspace = true
+axum.workspace = true
 proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

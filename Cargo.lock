@@ -997,10 +997,12 @@ name = "fc-crawl"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "fc-core",
  "fc-extract",
  "fc-net",
  "fc-policy",
+ "fc-testkit",
  "flate2",
  "proptest",
  "psl",
