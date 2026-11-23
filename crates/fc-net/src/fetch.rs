@@ -1,5 +1,6 @@
 //! `TargetFetcher`: fetches user-controlled URLs under the egress policy.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,6 +38,10 @@ pub struct FetchRequest {
     pub host_delay: Duration,
     /// Body cap; defaults to `fetch.max_response_bytes`.
     pub max_bytes: Option<u64>,
+    /// Keep the first `max_bytes` bytes of an oversized body instead of failing (e.g. the
+    /// robots.txt fetch, where RFC 9309 §2.5 requires parsing the first 500 KiB of a larger
+    /// file rather than discarding it).
+    pub truncate_at_cap: bool,
 }
 
 impl FetchRequest {
@@ -54,6 +59,7 @@ impl FetchRequest {
             deadline: Duration::from_secs(60),
             host_delay: Duration::ZERO,
             max_bytes: None,
+            truncate_at_cap: false,
         }
     }
 }
@@ -68,8 +74,9 @@ pub struct FetchedResponse {
     pub body: Bytes,
     /// Every redirect target followed, in order.
     pub redirects: Vec<Url>,
-    /// `direct`, `basic` or `enhanced`.
-    pub proxy_used: &'static str,
+    /// `direct`, the tier name (`basic` / `enhanced`), or `country:XX` when a country-tagged
+    /// pool served the fetch.
+    pub proxy_used: Cow<'static, str>,
     /// Human-readable warnings (e.g. requested proxy tier not configured).
     pub warnings: Vec<String>,
 }
@@ -167,12 +174,28 @@ impl TargetFetcher {
                     b.no_proxy()
                 }
             }
-            // Proxied: the proxy resolves the target (it is part of the trust boundary); targets
-            // are pre-validated before each request is sent.
-            Some(proxy) => builder.no_proxy().proxy(
-                reqwest::Proxy::all(proxy)
-                    .map_err(|e| FcError::internal(format!("invalid proxy URL in config: {e}")))?,
-            ),
+            // Proxied: HTTP(S), `socks5h` and `socks4a` proxies resolve the target themselves
+            // (they are part of the trust boundary); targets are pre-validated before each
+            // request is sent. `socks5://` and `socks4://` make reqwest resolve the *target*
+            // locally and hand the proxy a resolved address — that lookup must go through
+            // the guard too, or the address the tunnel uses would be chosen by an unchecked
+            // resolver (§1.6: no second unchecked lookup). Note this also guards the dial to
+            // a *named* proxy host, so such proxies must resolve to policy-allowed addresses
+            // (add private ones to `target_allowlist_cidrs`); IP-literal proxies are dialed
+            // directly, without the resolver.
+            Some(proxy) => {
+                let b =
+                    builder
+                        .no_proxy()
+                        .proxy(reqwest::Proxy::all(proxy).map_err(|e| {
+                            FcError::internal(format!("invalid proxy URL in config: {e}"))
+                        })?);
+                if proxy_resolves_target_locally(proxy) {
+                    b.dns_resolver(Arc::new(self.inner.resolver.clone()))
+                } else {
+                    b
+                }
+            }
         };
         let client = builder
             .build()
@@ -181,16 +204,19 @@ impl TargetFetcher {
         Ok(client)
     }
 
-    fn pool(&self, tier: &'static str, country: Option<&str>) -> Vec<String> {
+    /// The proxy pool for `tier`, preferring a country-tagged pool for `country` when one is
+    /// configured. Returns the pool and the label naming what actually serves the request
+    /// (`country:XX`, or the tier name).
+    fn pool(&self, tier: &'static str, country: Option<&str>) -> (Vec<String>, Cow<'static, str>) {
         if let Some(country) = country
             && let Some(pool) = self.inner.proxies.by_country.get(country)
             && !pool.is_empty()
         {
-            return pool.clone();
+            return (pool.clone(), Cow::Owned(format!("country:{country}")));
         }
         match tier {
-            "enhanced" => self.inner.proxies.enhanced.clone(),
-            _ => self.inner.proxies.basic.clone(),
+            "enhanced" => (self.inner.proxies.enhanced.clone(), Cow::Borrowed(tier)),
+            _ => (self.inner.proxies.basic.clone(), Cow::Borrowed(tier)),
         }
     }
 
@@ -226,12 +252,11 @@ impl TargetFetcher {
             ProxyMode::Enhanced => "enhanced",
             ProxyMode::Basic | ProxyMode::Auto => "basic",
         };
-        let first_pool = self.pool(first_tier, country);
-        if req.proxy == ProxyMode::Enhanced && first_pool.is_empty() {
-            warnings.push(
-                "proxy `enhanced` requested but no enhanced proxy tier is configured; fetched directly."
-                    .to_string(),
-            );
+        let (first_pool, first_label) = self.pool(first_tier, country);
+        if matches!(req.proxy, ProxyMode::Basic | ProxyMode::Enhanced) && first_pool.is_empty() {
+            warnings.push(format!(
+                "proxy `{first_tier}` requested but no {first_tier} proxy tier is configured; fetched directly."
+            ));
         }
         if let Some(c) =
             country.filter(|c| *c != "US" && !self.inner.proxies.by_country.contains_key(*c))
@@ -241,7 +266,7 @@ impl TargetFetcher {
             ));
         }
         let mut response = self
-            .fetch_via(req, first_pool.first().cloned(), first_tier)
+            .fetch_via(req, first_pool.first().cloned(), first_label)
             .await?;
         if req.proxy == ProxyMode::Auto {
             let server = response
@@ -250,10 +275,14 @@ impl TargetFetcher {
                 .and_then(|v| v.to_str().ok());
             let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::OK);
             if let Some(reason) = block_signal(status, server, &response.body) {
-                let enhanced = self.pool("enhanced", country);
-                if let Some(proxy) = enhanced.first().cloned() {
+                // Escalate unambiguously on the enhanced tier: `pool` prefers a country-tagged
+                // pool for the first attempt too, so "escalating" to it would only re-send the
+                // request through the proxy that was just blocked.
+                if let Some(proxy) = self.inner.proxies.enhanced.first().cloned() {
                     tracing::info!(url = %req.url, reason, "block signal; retrying on enhanced proxy tier");
-                    response = self.fetch_via(req, Some(proxy), "enhanced").await?;
+                    response = self
+                        .fetch_via(req, Some(proxy), Cow::Borrowed("enhanced"))
+                        .await?;
                 } else {
                     warnings.push(format!(
                         "The page looks blocked ({reason}); no enhanced proxy tier is configured to retry with."
@@ -269,7 +298,7 @@ impl TargetFetcher {
         &self,
         req: &FetchRequest,
         proxy: Option<String>,
-        tier: &'static str,
+        label: Cow<'static, str>,
     ) -> FcResult<FetchedResponse> {
         let proxied = proxy.is_some();
         let client = self.client(&ClientKey {
@@ -335,6 +364,7 @@ impl TargetFetcher {
             let response_headers = response.headers().clone();
             if let Some(len) = response.content_length()
                 && len > max_bytes
+                && !req.truncate_at_cap
             {
                 return Err(too_large(max_bytes));
             }
@@ -342,6 +372,7 @@ impl TargetFetcher {
                 response,
                 max_bytes,
                 Duration::from_millis(timeouts.body_idle),
+                req.truncate_at_cap,
             )
             .await?;
             return Ok(FetchedResponse {
@@ -350,7 +381,11 @@ impl TargetFetcher {
                 headers: response_headers,
                 body,
                 redirects,
-                proxy_used: if proxied { tier } else { "direct" },
+                proxy_used: if proxied {
+                    label
+                } else {
+                    Cow::Borrowed("direct")
+                },
                 warnings: Vec::new(),
             });
         }
@@ -389,6 +424,7 @@ async fn read_capped(
     response: reqwest::Response,
     max_bytes: u64,
     idle: Duration,
+    truncate: bool,
 ) -> FcResult<Bytes> {
     let mut stream = response.bytes_stream();
     let mut buf = BytesMut::new();
@@ -400,6 +436,14 @@ async fn read_capped(
             None => break,
             Some(Ok(chunk)) => {
                 if (buf.len() + chunk.len()) as u64 > max_bytes {
+                    if truncate {
+                        // Keep the first `max_bytes` bytes and stop reading (callers such as
+                        // the robots.txt fetch parse the prefix instead of failing).
+                        let room = usize::try_from(max_bytes.saturating_sub(buf.len() as u64))
+                            .unwrap_or(usize::MAX);
+                        buf.extend_from_slice(&chunk[..room.min(chunk.len())]);
+                        break;
+                    }
                     return Err(too_large(max_bytes));
                 }
                 buf.extend_from_slice(&chunk);
@@ -414,6 +458,17 @@ fn too_large(max: u64) -> FcError {
     FcError::new(
         ErrorCode::PayloadTooLarge,
         format!("response body exceeds the {max}-byte limit"),
+    )
+}
+
+/// Whether a proxy URL's scheme makes reqwest resolve the fetch target *locally*: `socks5` and
+/// `socks4` hand the proxy an already-resolved address. `socks5h`, `socks4a` and `http(s)`
+/// send the target *name* to the proxy, which resolves it (part of the trust boundary).
+/// Unparseable URLs are reported by `reqwest::Proxy::all` when the client is built.
+fn proxy_resolves_target_locally(proxy: &str) -> bool {
+    matches!(
+        Url::parse(proxy).ok().map(|u| u.scheme().to_ascii_lowercase()),
+        Some(s) if s == "socks5" || s == "socks4"
     )
 }
 

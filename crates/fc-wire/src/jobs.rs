@@ -310,6 +310,8 @@ struct WireSearch {
     enterprise: Option<Vec<String>>,
     #[serde(rename = "threatProtection")]
     threat_protection: Option<Value>,
+    #[serde(rename = "toolDetail")]
+    tool_detail: Option<Value>,
 }
 
 /// Parse `POST /v2/search`.
@@ -322,6 +324,7 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
             w.enterprise.as_ref().is_some_and(|e| !e.is_empty()),
         ),
         ("threatProtection", w.threat_protection.is_some()),
+        ("toolDetail", w.tool_detail.is_some()),
     ])?;
     let query = w
         .query
@@ -581,6 +584,15 @@ mod tests {
         assert!(parse_search_request(&json!({"query": "q", "categories": ["developer"]})).is_ok());
         assert!(parse_search_request(&json!({"query": "q", "includeDomains": ["a.com"]})).is_ok());
         assert!(parse_search_request(&json!({"query": "q", "excludeDomains": ["b.com"]})).is_ok());
+    }
+
+    #[test]
+    fn search_tool_detail_is_rejected_as_unbuilt() {
+        // `toolDetail` (data.tools detail level) is known but unbuilt (M10); naming it must
+        // fail closed, never parse Ok with the option silently dropped (PROMPT.md §2.15.2).
+        let err = parse_search_request(&json!({"query": "q", "toolDetail": "full"})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
+        assert!(err.message.contains("toolDetail"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ polling, pagination and webhooks. It does **not** cover:
 |---|---|---|---|
 | CAPTCHA solving, fingerprint spoofing | Hosted anti-bot handling | Not implemented. Such pages fail with the documented blocked/failed scrape errors | §11: intentional gap |
 | Credits | Billed and enforced | `creditsUsed` is always present and reports local compute units. Credits never run out. `maxCredits` is enforced as a budget | §1.4 |
-| Proxies | Firecrawl-operated basic/enhanced pools | Operator-configured proxy tiers. Without an enhanced tier, `proxy: enhanced` / `auto` escalation proceeds directly and adds a `warning` | §2.12 |
+| Proxies | Firecrawl-operated basic/enhanced pools | Operator-configured proxy tiers. A requested tier that isn't configured (`basic` / `enhanced`), or `auto` escalation without an enhanced tier, proceeds directly and adds a `warning` | §2.12 |
 | `location.country` | Geo-located proxies | `Accept-Language`, timezone, locale and geolocation emulation, plus country-tagged proxies when configured; otherwise a `warning` | §2.12 |
 | `ignoreRobotsTxt`, `skipTlsVerification`, interact code execution | Allowed per request | Allowed under the `local` security profile. Under `shared`, each needs its operator flag; otherwise `SECURITY_PROFILE_FORBIDDEN` | §1.6 |
 | Browser and media egress | Hosted isolation | Always enforced through `fc-egress`. If no isolation mechanism exists, browser-backed and media requests return `BROWSER_EGRESS_UNAVAILABLE` | M0b |

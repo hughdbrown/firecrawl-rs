@@ -83,9 +83,13 @@
   arguments of its single-line `#![expect(clippy::panic, reason = "...")]` attribute
   exceed rustfmt's function-like-attribute width budget (`attr_fn_like_width`, 70 by
   default), so rustfmt requires the attribute split across lines. `6501448` makes exactly
-  that rewrap and fixes it, and with it applied the history runs `just ci` clean. (Both
-  `clippy -D warnings` variants pass at `b2ec81e`; this corrects an earlier draft of this
-  record, which misattributed the failure to clippy.)
+  that rewrap and fixes it. (Both `clippy -D warnings` variants pass at `b2ec81e`; this
+  corrects an earlier draft of this record, which misattributed the failure to clippy.)
+  Beyond the `b2ec81e` worktree re-check, this record holds no per-commit build evidence:
+  from `6501448` on, per-commit cleanliness rests on each commit message's own recorded
+  verification — a full `just ci` run in some, partial fmt/clippy/nextest checks in
+  others, and no recorded run in the rest — and this record does not re-verify those
+  claims.
 
 ## Deviations from the plan (recorded for review)
 
@@ -153,6 +157,11 @@ no-default-features), `cargo deny check`, `cargo xtask deps`, `cargo xtask fetch
 | Contract-example selection | 29 passed |
 | `cargo deny check`, `cargo xtask deps`, parity check | all ok |
 
+These numbers measure the phase-2 tip (`7fc2bf6`, after the first `main` merge,
+`5a1135f`), not the current tree: the review-fix commits merged since then add tests, so
+re-running the same commands today selects more. The current count is in the latest
+post-review verification paragraph below.
+
 **Skipped or not run:** the `fc-extract` cargo-fuzz target (needs nightly); GitHub/GitLab CI
 (no remote); the fetcher against real proxies (none configured). Happy-Eyeballs fallback has
 no dedicated test: every address reqwest can try comes from the guarded resolver.
@@ -172,6 +181,94 @@ no dedicated test: every address reqwest can try comes from the guarded resolver
 6. **Main-content quality** is measured only on a self-authored corpus (ADR 0003).
 7. **Subagent isolation slipped:** the `fc-extract` subagent wrote into the lead's `phase-2`
    worktree instead of its own, then created an unused `phase-2-extract` worktree.
+
+## Phase 2 post-review fixes (2026-11-20)
+
+Remediation of the M2 review raised against `60f1e28` (fc-net), applied on `main`:
+
+- **Fixed (high): `socks5://` proxies bypassed the guarded resolver.** Proxied clients got
+  no custom `dns_resolver`, so a `socks5://` (or `socks4://`) proxy made reqwest resolve the
+  fetch target locally with the *system* resolver and hand that unchecked address to the
+  proxy — breaking §1.6's "no second unchecked lookup". Clients for the local-resolve socks
+  schemes now attach `GuardedResolver`, so the tunnel address always passed policy. Tradeoff:
+  the dial to a *named* proxy host is guarded too, so private named socks proxies need a
+  `target_allowlist_cidrs` entry; IP-literal proxies are dialed directly and unaffected.
+  Pinned by two fake-socks tests: the CONNECT target is the guarded resolver's answer, and a
+  rebound private answer is refused before the proxy is contacted. Both fail without the fix.
+- **Fixed (medium): `auto` escalation could retry on the same country proxy.** Escalation
+  used `pool("enhanced", country)`, which prefers a country-tagged pool — the pool that just
+  served the blocked attempt. Escalation now uses the enhanced tier unambiguously and warns
+  instead of retrying when no enhanced tier is configured (`pool` prefers a country pool for
+  the first attempt too, so any country-pool "fallback" would be a same-proxy retry).
+  `proxy_used` now reports `country:XX` when a country pool served a fetch; the wire's
+  `proxyUsed` stays a tier name (`basic`/`enhanced`). Pinned by a fake-socks test asserting
+  the retry goes to the enhanced proxy, which fails without the fix.
+- **Fixed (medium): an oversized robots.txt lifted a site's restrictions.** A robots.txt over
+  the 512 KiB cap failed the fetch and mapped to `AllowAll`, discarding the site's rules.
+  The robots fetch now truncates at the cap (`FetchRequest::truncate_at_cap`) and parses the
+  prefix, as RFC 9309 §2.5 requires. Pinned by a 600 KiB fixture whose `Disallow` rules are
+  applied; fails without the fix.
+- **Fixed (low):** webhook callers can no longer duplicate `Content-Type` or
+  `X-Firecrawl-Signature` (rejected with `BadRequest` before delivery); a requested proxy
+  tier that isn't configured fetches directly with a warning (previously only `enhanced`
+  warned); the robots cache is bounded (expired entries first, then least-recently-fetched,
+  `DEFAULT_MAX_CACHED_RULES` = 4096, overridable via `RobotsCache::with_max_entries`); and
+  fc-net's unused `serde_json` dependency is removed.
+- **Already fixed on `main`, re-verified here:** the two findings reported as persisting —
+  the workflow-level `RUSTC_WRAPPER: sccache` (scoped to the clippy/test jobs by `c2010d5`)
+  and the `b2ec81e` fmt-vs-clippy mis-statement (corrected by `215270e`).
+- **Recorder-stub record corrected (low): the `ca2a69a` commit message over-attributes the
+  params-preview symptom to the JS SDK.** Re-verified here by driving both pinned SDKs
+  against the literal pre-fix recorder (`c3c2b90`) and the current one: firecrawl-js
+  4.54.0's `crawlParamsPreview` printed `ok` in *both* runs — `res.data.data || {}` accepts
+  an array, and the pre-fix stub answered HTTP 200 with `success: true` — so the message's
+  "error instead of ok" symptom does not exist for JS. firecrawl-py 4.57.0's
+  `crawl_params_preview` did print `error` before the reorder (`AttributeError: 'list'
+  object has no attribute 'items'`: py iterates `data.items()`, and `status_body` serves
+  `"data": [DOC]`, a list) and `ok` after, so the claim holds for py. The recorded requests
+  for these calls are byte-identical across the reorder, so "no fixture regeneration
+  needed" holds. The reorder is kept: it restores the intended `{success, data: {url,
+  limit}}` stub shape for `POST /crawl/params-preview`, matching the `/crawl/active`
+  ordering, and un-breaks the py capture line. Stub responses stay non-normative (only
+  recorded *requests* are fixtures); and amending `ca2a69a` would rewrite every later hash
+  this record cites (`c2010d5`, `215270e`), so this note is the correction of record.
+
+Verification on this tree: `cargo fmt --all --check`, `cargo check --workspace --all-targets
+--locked`, clippy `-D warnings` (all-features and no-default-features), `cargo deny check`,
+`cargo xtask deps`, `cargo nextest run --workspace --locked --no-tests=fail` (197 passed,
+including 8 new fc-net regression tests), the contract-example selection (24 passed),
+`cargo test --workspace --doc --locked`, and the parity check — all green. The fake-socks
+regression tests were also each confirmed to fail with its fix reverted.
+
+## Phase 2 re-review fixes (2026-11-20)
+
+A re-review of the M2 remediation (`8c06bf4`) passed: its goals are delivered as its
+message and the section above record. The same pass re-verified nine findings carried
+from earlier reviews and remediated them in `ce79f5d`, `06f887a`, `9d10384`, `22290a8`,
+`b6ab73b`, `6928b65` and this commit:
+
+- **`ce79f5d`:** contract `violations()` no longer lists a leaf once per failing union
+  branch (order-preserving dedup), so its "one violation per failed leaf" doc holds.
+- **`06f887a`:** the CI contract-example job's filter matches the justfile's
+  (`test(/contract|conform|reject/)`), so the reject-spelled fail-closed tests run in
+  the job whose purpose they serve.
+- **`9d10384`:** search `toolDetail` is rejected `FEATURE_NOT_IMPLEMENTED` naming the
+  field (unit-tested), and the `/crawl` delay cap above `Duration::MAX` is registered
+  as C-017.
+- **`22290a8`, `b6ab73b`:** C-003's and C-013's `origin`/`lang`/`country` evidence now
+  states the verified pinned facts instead of greppable-false claims.
+- **`6928b65`:** the clippy job installs clang/lld again, and its comments state the
+  real mechanism (check-mode builds link build scripts and proc macros).
+- **Here:** the phase-2 verification table above is scoped to the tree it measured
+  (`7fc2bf6`), and the per-commit builds bullet attributes per-commit cleanliness to
+  commit messages instead of presenting it as record-verified.
+
+Verification on this tree (`b6ab73b` plus this docs-only change): `just ci` exit 0 —
+fmt-check, check, clippy in both feature configurations, deps, deny,
+`cargo nextest run --workspace --locked --no-tests=fail` (202 passed, 0 skipped), the
+contract-example selection `binary(contract) | test(/contract|conform|reject/)` (34
+passed; the pre-`06f887a` `rejects` spelling selects 25), doc tests, and the parity
+check with no `docs/PARITY.md` diff.
 
 ## Next: Phase 3 (M0b, M5, M6)
 

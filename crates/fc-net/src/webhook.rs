@@ -72,6 +72,18 @@ impl WebhookClient {
     ) -> FcResult<u16> {
         self.policy.check_url(url)?;
         fc_policy::egress::check_request_headers(headers)?;
+        // Content-Type and the signature header are set by this client below; a caller
+        // value would be appended next to them (http headers are multi-valued) and make
+        // receivers verify the wrong signature.
+        for name in headers.keys() {
+            if name.eq_ignore_ascii_case(http::header::CONTENT_TYPE.as_str())
+                || name.eq_ignore_ascii_case(SIGNATURE_HEADER)
+            {
+                return Err(FcError::bad_request(format!(
+                    "webhook header `{name}` is reserved; it is set by the client"
+                )));
+            }
+        }
         let mut req = self
             .client
             .post(url.clone())

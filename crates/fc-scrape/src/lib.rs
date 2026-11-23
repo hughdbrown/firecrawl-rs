@@ -116,7 +116,9 @@ impl Scraper {
                 status_code: resp.status,
                 content_type: content_type.clone(),
                 provider: Some(EngineUsed::Http.as_str().to_string()),
-                proxy_used: Some(match resp.proxy_used {
+                // The contract's `proxyUsed` is a tier name; a country-tagged pool is a
+                // basic-tier pool, geo-routed.
+                proxy_used: Some(match resp.proxy_used.as_ref() {
                     "enhanced" => "enhanced",
                     _ => "basic",
                 }),
