@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 fc-core.workspace = true
+fc-policy.workspace = true
 fc-net.workspace = true
 fc-extract.workspace = true
 async-trait.workspace = true
@@ -22,6 +23,7 @@ regex.workspace = true
 psl.workspace = true
 quick-xml.workspace = true
 flate2.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
