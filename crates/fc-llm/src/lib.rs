@@ -8,6 +8,7 @@ pub mod client;
 pub mod endpoints;
 pub mod error;
 pub mod extract;
+pub mod formats;
 pub mod limit;
 pub mod merge;
 pub mod openai;
@@ -30,6 +31,10 @@ pub use endpoints::{
 };
 pub use error::LlmError;
 pub use extract::{ExtractSpec, Extraction, SourceDoc, extract};
+pub use formats::{
+    NO_MENU_WARNING, NO_PRODUCT_WARNING, answer_question, json_format, menu_format, menu_schema,
+    product_format, product_schema, summarize,
+};
 pub use limit::{Limited, LlmLimiter, Metered, UsageMeter};
 pub use merge::{Candidate, Conflict, Fragment, Merged, Provenance, SourceRef, merge_fragments};
 pub use openai::{OpenAiClient, OpenAiEmbeddings};
