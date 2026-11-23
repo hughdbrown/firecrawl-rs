@@ -15,32 +15,17 @@ Phase 3 (M0b, M5, M6) is implemented and not yet merged to `main`.
 - **Bug fixed:** `FERROCRAWL_LOG` / `FERROCRAWL_*_TESTS` were parsed as config keys and made
   `serve` exit.
 
-## Verification at the last run
+## Verification and continuation (2026-11-22)
 
-- `just ci`: every step green (252 tests) except `parity-check`, which only fails because the
-  regenerated `docs/PARITY.md` was uncommitted (68 implemented, 5 emulated, 1752 missing).
-- `just test-compat`: 1 passed.
-- Real-Chromium suites (`FERROCRAWL_BROWSER_TESTS=1 cargo nextest run -p fc-browser
-  --run-ignored only`): 5 passed when run on their own.
-- **Not confirmed:** `just test-gated` (all gated suites in parallel) failed twice because the
-  gateway's published port was read too early. A retry loop was added in
-  `crates/fc-browser/src/isolation.rs`; the three confirming runs were still in progress when
-  this was written. Rerun `just test-gated` first.
+Phase 3 was reverified after the gateway startup fix: `just images` and `just ci` passed
+(253 default tests, 40 contract tests); pinned SDK compatibility passed; three consecutive
+parallel `just test-gated` runs passed all 6 tests. Use the native Node on this ARM Mac:
+`PATH=/opt/homebrew/bin:$PATH`. The default PATH resolves an x86_64 Node which cannot run.
+The earlier emulation flake was not reproduced; its cause is still unknown.
 
-## Next steps, in order
-
-1. Rerun `just images`, `just ci`, `just test-gated`, `just test-compat`; fix anything red.
-2. Write the Phase 3 section of `docs/STATUS.md` (it still says "Next: Phase 3") and add a
-   `docs/CONFLICTS.md` entry: in `auto` mode a client-rendered page with no browser available
-   returns the HTTP result plus a `BROWSER_EGRESS_UNAVAILABLE` warning, not an error.
-3. Merge `phase-3` into `main`; close kata issue `4pcf`.
-4. Review and merge the three side branches (each built by a background agent in its own
-   worktree under `.claude/worktrees/`; their final reports were never read, so treat the
-   branches as unreviewed): `wt-docparse` (M7 library), `wt-llm` (M11 library), `wt-crawl`
-   (M9 crawl/map logic). Expect `Cargo.toml`/`Cargo.lock` conflicts (`url` was bumped to
-   2.5.9 on `phase-3` for RUSTSEC-2026-0592).
-5. Continue with Phase 4 (M8 cache/change tracking/ZDR, M9 durable jobs, webhooks, batch,
-   routes) toward the R1 gate, then Phases 5–9 per `PROMPT.md` §6.
+The phase completion record is now in `docs/STATUS.md`, including C-018 (auto fallback).
+Continue with that file's Phase 4 plan. Side branches `wt-crawl`, `wt-llm`, and the dirty
+`wt-docparse` worktree must be reviewed before integration; preserve their existing work.
 
 ## Known gaps in what was built
 

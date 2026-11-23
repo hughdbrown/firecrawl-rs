@@ -6,8 +6,8 @@
 |---|---|---|
 | 1. Foundation | M0, M0a, M1 | **complete** (2026-11-20) |
 | 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | **complete** (2026-11-20) |
-| 3. REST server + browser | M0b, M5, M6 | next |
-| 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | not started |
+| 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
+| 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
 | 5. Search + LLM features | M10, M11 | not started |
 | 6. Documents, parse, media | M7, M17 | not started |
 | 7. Interact, agent, monitors | M12–M14 | not started |
@@ -270,9 +270,43 @@ contract-example selection `binary(contract) | test(/contract|conform|reject/)` 
 passed; the pre-`06f887a` `rejects` spelling selects 25), doc tests, and the parity
 check with no `docs/PARITY.md` diff.
 
-## Next: Phase 3 (M0b, M5, M6)
+## Phase 3: delivered and verified (2026-11-22)
 
-1. **M0b:** prove sandboxed Chromium behind `fc-egress` blocks private destinations.
-2. **M5:** the axum REST server (`/v2/scrape`, auth and ownership, health, metrics, files),
-   route-coverage test, first SDK compat tests.
-3. **M6:** the browser engine (actions, screenshots, emulation, profiles).
+- **M0b:** enforcing egress gateway and isolated Chromium containers; real-browser tests
+  cover private IPs, metadata names, redirects, subresources, Workers, WebSocket, WebRTC
+  and DNS over HTTPS. See ADR 0004 and ADR 0005.
+- **M5:** authenticated scrape and status routes, principal ownership, health/readiness,
+  admin metrics, rate limits, signed artifact URLs with safe delivery headers, scoped HTTP
+  TLS verification, and official SDK scrape compatibility.
+- **M6:** browser rendering, actions, screenshots/PDF, emulation, profiles, ad blocking,
+  branding, CLI/server integration and initial `doctor` checks. Auto-mode fallback is
+  recorded in C-018. Config loading excludes logging and test-gate environment variables.
+
+Verification on `0767fba` (documentation corrections follow):
+
+| Command | Result |
+|---|---|
+| `just images` | both isolation images rebuilt successfully |
+| `just ci` | exit 0; 253 default tests passed, 7 ignored; 40 contract tests passed; fmt, check, both clippy configurations, dependency graph, deny, doc tests and parity check passed |
+| `PATH=/opt/homebrew/bin:$PATH just test-compat` | pinned Python and JS SDK scrape test passed |
+| `PATH=/opt/homebrew/bin:$PATH just test-gated` (three consecutive parallel runs) | 6 passed each run, including all 5 real-browser tests and the SDK test |
+
+The first gated attempt failed because `/usr/local/bin/node` is x86_64 on this ARM Mac;
+using the existing native Node from `/opt/homebrew/bin` fixed test setup without changing
+system configuration. The earlier emulation flake did not reproduce in these runs; this
+is repeatability evidence, not a claim that its unknown cause was fixed.
+
+The all-routes coverage gate remains ignored until M21. Podman/native Linux, browser TLS
+scope, browser proxy tiers and stale-container sweeping remain unverified or pending as
+listed in the handoff. No remote CI ran.
+
+## Phase 4 plan (M8, M9)
+
+1. Review and integrate the existing crawl library, retaining the patched URL dependency.
+2. Add persistent cache/history and their privacy/TTL behavior (M8).
+3. Wire map and its principal-scoped past URLs, then transactional jobs, leased work,
+   crawl/batch routes, cancellation, pagination, encrypted ZDR results and webhook outbox.
+4. Verify restart/replay safety and the pinned SDK polling workflows before the R1 gate.
+
+The LLM and document-parser side work remains unreviewed; its presence does not complete
+M7 or M11, and Phases 5–9 are still pending.
