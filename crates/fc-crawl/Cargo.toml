@@ -13,9 +13,17 @@ workspace = true
 
 [dependencies]
 fc-core.workspace = true
+fc-net.workspace = true
+fc-extract.workspace = true
+async-trait.workspace = true
+tokio-util.workspace = true
 url.workspace = true
 regex.workspace = true
 psl.workspace = true
+quick-xml.workspace = true
+flate2.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
