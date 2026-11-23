@@ -84,6 +84,18 @@ impl Scraper {
         self
     }
 
+    /// Share the guarded fetcher with another service using the same resolver and policy.
+    #[must_use]
+    pub fn fetcher(&self) -> TargetFetcher {
+        self.fetcher.clone()
+    }
+
+    /// Share the robots cache with discovery services.
+    #[must_use]
+    pub fn robots(&self) -> RobotsCache {
+        self.robots.clone()
+    }
+
     /// The browser backend in use (for readiness reporting and shutdown).
     #[must_use]
     pub fn browser(&self) -> &Arc<dyn BrowserBackend> {

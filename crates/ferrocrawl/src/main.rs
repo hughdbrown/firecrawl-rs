@@ -37,6 +37,8 @@ struct Cli {
 enum Command {
     /// Scrape one URL and print the result (Markdown by default).
     Scrape(ScrapeArgs),
+    /// Discover URLs from a site, sitemaps and this principal's saved history.
+    Map(MapArgs),
     /// Download the configured ad/cookie filter lists into the local cache.
     AdblockUpdate,
     /// Run the Firecrawl-compatible REST server.
@@ -84,6 +86,85 @@ struct ScrapeArgs {
     redact_pii: bool,
 }
 
+#[derive(Debug, clap::Args)]
+struct MapArgs {
+    url: String,
+    #[arg(long)]
+    search: Option<String>,
+    #[arg(long, default_value = "include", value_parser = ["include", "skip", "only"])]
+    sitemap: String,
+    #[arg(long, default_value_t = 5000)]
+    limit: usize,
+    #[arg(long)]
+    timeout: Option<u64>,
+    #[arg(long)]
+    ignore_cache: bool,
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    include_subdomains: bool,
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    ignore_query_parameters: bool,
+    #[arg(long)]
+    json: bool,
+    #[arg(long, short = 'o')]
+    output: Option<PathBuf>,
+}
+
+async fn map(config: Config, args: MapArgs) -> Result<ExitCode> {
+    let mut body = json!({
+        "url": args.url, "search": args.search, "sitemap": args.sitemap,
+        "limit": args.limit, "ignoreCache": args.ignore_cache,
+        "includeSubdomains": args.include_subdomains, "ignoreQueryParameters": args.ignore_query_parameters,
+    });
+    if let Some(timeout) = args.timeout {
+        body["timeout"] = json!(timeout);
+    }
+    let request = match fc_wire::parse_map_request(&body) {
+        Ok(request) => request,
+        Err(e) => return Ok(report_error(&e, args.json)),
+    };
+    let fetcher = TargetFetcher::new(&config, Arc::new(SystemLookup))?;
+    let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(24 * 3600));
+    let clock = Arc::new(fc_core::SystemClock);
+    let store = fc_store::Store::open(&config.storage.database_url).await?;
+    let history = fc_crawl::past_urls::StoredPastUrls::new(
+        store,
+        clock,
+        Duration::from_secs(config.storage.past_url_retention_hours.saturating_mul(3600)),
+        config.budgets.max_frontier_urls,
+    );
+    let mapper = fc_crawl::Mapper::new(fetcher, robots, &config).with_past_urls(Arc::new(history));
+    let outcome = match mapper
+        .map(
+            &fc_core::PrincipalId::local(),
+            &request,
+            &CancellationToken::new(),
+        )
+        .await
+    {
+        Ok(outcome) => outcome,
+        Err(e) => return Ok(report_error(&e, args.json)),
+    };
+    let output = if args.json {
+        serde_json::to_string_pretty(
+            &json!({"success": true, "links": outcome.links.iter().map(fc_crawl::MapLink::to_json).collect::<Vec<_>>()}),
+        )?
+    } else {
+        outcome
+            .links
+            .iter()
+            .map(|link| link.url.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    if let Some(path) = args.output {
+        std::fs::write(&path, format!("{output}\n"))
+            .with_context(|| format!("writing {}", path.display()))?;
+    } else {
+        println!("{output}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     tracing_subscriber::fmt()
@@ -113,6 +194,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     let config = config::load(cli.config.as_deref())?;
     match cli.command {
         Command::Scrape(args) => scrape(config, args).await,
+        Command::Map(args) => map(config, args).await,
         Command::AdblockUpdate => adblock_update(&config).await,
         Command::Serve => serve(config).await,
         Command::Doctor => doctor::run(config).await,
@@ -323,6 +405,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
                 _ = tick.tick() => {
                     if let Err(e) = store.purge_expired(fc_core::Clock::now_utc(&fc_core::SystemClock)).await {
                         tracing::warn!(error = %e, "retention sweep failed");
+                    }
+                    if store.purge_expired_urls(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
+                        tracing::warn!("URL history retention sweep failed");
                     }
                     artifacts.purge_expired().await;
                 }

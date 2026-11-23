@@ -1,10 +1,11 @@
 # Handoff (2026-11-22)
 
-Work happens in the worktree `.claude/worktrees/phase-3` (branch `phase-3`), not on `main`.
+Phase 3 is verified and merged to `main`. Current implementation work is on `phase-4`
+in `.claude/worktrees/phase-4`; see `docs/STATUS.md` for the latest checkpoint.
 
 ## State of `phase-3`
 
-Phase 3 (M0b, M5, M6) is implemented and not yet merged to `main`.
+Phase 3 (M0b, M5, M6) is implemented, verified and merged to `main`.
 
 - **M0b:** Chromium runs only in a container on an `--internal` network behind the
   `fc-egress` gateway. Proven with real Chromium (ADR 0004). Driver choice in ADR 0005.
@@ -24,8 +25,8 @@ parallel `just test-gated` runs passed all 6 tests. Use the native Node on this 
 The earlier emulation flake was not reproduced; its cause is still unknown.
 
 The phase completion record is now in `docs/STATUS.md`, including C-018 (auto fallback).
-Continue with that file's Phase 4 plan. Side branches `wt-crawl`, `wt-llm`, and the dirty
-`wt-docparse` worktree must be reviewed before integration; preserve their existing work.
+Continue with that file's Phase 4 plan. The `wt-crawl` library was reviewed and merged into `phase-4`, with map security/cache
+fixes. `wt-llm` and the dirty `wt-docparse` worktree still need review; preserve their work.
 
 ## Known gaps in what was built
 

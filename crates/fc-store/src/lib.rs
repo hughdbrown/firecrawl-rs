@@ -4,6 +4,10 @@
 //! Every row is owned by a principal. Lookups take the caller's principal and return `None` for
 //! both unknown IDs and IDs owned by someone else, so callers can't probe for existence.
 
+mod past_urls;
+
+pub use past_urls::KnownUrl;
+
 use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
@@ -130,6 +134,13 @@ impl Store {
 
     async fn init(pool: SqlitePool) -> Result<Self, StoreError> {
         for statement in SCHEMA.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            sqlx::query(statement).execute(&pool).await?;
+        }
+        for statement in past_urls::SCHEMA
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             sqlx::query(statement).execute(&pool).await?;
         }
         Ok(Self { pool })

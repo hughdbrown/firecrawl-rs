@@ -326,3 +326,29 @@ metadata-target success and location-cache collision before the fixes.
 workspace checks, both clippy configurations, dependency graph, advisory/license checks,
 doc tests and unchanged parity report. All 92 crawl-library tests passed. Browser/SDK gated
 runs were not repeated for this library-only integration; Phase 3 evidence remains above.
+
+### Phase 4 checkpoint: map REST/CLI and durable URL inventory (2026-11-22)
+
+- Added `POST /v2/map` behind the existing authentication, rate-limit and body-limit layers,
+  plus `ferrocrawl map` with text/JSON/file output. Pinned SDKs now exercise map as well as scrape.
+- Map combines page links, sitemaps and prior successful scrapes owned by the caller. SQLite
+  URL history survives restart, expires on an injected clock, is bounded per principal and
+  omits ZDR, sensitive requests and explicit cache opt-outs. Added
+  `storage.past_url_retention_hours` (default 168), independent of job retention.
+- Search filters history before applying the result limit; a regression test failed before
+  this fix. Cached sitemaps are isolated by principal and source location.
+- Contract-conforming route and CLI tests cover discovery modes, query handling, search,
+  limits, policy/auth failure, cancellation and history privacy. See `docs/API_COMPAT.md`.
+
+Verification: all `just ci` stages passed (352 default tests, 7 ignored; 45 contract-selection
+checks; fmt, workspace check, both clippy configurations, deps, deny and doc tests). Its
+initial parity check detected the intentional report change; after staging the regenerated
+report, `just parity-check` passed. Parity is now 82 implemented, 5 emulated, 1738 missing.
+`PATH=/opt/homebrew/bin:$PATH just test-gated` passed all 6 tests, including real Chromium
+and the pinned Python/JS scrape-and-map calls. `just test-compat` also passed before the final
+history-limit fix; the final gated run exercised that fix with both SDKs again.
+
+Phase 4 remains in progress: M8 source cache/change tracking and M9 durable crawl/batch jobs,
+leases, pagination, replay/cancellation and webhook outbox are still required. Map lacks
+search-engine supplementation (M10) and explicitly rejects its unbuilt threat/audit fields.
+No R1 release or tag is claimed.

@@ -1,6 +1,6 @@
 //! axum REST server exposing the Firecrawl-compatible API.
 //!
-//! Served in this phase: `POST /v2/scrape`, `GET /v2/scrape/{jobId}`, `/livez`, `/readyz`,
+//! Served in this phase: `POST /v2/map`, `POST /v2/scrape`, `GET /v2/scrape/{jobId}`, `/livez`, `/readyz`,
 //! `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
 //! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
 
@@ -21,6 +21,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use fc_core::config::Config;
 use fc_core::{Clock, ErrorCode, FcError, JobId, PrincipalId};
+use fc_crawl::map::{InMemorySitemapCache, SITEMAP_CACHE_TTL};
+use fc_crawl::past_urls::StoredPastUrls;
+use fc_crawl::{MapLink, Mapper, PastUrlStore};
 use fc_scrape::Scraper;
 use fc_store::Store;
 use serde_json::{Value, json};
@@ -36,6 +39,8 @@ pub use ratelimit::RateLimiter;
 pub struct AppState {
     pub config: Arc<Config>,
     pub scraper: Scraper,
+    pub mapper: Mapper,
+    pub past_urls: StoredPastUrls,
     pub store: Store,
     pub clock: Arc<dyn Clock>,
     pub auth: Arc<Authenticator>,
@@ -51,7 +56,22 @@ impl AppState {
     #[must_use]
     pub fn new(config: Arc<Config>, scraper: Scraper, store: Store, clock: Arc<dyn Clock>) -> Self {
         let artifacts = Artifacts::new(&config, store.clone(), clock.clone());
+        let past_urls = StoredPastUrls::new(
+            store.clone(),
+            clock.clone(),
+            Duration::from_secs(config.storage.past_url_retention_hours.saturating_mul(3600)),
+            config.budgets.max_frontier_urls,
+        );
+        let mapper = Mapper::new(scraper.fetcher(), scraper.robots(), &config)
+            .with_past_urls(Arc::new(past_urls.clone()))
+            .with_sitemap_cache(Arc::new(InMemorySitemapCache::new(
+                clock.clone(),
+                SITEMAP_CACHE_TTL,
+                1024,
+            )));
         Self {
+            mapper,
+            past_urls,
             // Scrape artifacts (screenshots, PDFs) go to the artifact storage class.
             scraper: scraper.with_artifacts(Arc::new(artifacts.clone())),
             artifacts,
@@ -100,6 +120,7 @@ pub(crate) fn internal(context: &str, err: &dyn std::fmt::Display) -> ApiError {
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/v2/scrape", post(scrape))
+        .route("/v2/map", post(map))
         .route("/v2/scrape/{job_id}", get(scrape_status))
         .fallback(fallback)
         .layer(axum::middleware::from_fn_with_state(
@@ -129,8 +150,11 @@ pub fn admin_router(state: AppState) -> Router {
 }
 
 /// The `METHOD /path` pairs the public router serves (for the route-coverage test).
-pub const SERVED_OPERATIONS: &[(&str, &str)] =
-    &[("POST", "/v2/scrape"), ("GET", "/v2/scrape/{jobId}")];
+pub const SERVED_OPERATIONS: &[(&str, &str)] = &[
+    ("POST", "/v2/scrape"),
+    ("GET", "/v2/scrape/{jobId}"),
+    ("POST", "/v2/map"),
+];
 
 async fn livez() -> axum::Json<Value> {
     axum::Json(json!({ "status": "ok" }))
@@ -209,6 +233,23 @@ async fn scrape(
         .put_scrape(id, &principal, stored, now, expires)
         .await
         .map_err(|e| internal("storing scrape result", &e))?;
+    // URL metadata is reusable content too. Never retain it for ZDR, caller headers,
+    // profile/action sessions, or explicit cache opt-out.
+    let options = &request.options;
+    if !zdr && options.effective_store_in_cache() && (200..300).contains(&doc.metadata.status_code)
+    {
+        state
+            .past_urls
+            .record(
+                &principal,
+                &[MapLink {
+                    url: doc.metadata.url.clone(),
+                    title: doc.metadata.title.clone(),
+                    description: doc.metadata.description.clone(),
+                }],
+            )
+            .await?;
+    }
     Ok(axum::Json(json!({ "success": true, "data": wire })))
 }
 
@@ -232,4 +273,20 @@ async fn scrape_status(
         Some(document) => Ok(axum::Json(json!({ "success": true, "data": document }))),
         None => Err(ApiError(FcError::not_found("Scrape job"))),
     }
+}
+
+async fn map(
+    State(state): State<AppState>,
+    Extension(principal): Extension<PrincipalId>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<axum::Json<Value>, ApiError> {
+    let request = fc_wire::parse_map_request(&parse_json(body)?)?;
+    let outcome = state
+        .mapper
+        .map(&principal, &request, &state.shutdown)
+        .await?;
+    // The pinned map response has no warning field. Keep the response schema exact.
+    Ok(axum::Json(
+        json!({ "success": true, "links": outcome.links.iter().map(MapLink::to_json).collect::<Vec<_>>() }),
+    ))
 }

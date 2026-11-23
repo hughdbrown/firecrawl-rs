@@ -139,11 +139,11 @@ fn run_sdk(mut command: Command, base: &str, target: &str) {
     );
 }
 
-/// The pinned official SDKs scrape through ferrocrawl with only the base URL changed.
+/// The pinned official SDKs scrape and map through ferrocrawl with only the base URL changed.
 /// Gated: needs `uv`, `node` and the installed pinned packages (`just test-compat`).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires uv/node and pinned SDKs; run with `just test-compat`"]
-async fn pinned_sdks_scrape_through_ferrocrawl() {
+async fn pinned_sdks_scrape_and_map_through_ferrocrawl() {
     let site = fixture().await;
     let server = start(site.port()).await;
     let target = site.url("/page").to_string();

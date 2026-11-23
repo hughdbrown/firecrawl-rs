@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 fc-core.workspace = true
+fc-store.workspace = true
+time.workspace = true
 fc-policy.workspace = true
 fc-net.workspace = true
 fc-extract.workspace = true
@@ -31,4 +33,5 @@ tracing.workspace = true
 fc-testkit.workspace = true
 axum.workspace = true
 proptest.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -429,6 +429,7 @@ pub struct Mapper {
     robots: RobotsCache,
     sitemaps: SitemapFetcher,
     respect_robots: bool,
+    max_candidates: usize,
     past: Arc<dyn PastUrlStore>,
     supplement: Arc<dyn MapSupplement>,
     cache: Arc<dyn SitemapCache>,
@@ -447,6 +448,7 @@ impl Mapper {
             fetcher,
             robots,
             respect_robots: config.fetch.respect_robots_default,
+            max_candidates: config.budgets.max_frontier_urls,
             past: Arc::new(NoPastUrls),
             supplement: Arc::new(NoSupplement),
             cache: Arc::new(NoSitemapCache),
@@ -613,7 +615,11 @@ impl Mapper {
 
         // 3. Previously crawled pages and the supplement hook.
         if !only {
-            candidates.extend(self.past.past_urls(principal, &site, request.limit).await?);
+            candidates.extend(
+                self.past
+                    .past_urls(principal, &site, self.max_candidates)
+                    .await?,
+            );
             candidates.extend(
                 self.supplement
                     .supplement(principal, request, cancel)

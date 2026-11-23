@@ -77,3 +77,28 @@ The `THIRD_PARTY_DATA_*` codes belong to Alexandria. They're added in M16.
 - **Delivery:** receivers must return 2xx within 10 s. Retries come 1, 5 and 15 minutes after a
   failure, after which the webhook is marked failed. ferrocrawl delivers at least once from a
   transactional outbox (§2.15.5).
+
+## Map (Phase 4 subset)
+
+`POST /v2/map` follows the pinned `MapResponse` and request schema in
+`spec/raw/v2-openapi.json` (`paths./map.post`). It combines start-page links, bounded
+sitemap discovery and principal-owned past URLs. `sitemap` include/skip/only,
+`includeSubdomains`, `ignoreQueryParameters`, `search`, `limit`, `timeout`, `ignoreCache`
+and `location` are handled by `fc-crawl`; response items contain `url` and available
+`title`/`description`. Search filtering and ranking happen before the result limit.
+
+The service shares the scraper's guarded resolver and robots cache. Metadata/private
+targets fail before discovery or cache access. The default whole-operation timeout is 30
+seconds. Sitemaps are cached in memory for seven days per principal, origin and location;
+`ignoreCache` refreshes the entry. Previously scraped URLs survive restart in SQLite,
+expire after `storage.past_url_retention_hours` (168 by default), and are capped per principal
+by `budgets.max_frontier_urls`. ZDR, sensitive parameters and `storeInCache: false` never
+populate this inventory. Its metadata is also deleted by the server's hourly sweep.
+
+Search-engine supplementation is still M10. `auditMetadata` and `threatProtection` remain
+explicit `FEATURE_NOT_IMPLEMENTED` errors pending their policy milestone. The pinned map
+response defines no warning field, so discovery warnings remain internal to the library.
+The CLI `ferrocrawl map URL --sitemap skip --search docs --limit 10 --json` uses the same
+engine. Tests: `fc-server::map_route_conforms_and_applies_discovery_options`, history and
+policy route tests, `ferrocrawl::map_prints_discovered_urls_and_contract_json`, and the
+pinned SDK scrape/map smoke test.

@@ -24,6 +24,7 @@ pub mod discover;
 pub mod frontier;
 pub mod identity;
 pub mod map;
+pub mod past_urls;
 pub mod plan;
 pub mod scope;
 pub mod sitemap;

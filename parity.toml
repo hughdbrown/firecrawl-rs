@@ -4,6 +4,68 @@
 # referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
 # Until an endpoint is actually served, its items stay `missing` with the target milestone.
 
+# --- Phase 4: map REST/CLI and principal-scoped history. Search-engine supplementation is M10.
+
+[[item]]
+pattern = "op:POST /v2/map"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "req:POST /v2/map#url"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "req:POST /v2/map#search"
+status = "implemented"
+tests = ["fc-server::map_search_filters_history_before_applying_the_limit"]
+
+[[item]]
+pattern = "req:POST /v2/map#limit"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "req:POST /v2/map#sitemap"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "enum:POST /v2/map#sitemap=*"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "req:POST /v2/map#ignoreQueryParameters"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "req:POST /v2/map#includeSubdomains"
+status = "implemented"
+tests = ["fc-crawl::map_options_select_sources_and_shape_results"]
+
+[[item]]
+pattern = "req:POST /v2/map#ignoreCache"
+status = "implemented"
+tests = ["fc-crawl::map_sitemap_cache_and_ignore_cache"]
+
+[[item]]
+pattern = "req:POST /v2/map#timeout"
+status = "implemented"
+tests = ["fc-crawl::map_respects_robots_for_the_start_page_and_survives_fetch_failures"]
+
+[[item]]
+pattern = "resp:POST /v2/map#links"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
+[[item]]
+pattern = "resp:POST /v2/map#success"
+status = "implemented"
+tests = ["fc-server::map_route_conforms_and_applies_discovery_options"]
+
 # --- Phase 3 (M6): the browser engine. Real-Chromium tests are gated
 # (FERROCRAWL_BROWSER_TESTS=1, `just test-gated`).
 

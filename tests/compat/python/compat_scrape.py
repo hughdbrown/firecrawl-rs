@@ -31,7 +31,11 @@ def main():
     else:
         raise AssertionError("an unbuilt format must fail explicitly, not succeed")
 
-    print("python sdk: ok")
+    mapped = client.map(target, sitemap="skip", search="next", limit=1)
+    assert len(mapped.links) == 1, mapped
+    assert mapped.links[0].url.endswith("/next"), mapped
+
+    print("python sdk scrape/map: ok")
 
 
 if __name__ == "__main__":

@@ -128,3 +128,45 @@ fn invalid_config_is_reported_by_key() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("security.profile"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn map_prints_discovered_urls_and_contract_json() {
+    let server = fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = write_test_config(dir.path(), &[server.port()]);
+    let url = server.url("/article.html").to_string();
+    let expected = server.url("/shop").to_string();
+    tokio::task::spawn_blocking(move || {
+        for json_output in [false, true] {
+            let mut cmd = ferrocrawl();
+            cmd.arg("--config").arg(&config).args([
+                "map",
+                &url,
+                "--sitemap",
+                "skip",
+                "--search",
+                "shop",
+                "--limit",
+                "1",
+            ]);
+            if json_output {
+                cmd.arg("--json");
+            }
+            let output = cmd.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if json_output {
+                let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_conforms("POST", "/map", 200, &body);
+                assert_eq!(body["links"][0]["url"], expected);
+            } else {
+                assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -412,3 +412,158 @@ fn served_operations_exist_in_the_pinned_contract() {
         "a served operation is not in the contract"
     );
 }
+
+#[tokio::test]
+async fn map_route_conforms_and_applies_discovery_options() {
+    let site = FixtureServer::start(Router::new()
+        .route("/start", get(|| async { axum::response::Html(
+            "<html><head><title>Map Home</title></head><body><a href='/docs?a=1'>Docs</a><a href='/docs?a=2'>More</a><a href='https://elsewhere.test/out'>External</a></body></html>"
+        ) }))
+        .route("/sitemap.xml", get(|headers: axum::http::HeaderMap| async move { format!("<urlset><url><loc>http://{}/only</loc></url></urlset>", headers["host"].to_str().unwrap()) })))
+        .await;
+    let (app, _) = app(test_config(&[site.port()]), &[]).await;
+    let url = site.url("/start");
+    for (options, paths) in [
+        (json!({"sitemap": "skip"}), vec!["/start", "/docs"]),
+        (
+            json!({"sitemap": "include"}),
+            vec!["/start", "/docs", "/only"],
+        ),
+        (json!({"sitemap": "only"}), vec!["/only"]),
+        (
+            json!({"sitemap": "skip", "ignoreQueryParameters": false}),
+            vec!["/start", "/docs?a=1", "/docs?a=2"],
+        ),
+        (
+            json!({"sitemap": "skip", "search": "docs", "limit": 1}),
+            vec!["/docs"],
+        ),
+    ] {
+        let mut req = options;
+        req["url"] = json!(url.as_str());
+        let (status, body) = call(&app, "POST", "/v2/map", None, Some(req)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_conforms("POST", "/map", 200, &body);
+        let urls: Vec<_> = body["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["url"].as_str().unwrap())
+            .collect();
+        let expected: Vec<_> = paths.iter().map(|p| site.url(p).to_string()).collect();
+        assert_eq!(urls, expected);
+    }
+}
+
+#[tokio::test]
+async fn map_history_is_owned_and_sensitive_scrapes_leave_no_inventory() {
+    use fc_crawl::PastUrlStore;
+    let s = fixture().await;
+    let (app, state) = app(
+        test_config(&[s.port()]),
+        &[("alice", "fc-alice"), ("bob", "fc-bob")],
+    )
+    .await;
+    let url = s.url("/page");
+    for options in [
+        json!({"zeroDataRetention": true}),
+        json!({"storeInCache": false}),
+        json!({"headers": {"X-Secret": "private"}}),
+    ] {
+        let mut req = options;
+        req["url"] = json!(url.as_str());
+        let (status, body) = call(&app, "POST", "/v2/scrape", Some("fc-alice"), Some(req)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            state
+                .past_urls
+                .past_urls(&fc_core::PrincipalId::new("alice"), &url, 100)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/v2/scrape",
+        Some("fc-alice"),
+        Some(json!({"url": url.as_str()})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let request = json!({"url": s.url("/missing").as_str(), "sitemap": "skip", "search": "page"});
+    for (key, count) in [("fc-alice", 1), ("fc-bob", 0)] {
+        let (status, body) = call(&app, "POST", "/v2/map", Some(key), Some(request.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["links"].as_array().unwrap().len(), count, "{body}");
+        assert_conforms("POST", "/map", 200, &body);
+    }
+}
+
+#[tokio::test]
+async fn map_auth_policy_and_unsupported_options_fail_before_fetch() {
+    let s = fixture().await;
+    let (app, state) = app(test_config(&[s.port()]), &[("alice", "fc-alice")]).await;
+    let request = json!({"url": s.url("/page").as_str()});
+    assert_eq!(
+        call(&app, "POST", "/v2/map", None, Some(request.clone()))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    for option in ["auditMetadata", "threatProtection"] {
+        let mut req = request.clone();
+        req[option] = json!({});
+        assert_eq!(
+            call(&app, "POST", "/v2/map", Some("fc-alice"), Some(req))
+                .await
+                .0,
+            StatusCode::NOT_IMPLEMENTED
+        );
+    }
+    let (_, body) = call(
+        &app,
+        "POST",
+        "/v2/map",
+        Some("fc-alice"),
+        Some(json!({"url": "http://169.254.169.254/"})),
+    )
+    .await;
+    assert_eq!(body["code"], "URL_BLOCKED");
+    state.shutdown.cancel();
+    let (status, _) = call(&app, "POST", "/v2/map", Some("fc-alice"), Some(request)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(s.hits("/page"), 0);
+    assert_eq!(s.hits("/robots.txt"), 0);
+}
+
+#[tokio::test]
+async fn map_search_filters_history_before_applying_the_limit() {
+    use fc_crawl::{MapLink, PastUrlStore};
+    let s = fixture().await;
+    let (app, state) = app(test_config(&[s.port()]), &[]).await;
+    state
+        .past_urls
+        .record(
+            &fc_core::PrincipalId::local(),
+            &[
+                MapLink::new(s.url("/old").as_str()),
+                MapLink::new(s.url("/needle").as_str()),
+            ],
+        )
+        .await
+        .unwrap();
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/v2/map",
+        None,
+        Some(json!({
+            "url": s.url("/missing").as_str(), "sitemap": "skip", "search": "needle", "limit": 1
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["links"][0]["url"], s.url("/needle").as_str());
+}

@@ -25,3 +25,7 @@ await assert.rejects(
 );
 
 console.log("node sdk: ok");
+
+const mapped = await client.map(target, { sitemap: "skip", search: "next", limit: 1 });
+assert.equal(mapped.links.length, 1);
+assert.ok(mapped.links[0].url.endsWith("/next"), JSON.stringify(mapped));
