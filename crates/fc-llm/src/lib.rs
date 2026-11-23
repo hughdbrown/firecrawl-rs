@@ -7,8 +7,15 @@ pub mod chunk;
 pub mod client;
 pub mod endpoints;
 pub mod error;
+pub mod extract;
 pub mod limit;
+pub mod merge;
 pub mod openai;
+pub mod outcome;
+pub mod prompt;
+pub mod schema;
+pub mod settings;
+pub mod structured;
 pub mod testing;
 
 pub use chunk::{Chunk, chunk_text, estimate_tokens};
@@ -22,5 +29,11 @@ pub use endpoints::{
     resolve_embeddings,
 };
 pub use error::LlmError;
+pub use extract::{ExtractSpec, Extraction, SourceDoc, extract};
 pub use limit::{Limited, LlmLimiter, Metered, UsageMeter};
+pub use merge::{Candidate, Conflict, Fragment, Merged, Provenance, SourceRef, merge_fragments};
 pub use openai::{OpenAiClient, OpenAiEmbeddings};
+pub use outcome::Outcome;
+pub use schema::{CompiledSchema, RefPolicy};
+pub use settings::{LlmSettings, StructuredMode};
+pub use structured::{Structured, generate_structured, generate_text, parse_json_output};
