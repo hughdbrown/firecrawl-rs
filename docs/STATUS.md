@@ -348,9 +348,9 @@ report, `just parity-check` passed. Parity is now 82 implemented, 5 emulated, 17
 and the pinned Python/JS scrape-and-map calls. `just test-compat` also passed before the final
 history-limit fix; the final gated run exercised that fix with both SDKs again.
 
-Phase 4 remains in progress: M8 source cache/change tracking and M9 durable crawl/batch jobs,
-leases, pagination, replay/cancellation and webhook outbox are still required. Map lacks
-search-engine supplementation (M10) and explicitly rejects its unbuilt threat/audit fields.
+M8 (the source cache and change tracking) is now complete; Phase 4 remains in progress on M9
+durable crawl/batch jobs, leases, pagination, replay/cancellation and the webhook outbox. Map
+lacks search-engine supplementation (M10) and explicitly rejects its unbuilt threat/audit fields.
 No R1 release or tag is claimed.
 
 ### M11 library checkpoint (2026-11-22; Phase 5 remains incomplete)
@@ -373,3 +373,36 @@ Added a separate `just test-llm` gate, requiring explicit model configuration. T
 browser/SDK gate excludes this test so it does not silently require or invoke a model.
 API scrape/extract/search wiring and persisted approval-ledger/operator controls remain
 pending; no LLM endpoint or request field is marked implemented by this library integration.
+
+### Phase 4 checkpoint: source cache and change tracking (M8, 2026-11-22)
+
+- `fc-store` gained a persistent `source_cache` table (storage class 1) and `change_history`
+  table (class 3), each partitioned by principal, each bounded per principal, cache rows
+  expiring on the injected clock. `StoredSourceCache` in `fc-scrape` exposes `SourceCache`
+  and `ChangeHistory` traits over it.
+- The scraper serves and stores the *pre-transformation* source (body, final URL, status,
+  content type, warnings) keyed by `sha256(normalized URL + source-affecting-options hash)`;
+  privacy transformations and flow-control options are excluded from the key, so a hit is
+  rebuilt through the same pipeline and re-applies the requested redaction. Entries are never
+  written for sensitive, ZDR or `storeInCache: false` requests; `lockdown` is cache-only (a
+  miss never fetches and never logs the URL); `minAge` is a cache-only lookup; `maxAge: 0`
+  bypasses the read but still populates.
+- Change tracking records per-principal, per-tag Markdown snapshots (not expired, but bounded)
+  and reports `new`/`changed`/`same`/`removed` with an optional git-diff. `removed` is reported
+  only on positive evidence (404/410). The `json` mode and `schema`/`prompt` remain `M11`.
+- Added `storage.cache_max_entries` (default 1024) and `storage.change_history_max_entries`
+  (default 256), validated as strictly positive; a `shared_cache` partition shares
+  credential-free entries across principals. The server wires the cache and history into
+  `AppState` and the retention loop now sweeps expired cache rows.
+
+Verification: all `just ci` stages passed — 513 default tests (8 skipped), 50 contract-selection
+tests, fmt, workspace check, both clippy configurations, dependency graph, `cargo deny check`,
+doc tests and a regenerated parity report. Parity is now 89 implemented, 5 emulated, 1731
+missing (the seven new items are `maxAge`, `minAge`, `lockdown`, `storeInCache`, the
+`changeTracking` format and its two response fields, git-diff mode only). The eleven new
+`fc-scrape::cache` integration tests cover TTL expiry on the injected clock, `maxAge: 0`
+bypass, `minAge` cache-only lookup, `lockdown`, sensitive/ZDR/opt-out exclusion, per-principal
+isolation and the `shared_cache` partition, redaction re-application on a hit, source-affecting
+option divergence, per-principal bounds and `new`/`changed`/`same`/`removed` tracking that
+survives a restart. Gated browser/SDK runs were not repeated for this HTTP-only integration;
+Phase 3 evidence remains above. No R1 release or tag is claimed.

@@ -352,6 +352,46 @@ pattern = "resp:GET /v2/scrape/{jobId}#data.warning"
 status = "implemented"
 tests = ["fc-scrape::client_rendered_pages_carry_a_warning"]
 
+# --- Phase 4 (M8): the scrape source cache and change tracking. Entries expire on the
+# injected clock, are bounded per principal, and omit sensitive, ZDR and opt-out requests.
+# Only the git-diff changeTracking mode is built; json mode is M11.
+
+[[item]]
+pattern = "req:POST /v2/scrape#maxAge"
+status = "implemented"
+tests = ["fc-scrape::second_scrape_hits_the_cache_and_expires_on_the_clock", "fc-scrape::max_age_zero_bypasses_the_read_but_still_populates_the_cache"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#minAge"
+status = "implemented"
+tests = ["fc-scrape::min_age_is_a_cache_only_lookup"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#lockdown"
+status = "implemented"
+tests = ["fc-scrape::lockdown_serves_only_the_cache"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#storeInCache"
+status = "implemented"
+tests = ["fc-scrape::sensitive_zdr_and_opt_out_requests_never_touch_the_cache"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=changeTracking"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_reports_new_changed_same_and_removed", "fc-scrape::change_tracking_needs_the_history_and_survives_restart"]
+note = "git-diff mode only; json mode and schema/prompt are M11"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.changeTracking"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_reports_new_changed_same_and_removed"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.changeTracking"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_needs_the_history_and_survives_restart"]
+
 [[item]]
 pattern = "*:* /v2/scrape/{jobId}/interact*"
 status = "missing"
