@@ -1016,6 +1016,25 @@ dependencies = [
 [[package]]
 name = "fc-crawl"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "fc-core",
+ "fc-extract",
+ "fc-net",
+ "fc-policy",
+ "fc-testkit",
+ "flate2",
+ "proptest",
+ "psl",
+ "quick-xml",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
 
 [[package]]
 name = "fc-docparse"
@@ -2549,6 +2568,15 @@ name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "quinn"

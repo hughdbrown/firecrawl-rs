@@ -310,3 +310,19 @@ listed in the handoff. No remote CI ran.
 
 The LLM and document-parser side work remains unreviewed; its presence does not complete
 M7 or M11, and Phases 5–9 are still pending.
+
+### Phase 4 checkpoint: crawl library integration (2026-11-22)
+
+Reviewed and integrated `wt-crawl`: URL identity, scope truth table, in-memory frontier,
+step planning, bounded sitemap discovery and the map engine. These are library components;
+no crawl or map endpoint is claimed by this checkpoint. The URL dependency remains 2.5.9.
+
+Review fixes: map now prechecks egress before discovery or cache reads, has a 30-second
+whole-operation default deadline and cancellation boundary, and partitions sitemap caches
+by location/language as well as principal and origin. New tests reproduced the blocked
+metadata-target success and location-cache collision before the fixes.
+
+`just ci` passed: 345 default tests (7 ignored), 43 contract-selection tests, formatting,
+workspace checks, both clippy configurations, dependency graph, advisory/license checks,
+doc tests and unchanged parity report. All 92 crawl-library tests passed. Browser/SDK gated
+runs were not repeated for this library-only integration; Phase 3 evidence remains above.
