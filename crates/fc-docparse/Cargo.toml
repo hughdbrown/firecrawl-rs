@@ -11,4 +11,33 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["ocrs", "avif"]
+# Pure-Rust OCR engine (the `[ocr] engine = "ocrs"` default). Model files are supplied by the
+# operator; nothing is downloaded by this crate.
+ocrs = ["dep:ocrs", "dep:rten"]
+# OCR through a locally installed `tesseract` binary (`[ocr] engine = "tesseract"`).
+tesseract = []
+# AVIF decoding (rav1d). On x86/x86_64 the rav1d build needs `nasm`.
+avif = ["dep:avif-decode"]
+
 [dependencies]
+fc-core.workspace = true
+fc-extract.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+quick-xml.workspace = true
+encoding_rs.workspace = true
+zip.workspace = true
+calamine.workspace = true
+csv.workspace = true
+image.workspace = true
+hayro.workspace = true
+hayro-jpeg2000.workspace = true
+avif-decode = { workspace = true, optional = true }
+ocrs = { workspace = true, optional = true }
+rten = { workspace = true, optional = true }
+
+[dev-dependencies]
+insta.workspace = true
+tempfile.workspace = true

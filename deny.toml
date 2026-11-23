@@ -4,6 +4,11 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # `paste` (unmaintained, no known vulnerability) is a build-time proc-macro of `rav1d`, the
+  # only permissively licensed pure-Rust AV1 decoder; fc-docparse's `avif` feature needs it.
+  { id = "RUSTSEC-2024-0436", reason = "proc-macro dependency of rav1d (AVIF decoding in fc-docparse)" },
+]
 
 [licenses]
 version = 2
