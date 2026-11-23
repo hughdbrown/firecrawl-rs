@@ -205,6 +205,11 @@ impl WireScrapeOptions {
         };
         o.store_in_cache = self.store_in_cache.unwrap_or(true);
         o.lockdown = self.lockdown.unwrap_or(false);
+        // The pinned contract extends the default freshness window for lockdown requests so
+        // existing cached pages stay eligible.
+        if o.lockdown && self.max_age.is_none() {
+            o.max_age = Duration::from_millis(2 * 365 * 24 * 3600 * 1000);
+        }
         o.check_prompt_injection = self.check_prompt_injection.unwrap_or(false);
         o.redact_pii = match self.redact_pii {
             None | Some(Value::Bool(false)) | Some(Value::Null) => None,
@@ -760,6 +765,24 @@ mod tests {
         let pdf = req.options.parsers.pdf.unwrap();
         assert_eq!(pdf.max_pages, Some(10));
         assert!(pdf.page_markers);
+    }
+
+    #[test]
+    fn lockdown_extends_the_default_freshness_window() {
+        let req = parse_scrape_request(&json!({"url": "a.com", "lockdown": true})).unwrap();
+        assert_eq!(
+            req.options.max_age,
+            std::time::Duration::from_millis(2 * 365 * 24 * 3600 * 1000)
+        );
+        // An explicit maxAge wins over the lockdown default.
+        let req = parse_scrape_request(&json!({"url": "a.com", "lockdown": true, "maxAge": 1000}))
+            .unwrap();
+        assert_eq!(req.options.max_age, std::time::Duration::from_millis(1000));
+        let req = parse_scrape_request(&json!({"url": "a.com"})).unwrap();
+        assert_eq!(
+            req.options.max_age,
+            std::time::Duration::from_millis(172_800_000)
+        );
     }
 
     #[test]
