@@ -1,6 +1,8 @@
 //! robots.txt policy per RFC 9309.
 //!
-//! - 2xx: parse the rules for our user agent.
+//! - 2xx: parse the rules for our user agent; a body whose rules cannot be
+//!   parsed fails closed ("disallow all") so published restrictions are never
+//!   silently discarded.
 //! - 4xx (including 404): no restrictions ("allow all").
 //! - 5xx, timeouts and unreachable hosts: treat as "disallow all" until the next fetch.
 
@@ -11,7 +13,8 @@ use std::time::Duration;
 pub enum RobotsRules {
     /// No robots.txt restrictions.
     AllowAll,
-    /// The site could not be reached or errored: crawl nothing for now.
+    /// The site could not be read: unreachable, 5xx, or a 2xx body whose
+    /// rules could not be parsed. Crawl nothing for now.
     DisallowAll,
     /// Parsed rules for a user agent.
     Parsed(Box<texting_robots::Robot>),
@@ -36,8 +39,12 @@ impl RobotsRules {
                 let body = &body[..body.len().min(MAX_ROBOTS_BYTES)];
                 match texting_robots::Robot::new(product_token(user_agent), body) {
                     Ok(robot) => Self::Parsed(Box::new(robot)),
-                    // Unparseable files impose no restrictions (RFC 9309 §2.2.4 leniency).
-                    Err(_) => Self::AllowAll,
+                    // RFC 9309 §2.3.1.5: crawlers must use the parseable rules.
+                    // This parser aborts on the first rule it cannot build
+                    // (e.g. an oversized wildcard pattern), leaving no partial
+                    // parse to fall back on, so fail closed rather than
+                    // silently dropping the site's published restrictions.
+                    Err(_) => Self::DisallowAll,
                 }
             }
             Some(400..=499) => Self::AllowAll,
@@ -140,6 +147,28 @@ mod tests {
             RobotsRules::from_response(UA, None, b"").check("https://a.example/x"),
             RobotsVerdict::Disallowed
         );
+    }
+
+    #[test]
+    fn unparseable_2xx_body_fails_closed() {
+        // One wildcard rule whose compiled regex exceeds texting_robots' size
+        // limit aborts the whole parse (RFC 9309 §2.3.1.5), even though the
+        // rest of the file is valid. With no partial parse to fall back on,
+        // the site's published restrictions must not be silently discarded.
+        let mut body = b"Disallow: ".to_vec();
+        for _ in 0..5000 {
+            body.extend_from_slice(b"a*b");
+        }
+        body.extend_from_slice(b"$\nDisallow: /private\n");
+        let rules = RobotsRules::from_response(UA, Some(200), &body);
+        // The valid rule still holds...
+        assert_eq!(
+            rules.check("https://a.example/private"),
+            RobotsVerdict::Disallowed
+        );
+        // ...and so does everything else: fail closed until a parseable file
+        // replaces this one.
+        assert_eq!(rules.check("https://a.example/"), RobotsVerdict::Disallowed);
     }
 
     #[test]
