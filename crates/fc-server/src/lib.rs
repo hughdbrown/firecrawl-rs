@@ -24,7 +24,7 @@ use fc_core::{Clock, ErrorCode, FcError, JobId, PrincipalId};
 use fc_crawl::map::{InMemorySitemapCache, SITEMAP_CACHE_TTL};
 use fc_crawl::past_urls::StoredPastUrls;
 use fc_crawl::{MapLink, Mapper, PastUrlStore};
-use fc_scrape::Scraper;
+use fc_scrape::{Scraper, StoredSourceCache};
 use fc_store::Store;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -62,6 +62,12 @@ impl AppState {
             Duration::from_secs(config.storage.past_url_retention_hours.saturating_mul(3600)),
             config.budgets.max_frontier_urls,
         );
+        // The scrape source cache and change history share the store, with their own bounds.
+        let source_cache = Arc::new(StoredSourceCache::new(
+            store.clone(),
+            config.storage.cache_max_entries,
+            config.storage.change_history_max_entries,
+        ));
         let mapper = Mapper::new(scraper.fetcher(), scraper.robots(), &config)
             .with_past_urls(Arc::new(past_urls.clone()))
             .with_sitemap_cache(Arc::new(InMemorySitemapCache::new(
@@ -72,8 +78,13 @@ impl AppState {
         Self {
             mapper,
             past_urls,
-            // Scrape artifacts (screenshots, PDFs) go to the artifact storage class.
-            scraper: scraper.with_artifacts(Arc::new(artifacts.clone())),
+            // Scrape artifacts (screenshots, PDFs) go to the artifact storage class; the
+            // source cache stores pre-transformation fetches and the change history snapshots.
+            scraper: scraper
+                .with_artifacts(Arc::new(artifacts.clone()))
+                .with_clock(clock.clone())
+                .with_source_cache(source_cache.clone())
+                .with_change_history(source_cache),
             artifacts,
             auth: Arc::new(Authenticator::from_config(&config)),
             limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
