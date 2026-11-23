@@ -348,10 +348,11 @@ report, `just parity-check` passed. Parity is now 82 implemented, 5 emulated, 17
 and the pinned Python/JS scrape-and-map calls. `just test-compat` also passed before the final
 history-limit fix; the final gated run exercised that fix with both SDKs again.
 
-M8 (the source cache and change tracking) is now complete; Phase 4 remains in progress on M9
-durable crawl/batch jobs, leases, pagination, replay/cancellation and the webhook outbox. Map
-lacks search-engine supplementation (M10) and explicitly rejects its unbuilt threat/audit fields.
-No R1 release or tag is claimed.
+M8 (the source cache and change tracking) is now complete. M9 (durable crawl/batch jobs)
+has its first slice landed — the leased, transactional, restart-safe job lifecycle in `fc-store`
+— but remains in progress on its HTTP routes, pagination, encrypted ZDR results and the webhook
+outbox. Map lacks search-engine supplementation (M10) and explicitly rejects its unbuilt
+threat/audit fields. No R1 release or tag is claimed.
 
 ### M11 library checkpoint (2026-11-22; Phase 5 remains incomplete)
 
@@ -406,6 +407,36 @@ isolation and the `shared_cache` partition, redaction re-application on a hit, s
 option divergence, per-principal bounds and `new`/`changed`/`same`/`removed` tracking that
 survives a restart. Gated browser/SDK runs were not repeated for this HTTP-only integration;
 Phase 3 evidence remains above. No R1 release or tag is claimed.
+
+### Phase 4 checkpoint: durable job lifecycle (M9, in progress, 2026-11-23)
+
+- `fc-core` gained the async-job domain: `JobKind` (crawl / batch_scrape / extract / agent), a
+  `JobState` machine (`queued` → `running` → `succeeded` / `failed` / `cancelled` / `timed_out`)
+  with the terminal set, the coarser `JobStatus` the contract exposes (`scraping` / `completed` /
+  `failed` / `cancelled`), and the lease/attempt model (`Lease`, `ClaimedJob`). Domain-only, no
+  I/O. Map and scrape stay synchronous and are not represented.
+- `fc-store` gained a principal-owned `jobs` table (storage class 2, expiry-swept). A claim is an
+  atomic `UPDATE ... RETURNING`: a lease carries a clock expiry, so a crashed worker's job lapses
+  and is reclaimable; attempts are bounded and a lapsed lease at the limit is swept to `timed_out`.
+  `finish` and `cancel` are idempotent and owner-scoped, so a terminal job is never leased or
+  re-cancelled and a foreign principal reads nothing. A heartbeat extends only the current
+  holder's lease; a duplicate create rolls back and leaves no partial row; jobs round-trip across
+  a restart (`open_path`).
+- Added `storage.job_lease_secs` (default 300) and `storage.job_max_attempts` (default 3),
+  validated strictly positive / at-least-one; the hourly retention sweep now purges expired job
+  rows alongside scrape results, URLs and the source cache.
+- No HTTP routes, pagination, encrypted ZDR results or the webhook outbox are added in this
+  slice; they remain the next M9 steps. No parity item is marked implemented (the job endpoints
+  are not yet served).
+
+Verification: all `just ci` stages passed — 572 default tests (8 skipped), 53 contract-selection
+tests, `cargo fmt --check`, workspace `check`, both clippy configurations, `cargo xtask deps`,
+`cargo deny check` and doc tests. The new `fc-store::jobs` tests cover a single lease with no
+double-claim, a lapsed-lease reclaim, a heartbeat that only extends the holder, a cancelled or
+timed-out job that is never leased, idempotent and owner-scoped finish/cancel, a non-terminal
+finish rejected, a duplicate create with no partial row, and a job that survives a restart. Gated
+browser/SDK runs were not repeated for this storage-layer integration; Phase 3 evidence remains
+above. No R1 release or tag is claimed.
 
 ### M7 library checkpoint (2026-11-23; Phase 6 wiring pending)
 

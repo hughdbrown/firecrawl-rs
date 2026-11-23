@@ -25,13 +25,14 @@ parallel `just test-gated` runs passed all 6 tests. Use the native Node on this 
 The earlier emulation flake was not reproduced; its cause is still unknown.
 
 The phase completion record is now in `docs/STATUS.md`, including C-018 (auto fallback).
-Continue with that file's Phase 4 plan: M8 (the source cache and change tracking) is now
-complete on `phase-4`; M9 (durable crawl/batch jobs) remains. The `wt-crawl` library was
-reviewed and merged into `phase-4`, with map security/cache fixes. `wt-llm` was also reviewed
-and integrated as a library (141 deterministic tests plus a real local-model smoke test
-passed); its API wiring remains pending. `wt-docparse` (the `fc-docparse` M7 library) was
-reviewed and its work committed on its own branch; see its M7 checkpoint in that branch's
-`docs/STATUS.md`.
+Continue with that file's Phase 4 plan: M8 (the source cache and change tracking) is complete on
+`phase-4`; M9 (durable crawl/batch jobs) has its first slice landed — the leased, transactional,
+restart-safe job lifecycle in `fc-store` — with its HTTP routes, pagination, encrypted ZDR results
+and webhook outbox remaining. The `wt-crawl` library was reviewed and merged into `phase-4`, with
+map security/cache fixes. `wt-llm` was also reviewed and integrated as a library (141 deterministic
+tests plus a real local-model smoke test passed); its API wiring remains pending. `wt-docparse`
+(the `fc-docparse` M7 library) was reviewed and its work committed on its own branch; see its M7
+checkpoint in that branch's `docs/STATUS.md`.
 
 ## Known gaps in what was built
 
