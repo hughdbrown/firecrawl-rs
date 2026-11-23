@@ -209,3 +209,39 @@ mod tests {
         assert_eq!(resolve_path("a.opf", "../../../etc/passwd"), "etc/passwd");
     }
 }
+
+/// A small archive that expands past the budget is rejected, however small its input is
+/// (the declared entry size is never trusted).
+#[test]
+fn a_decompression_bomb_is_rejected_at_the_budget() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let limits = ParseLimits {
+        max_expanded_bytes: 64 * 1024,
+        ..ParseLimits::default()
+    };
+    let cancel = CancelFlag::new();
+
+    // One stored entry under the budget and one entry far over it. (The crate's zip build has
+    // no compressor, so entries are stored; the budget guards the inflated size of any entry,
+    // compressed or not, and the declared entry size is never trusted.)
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("ok", options).unwrap();
+    writer.write_all(&[0; 1024]).unwrap();
+    writer.start_file("bomb", options).unwrap();
+    writer.write_all(&[0; 1024 * 1024]).unwrap();
+    let bytes = writer.finish().unwrap().into_inner();
+
+    let mut archive = Archive::open(&bytes, "docx", &limits, &cancel).unwrap();
+    assert!(archive.read("ok").unwrap().is_some());
+    assert!(matches!(
+        archive.read("bomb"),
+        Err(ParseError::LimitExceeded { what, .. }) if what == "expanded archive size in bytes"
+    ));
+    assert!(matches!(
+        preflight(&bytes, "docx", &limits, &cancel),
+        Err(ParseError::LimitExceeded { .. })
+    ));
+}
