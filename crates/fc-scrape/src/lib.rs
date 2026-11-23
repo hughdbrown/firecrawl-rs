@@ -9,16 +9,21 @@
 //! (`PROMPT.md` §2.15.2); nothing is silently ignored.
 
 mod locale;
+mod source_cache;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine as _;
+use bytes::Bytes;
 use fc_adblock::AdBlocker;
 use fc_browser::{BrowserBackend, PageSpec, ProfileSpec, RenderRequest, UnavailableBackend};
+use fc_core::Clock;
 use fc_core::config::Config;
 use fc_core::scrape::{
-    Action, ActionResults, AttributeResult, Document, EngineChoice, EngineUsed, Format, Metadata,
-    RedactMode, ScrapeOptions, ScrapeRequest,
+    Action, ActionResults, AttributeResult, ChangeTrackingMode, ChangeTrackingResult,
+    ChangeTrackingSpec, Document, EngineChoice, EngineUsed, Format, Metadata, RedactMode,
+    ScrapeOptions, ScrapeRequest,
 };
 use fc_core::{ArtifactSink, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId};
 use fc_extract::ExtractOptions;
@@ -26,9 +31,16 @@ use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
 use fc_pii::Entity;
 use fc_policy::RobotsVerdict;
 use fc_policy::profile::check_scrape_profile;
+use fc_store::CachedSource;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 pub use locale::accept_language;
+pub use source_cache::{
+    ChangeHistory, FLOW_CONTROL, PRIVACY_TRANSFORMS, SOURCE_AFFECTING, SourceCache,
+    StoredSourceCache, content_hash, git_diff, normalized_url, source_cache_key,
+    source_fingerprint,
+};
 
 /// A desktop and a mobile user agent used when the caller doesn't set one. ferrocrawl always
 /// identifies itself; it never impersonates a specific browser build.
@@ -46,6 +58,9 @@ pub struct Scraper {
     adblock: Option<Arc<AdBlocker>>,
     browser: Arc<dyn BrowserBackend>,
     artifacts: Arc<dyn ArtifactSink>,
+    clock: Arc<dyn Clock>,
+    source_cache: Option<Arc<dyn SourceCache>>,
+    changes: Option<Arc<dyn ChangeHistory>>,
 }
 
 impl Scraper {
@@ -67,6 +82,9 @@ impl Scraper {
                 "no browser engine is configured for this process",
             )),
             artifacts: Arc::new(InlineArtifacts),
+            clock: Arc::new(fc_core::SystemClock),
+            source_cache: None,
+            changes: None,
         }
     }
 
@@ -81,6 +99,27 @@ impl Scraper {
     #[must_use]
     pub fn with_artifacts(mut self, artifacts: Arc<dyn ArtifactSink>) -> Self {
         self.artifacts = artifacts;
+        self
+    }
+
+    /// Use `clock` for cache and history time (tests inject a controllable clock).
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// Serve and store the pre-transformation source cache through `cache`.
+    #[must_use]
+    pub fn with_source_cache(mut self, cache: Arc<dyn SourceCache>) -> Self {
+        self.source_cache = Some(cache);
+        self
+    }
+
+    /// Record change-tracking snapshots in `history`.
+    #[must_use]
+    pub fn with_change_history(mut self, history: Arc<dyn ChangeHistory>) -> Self {
+        self.changes = Some(history);
         self
     }
 
@@ -117,7 +156,7 @@ impl Scraper {
     /// Scrape one URL on behalf of `principal`, who owns any artifact or profile involved.
     ///
     /// # Errors
-    /// Validation, policy, robots, network and unsupported-feature errors, each with its
+    /// Validation, policy, robots, network, cache and unsupported-feature errors, each with its
     /// documented code.
     pub async fn scrape_as(
         &self,
@@ -140,8 +179,53 @@ impl Scraper {
             }
         }
 
-        if req.options.needs_browser() {
-            return self.browser_scrape(req, principal, &ua, cancel).await;
+        // Source-cache lookup (§2.15.4): the authorization, profile and robots checks above run
+        // before any cached content is served. Sensitive parameters, ZDR and change-tracking
+        // requests are never served from or written to the cache; browser scrapes have no
+        // replayable source and bypass it too.
+        let o = &req.options;
+        let cacheable =
+            o.effective_store_in_cache() && !o.wants("changeTracking") && !o.needs_browser();
+        let now = self.clock.now_utc();
+        let entry = if cacheable && let Some(cache) = &self.source_cache {
+            cache
+                .lookup(
+                    &self.cache_partition(principal, o),
+                    &source_cache_key(req),
+                    now,
+                )
+                .await?
+        } else {
+            None
+        };
+        if o.lockdown {
+            // Lockdown is cache-only and never fetches; a miss carries no URL.
+            return match entry {
+                Some(source) => self.cached_document(req, source),
+                None => Err(FcError::new(ErrorCode::LockdownCacheMiss, "No cached data")),
+            };
+        }
+        if let Some(min_age) = o.min_age {
+            // Cache-only lookup: the cached data must be at least this old, or there is none.
+            let min_age = time::Duration::try_from(min_age).unwrap_or(time::Duration::ZERO);
+            return match entry.filter(|e| e.created_at <= now.saturating_sub(min_age)) {
+                Some(source) => self.cached_document(req, source),
+                None => Err(FcError::new(ErrorCode::NoCachedData, "No cached data")),
+            };
+        }
+        let max_age = time::Duration::try_from(o.max_age).unwrap_or(time::Duration::MAX);
+        // `maxAge: 0` bypasses the cache read entirely (the pinned docs).
+        if !o.max_age.is_zero()
+            && let Some(source) = entry.filter(|e| e.created_at >= now.saturating_sub(max_age))
+        {
+            return self.cached_document(req, source);
+        }
+
+        if o.needs_browser() {
+            let mut doc = self.browser_scrape(req, principal, &ua, cancel).await?;
+            self.apply_change_tracking(principal, req, &mut doc).await?;
+            redact(o, &mut doc);
+            return Ok(doc);
         }
 
         let mut fetch = FetchRequest::get(req.url.clone());
@@ -153,26 +237,182 @@ impl Scraper {
         fetch.skip_tls_verification = req.options.skip_tls_verification;
         fetch.deadline = req.options.timeout;
         let response = self.fetcher.fetch(&fetch, cancel).await?;
+        // The cache stores the pre-transformation source: the bytes as fetched, before
+        // extraction or redaction, so every hit re-applies the requested transformations.
+        if cacheable
+            && (200..300).contains(&response.status)
+            && let Some(cache) = &self.source_cache
+        {
+            let now = self.clock.now_utc();
+            let source = CachedSource {
+                body: response.body.to_vec(),
+                final_url: response.url.to_string(),
+                status: response.status,
+                content_type: response.content_type().map(str::to_string),
+                warnings: response.warnings.clone(),
+                created_at: now,
+            };
+            // Retention covers the request's freshness window, but never less than the
+            // operator's default TTL.
+            let ttl = std::cmp::max(
+                Duration::from_millis(self.config.storage.cache_ttl_default_ms),
+                o.max_age,
+            );
+            cache
+                .store(
+                    &self.cache_partition(principal, o),
+                    &source_cache_key(req),
+                    &source,
+                    now,
+                    ttl,
+                )
+                .await?;
+        }
         let (mut doc, needs_javascript) = self.build_document(req, &response)?;
         if needs_javascript && req.options.engine == EngineChoice::Auto {
             // Opportunistic escalation: the caller did not ask for a browser, so when none is
             // available the HTTP result is returned with an explicit warning, never silently.
-            match self.browser_scrape(req, principal, &ua, cancel).await {
-                Ok(rendered) => return Ok(rendered),
-                Err(e) if e.code == ErrorCode::BrowserEgressUnavailable => doc.warn(
-                    "This page appears to require JavaScript rendering, but no isolated browser \
-                     is available (BROWSER_EGRESS_UNAVAILABLE), so the content may be incomplete. \
-                     Run `ferrocrawl doctor`.",
-                ),
-                Err(e) => doc.warn(format!(
-                    "This page appears to require JavaScript rendering, but rendering it failed \
-                     ({}: {}); the content may be incomplete.",
-                    e.code.as_str(),
-                    e.message
-                )),
-            }
+            doc = match self.browser_scrape(req, principal, &ua, cancel).await {
+                Ok(rendered) => rendered,
+                Err(e) if e.code == ErrorCode::BrowserEgressUnavailable => {
+                    doc.warn(
+                        "This page appears to require JavaScript rendering, but no isolated browser \
+                         is available (BROWSER_EGRESS_UNAVAILABLE), so the content may be incomplete. \
+                         Run `ferrocrawl doctor`.",
+                    );
+                    doc
+                }
+                Err(e) => {
+                    doc.warn(format!(
+                        "This page appears to require JavaScript rendering, but rendering it failed \
+                         ({}: {}); the content may be incomplete.",
+                        e.code.as_str(),
+                        e.message
+                    ));
+                    doc
+                }
+            };
         }
+        self.apply_change_tracking(principal, req, &mut doc).await?;
+        redact(o, &mut doc);
         Ok(doc)
+    }
+
+    /// The cache partition: the principal, or the operator's shared partition for
+    /// credential-free requests when `storage.shared_cache` is enabled.
+    fn cache_partition(&self, principal: &PrincipalId, o: &ScrapeOptions) -> String {
+        if self.config.storage.shared_cache && !o.has_sensitive_parameters() {
+            "__shared__".into()
+        } else {
+            principal.as_str().to_string()
+        }
+    }
+
+    /// Rebuild a document from a cached source through the same pipeline as a miss, so the
+    /// requested privacy transformations are re-applied. `cacheState` reports the hit.
+    fn cached_document(&self, req: &ScrapeRequest, source: CachedSource) -> FcResult<Document> {
+        let url = Url::parse(&source.final_url).unwrap_or_else(|_| req.url.clone());
+        let mut headers = http::HeaderMap::new();
+        if let Some(content_type) = &source.content_type
+            && let Ok(value) = http::HeaderValue::from_str(content_type)
+        {
+            headers.insert(http::header::CONTENT_TYPE, value);
+        }
+        let response = FetchedResponse {
+            url,
+            status: source.status,
+            headers,
+            body: Bytes::from(source.body),
+            redirects: Vec::new(),
+            proxy_used: std::borrow::Cow::Borrowed("direct"),
+            warnings: source.warnings,
+        };
+        let (mut doc, _) = self.build_document(req, &response)?;
+        doc.metadata.provider = Some(EngineUsed::Cache.as_str().to_string());
+        doc.metadata.cache_state = Some("hit");
+        doc.metadata.cached_at = Some(rfc3339(source.created_at));
+        doc.metadata.scrape_id = Some(JobId::new().to_string());
+        // The hit re-applies the requested privacy transformations exactly as a miss would.
+        redact(&req.options, &mut doc);
+        Ok(doc)
+    }
+
+    /// Fill `changeTracking` for a `changeTracking`-format request and record the snapshot.
+    /// Runs on the unredacted Markdown so history is stable across redaction variants.
+    async fn apply_change_tracking(
+        &self,
+        principal: &PrincipalId,
+        req: &ScrapeRequest,
+        doc: &mut Document,
+    ) -> FcResult<()> {
+        let Some(spec) = req
+            .options
+            .formats
+            .iter()
+            .find_map(|f| match f {
+                Format::ChangeTracking(spec) => Some(spec.clone()),
+                _ => None,
+            })
+            .map(|spec: ChangeTrackingSpec| spec)
+        else {
+            return Ok(());
+        };
+        let Some(history) = &self.changes else {
+            return Err(FcError::not_implemented(
+                "changeTracking — requires the persistent change history; no storage is \
+                 configured for this process",
+            ));
+        };
+        let status = doc.metadata.status_code;
+        // `removed` is reported only on positive evidence (404/410). A timeout, 5xx, block or
+        // policy failure is an error, never `removed`; other statuses carry no comparison.
+        if !(200..300).contains(&status) && !matches!(status, 404 | 410) {
+            return Ok(());
+        }
+        let markdown = doc.markdown.clone().unwrap_or_default();
+        let hash = content_hash(&markdown);
+        let url =
+            normalized_url(&Url::parse(&doc.metadata.url).unwrap_or_else(|_| req.url.clone()));
+        let tag = spec.tag.clone().unwrap_or_default();
+        let previous = history.previous(principal, &url, &tag).await?;
+        let now = self.clock.now_utc();
+        if (200..300).contains(&status) {
+            history
+                .record(
+                    principal,
+                    &url,
+                    &tag,
+                    &fc_store::ContentSnapshot {
+                        content_hash: hash.clone(),
+                        markdown: markdown.clone(),
+                        scraped_at: now,
+                    },
+                )
+                .await?;
+        }
+        let change_status = match &previous {
+            None => "new",
+            Some(_) if status == 404 || status == 410 => "removed",
+            Some(prev) if prev.content_hash == hash => "same",
+            Some(_) => "changed",
+        };
+        let diff = if change_status == "changed"
+            && spec.modes.contains(&ChangeTrackingMode::GitDiff)
+            && let Some(prev) = &previous
+        {
+            Some(git_diff(&prev.markdown, &markdown))
+        } else {
+            None
+        };
+        doc.change_tracking = Some(ChangeTrackingResult {
+            previous_scrape_at: previous.map(|p| rfc3339(p.scraped_at)),
+            change_status,
+            // Discoverability ("hidden") needs the link graph, which lands with crawl jobs (M9).
+            visibility: "visible",
+            diff: diff.map(serde_json::Value::String),
+            json: None,
+        });
+        Ok(())
     }
 
     /// Render in the isolated browser and build the document from the rendered DOM.
@@ -271,7 +511,6 @@ impl Scraper {
             }
             doc.actions = Some(results);
         }
-        redact(o, &mut doc);
         Ok(doc)
     }
 
@@ -360,10 +599,8 @@ impl Scraper {
                 }
             }
         }
-        redact(options, &mut doc);
         Ok((doc, needs_javascript))
     }
-
     /// Fill the HTML-derived formats and metadata. Returns whether the page looks
     /// client-rendered.
     fn html_formats(
@@ -455,6 +692,12 @@ fn redact(options: &ScrapeOptions, doc: &mut Document) {
     }
 }
 
+/// RFC 3339 timestamp (the contract's shape for `cachedAt` / `previousScrapeAt`).
+fn rfc3339(at: time::OffsetDateTime) -> String {
+    at.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
 /// Screenshots are PNG unless a JPEG quality was requested.
 fn image_type(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(&[0xFF, 0xD8]) {
@@ -466,6 +709,32 @@ fn image_type(bytes: &[u8]) -> &'static str {
 
 /// Explicitly reject options and formats whose milestones have not landed.
 fn preflight(o: &ScrapeOptions) -> FcResult<()> {
+    if let Some(spec) = o.formats.iter().find_map(|f| match f {
+        Format::ChangeTracking(spec) => Some(spec),
+        _ => None,
+    }) {
+        if spec.modes.contains(&ChangeTrackingMode::Json) {
+            return Err(FcError::not_implemented(
+                "changeTracking modes.json (field-level comparison needs the model, M11)",
+            ));
+        }
+        if spec.schema.is_some() || spec.prompt.is_some() {
+            return Err(FcError::not_implemented(
+                "changeTracking schema/prompt (json mode, M11)",
+            ));
+        }
+        if !o.formats.iter().any(|f| matches!(f, Format::Markdown)) {
+            return Err(FcError::bad_request(
+                "changeTracking compares Markdown and requires the markdown format",
+            ));
+        }
+        if o.zero_data_retention {
+            return Err(FcError::bad_request(
+                "changeTracking stores content snapshots (storage class 3) and is not available \
+                 with zeroDataRetention",
+            ));
+        }
+    }
     for format in &o.formats {
         let milestone = match format {
             Format::Summary
@@ -473,7 +742,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
             | Format::Question(_)
             | Format::Product
             | Format::Menu => Some("M11 (LLM features)"),
-            Format::ChangeTracking(_) => Some("M8 (change tracking)"),
             Format::Audio | Format::Video => Some("M17 (media)"),
             _ => None,
         };
@@ -485,8 +753,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
         }
     }
     let unbuilt: &[(&str, bool)] = &[
-        ("lockdown (cache, M8)", o.lockdown),
-        ("minAge (cache, M8)", o.min_age.is_some()),
         ("checkPromptInjection (M11)", o.check_prompt_injection),
         ("onlyCleanContent (M11)", o.only_clean_content),
     ];
@@ -631,8 +897,55 @@ mod tests {
             lockdown: true,
             ..ScrapeOptions::default()
         };
-        assert!(preflight(&o).unwrap_err().message.contains("lockdown"));
+        assert!(
+            preflight(&o).is_ok(),
+            "lockdown is cache-only and built (M8)"
+        );
         assert!(preflight(&ScrapeOptions::default()).is_ok());
+    }
+
+    #[test]
+    fn change_tracking_preflight_rules() {
+        let tracking = |body: serde_json::Value| {
+            fc_wire::parse_scrape_request(&body)
+                .map(|r| r.options)
+                .unwrap_or_else(|_| panic!("request must parse: {body}"))
+        };
+        // git-diff mode with markdown is accepted; the modes enum is validated by fc-wire.
+        let o = tracking(serde_json::json!({
+            "url": "https://example.com",
+            "formats": ["markdown", {"type": "changeTracking", "modes": ["git-diff"]}]
+        }));
+        assert!(preflight(&o).is_ok());
+        // json mode, schema and prompt need the model (M11).
+        for body in [
+            serde_json::json!({"url": "https://example.com",
+                "formats": ["markdown", {"type": "changeTracking", "modes": ["json"]}]}),
+            serde_json::json!({"url": "https://example.com",
+                "formats": ["markdown", {"type": "changeTracking", "schema": {}}]}),
+            serde_json::json!({"url": "https://example.com",
+                "formats": ["markdown", {"type": "changeTracking", "prompt": "p"}]}),
+        ] {
+            let err = preflight(&tracking(body.clone())).unwrap_err();
+            assert_eq!(err.code, ErrorCode::FeatureNotImplemented, "{err:?}");
+        }
+        // Markdown is required, and class-3 history is unavailable under ZDR.
+        let missing_md = tracking(serde_json::json!({
+            "url": "https://example.com",
+            "formats": [{"type": "changeTracking", "modes": ["git-diff"]}]
+        }));
+        let err = preflight(&missing_md).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
+        let zdr = ScrapeOptions {
+            formats: vec![
+                Format::Markdown,
+                Format::ChangeTracking(fc_core::scrape::ChangeTrackingSpec::default()),
+            ],
+            zero_data_retention: true,
+            ..ScrapeOptions::default()
+        };
+        let err = preflight(&zdr).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
     }
 
     #[test]

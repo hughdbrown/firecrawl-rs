@@ -19,6 +19,7 @@ fc-extract.workspace = true
 fc-pii.workspace = true
 fc-adblock.workspace = true
 fc-browser.workspace = true
+fc-store.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
@@ -26,8 +27,15 @@ base64.workspace = true
 scraper.workspace = true
 tracing.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+similar.workspace = true
+bytes.workspace = true
+http.workspace = true
+time.workspace = true
+async-trait.workspace = true
 
 [dev-dependencies]
 fc-testkit.workspace = true
 fc-wire.workspace = true
 axum.workspace = true
+tempfile.workspace = true

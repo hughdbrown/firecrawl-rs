@@ -231,7 +231,6 @@ async fn fast_redaction_and_unbuilt_options() {
     for body in [
         json!({"url": s.url("/article").as_str(), "redactPII": true}),
         json!({"url": s.url("/article").as_str(), "formats": ["summary"]}),
-        json!({"url": s.url("/article").as_str(), "lockdown": true}),
     ] {
         let err = scraper
             .scrape(&request(body.clone()), &CancellationToken::new())
@@ -239,6 +238,19 @@ async fn fast_redaction_and_unbuilt_options() {
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::FeatureNotImplemented, "{body}");
     }
+    // lockdown is cache-only (M8): with no cache configured it is always a miss, never a fetch.
+    let err = scraper
+        .scrape(
+            &request(json!({"url": s.url("/article").as_str(), "lockdown": true})),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::LockdownCacheMiss, "{err:?}");
+    assert!(
+        !err.message.contains("article"),
+        "a lockdown miss never logs the URL"
+    );
     assert_eq!(s.hits("/article"), 1, "rejected requests must not fetch");
 }
 
