@@ -1,12 +1,15 @@
-//! SQLite persistence (via sqlx). This phase stores finished scrape results so they can be
-//! fetched again by job ID; later milestones add async jobs, the cache and change history.
+//! SQLite persistence (via sqlx): finished scrape results (fetchable again by job ID), the
+//! reusable source cache and change-tracking history (storage classes 1 and 3), the
+//! principal-scoped URL inventory, and artifact metadata. Async jobs arrive in M9.
 //!
 //! Every row is owned by a principal. Lookups take the caller's principal and return `None` for
 //! both unknown IDs and IDs owned by someone else, so callers can't probe for existence.
 
 mod past_urls;
+mod source_cache;
 
 pub use past_urls::KnownUrl;
+pub use source_cache::{CachedSource, ContentSnapshot};
 
 use std::path::Path;
 use std::str::FromStr;
@@ -27,6 +30,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("could not create database directory: {0}")]
     Io(#[from] std::io::Error),
+    #[error("unknown table `{0}` (internal invariant)")]
+    UnknownTable(String),
 }
 
 /// A stored scrape job.
@@ -137,6 +142,13 @@ impl Store {
             sqlx::query(statement).execute(&pool).await?;
         }
         for statement in past_urls::SCHEMA
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sqlx::query(statement).execute(&pool).await?;
+        }
+        for statement in source_cache::SCHEMA
             .split(';')
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -437,5 +449,183 @@ mod tests {
         }
         let store = Store::open(&url).await.unwrap();
         assert!(store.get_scrape(id, &p, t(5)).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn source_cache_round_trips_expires_and_isolates_owners() {
+        let store = Store::in_memory().await.unwrap();
+        let alice = PrincipalId::new("alice");
+        let bob = PrincipalId::new("bob");
+        let source = CachedSource {
+            body: b"<html>hi</html>".to_vec(),
+            final_url: "https://example.com/page".into(),
+            status: 200,
+            content_type: Some("text/html".into()),
+            warnings: vec!["w1".into()],
+            created_at: t(100),
+        };
+        store
+            .put_cached_source(&alice, "key-a", &source, t(200), 10)
+            .await
+            .unwrap();
+        let got = store
+            .cached_source(&alice, "key-a", t(150))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(got, source);
+        // Foreign principal and unknown key look like a miss.
+        assert_eq!(
+            store.cached_source(&bob, "key-a", t(150)).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            store.cached_source(&alice, "other", t(150)).await.unwrap(),
+            None
+        );
+        // Expired at `expires_at`, replaced on re-store, then purged.
+        assert_eq!(
+            store.cached_source(&alice, "key-a", t(200)).await.unwrap(),
+            None
+        );
+        let mut fresh = source.clone();
+        fresh.body = b"<html>new</html>".to_vec();
+        fresh.created_at = t(150);
+        store
+            .put_cached_source(&alice, "key-a", &fresh, t(250), 10)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .cached_source(&alice, "key-a", t(200))
+                .await
+                .unwrap()
+                .unwrap(),
+            fresh
+        );
+        assert_eq!(store.purge_expired_cache(t(300)).await.unwrap(), 1);
+        assert_eq!(
+            store.cached_source(&alice, "key-a", t(200)).await.unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn source_cache_is_bounded_per_principal() {
+        let store = Store::in_memory().await.unwrap();
+        let alice = PrincipalId::new("alice");
+        let bob = PrincipalId::new("bob");
+        let source = |n: i64| CachedSource {
+            body: format!("<html>{n}</html>").into_bytes(),
+            final_url: format!("https://example.com/{n}"),
+            status: 200,
+            content_type: None,
+            warnings: Vec::new(),
+            created_at: t(n),
+        };
+        for n in 0..5 {
+            store
+                .put_cached_source(&alice, &format!("k{n}"), &source(100 + n), t(900), 2)
+                .await
+                .unwrap();
+        }
+        // Only the two newest keys survive for alice; bob is untouched by her bound.
+        assert_eq!(
+            store.cached_source(&alice, "k0", t(150)).await.unwrap(),
+            None
+        );
+        assert!(
+            store
+                .cached_source(&alice, "k3", t(150))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        store
+            .put_cached_source(&bob, "k0", &source(100), t(900), 2)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .cached_source(&bob, "k0", t(150))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn change_history_replaces_snapshots_and_is_bounded() {
+        let store = Store::in_memory().await.unwrap();
+        let alice = PrincipalId::new("alice");
+        let snap = |md: &str, at: i64| ContentSnapshot {
+            content_hash: format!("hash-{md}"),
+            markdown: md.into(),
+            scraped_at: t(at),
+        };
+        store
+            .record_snapshot(&alice, "https://example.com/a", "", &snap("old", 100), 10)
+            .await
+            .unwrap();
+        store
+            .record_snapshot(&alice, "https://example.com/a", "", &snap("new", 200), 10)
+            .await
+            .unwrap();
+        let latest = store
+            .previous_snapshot(&alice, "https://example.com/a", "")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.markdown, "new");
+        assert_eq!(latest.scraped_at, t(200));
+        // A different tag is a separate namespace; snapshots never expire.
+        assert_eq!(
+            store
+                .previous_snapshot(&alice, "https://example.com/a", "pricing")
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(
+            store
+                .previous_snapshot(&alice, "https://example.com/a", "")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        for n in 0..4 {
+            store
+                .record_snapshot(
+                    &alice,
+                    &format!("https://example.com/{n}"),
+                    "",
+                    &snap("m", 100),
+                    2,
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store
+                .previous_snapshot(&alice, "https://example.com/a", "")
+                .await
+                .unwrap(),
+            None,
+            "the oldest snapshot is evicted by the per-principal bound"
+        );
+        assert!(
+            store
+                .previous_snapshot(&alice, "https://example.com/3", "")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            store
+                .previous_snapshot(&PrincipalId::new("bob"), "https://example.com/3", "")
+                .await
+                .unwrap(),
+            None
+        );
     }
 }
