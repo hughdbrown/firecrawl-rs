@@ -26,7 +26,9 @@ The earlier emulation flake was not reproduced; its cause is still unknown.
 
 The phase completion record is now in `docs/STATUS.md`, including C-018 (auto fallback).
 Continue with that file's Phase 4 plan. The `wt-crawl` library was reviewed and merged into `phase-4`, with map security/cache
-fixes. `wt-llm` and the dirty `wt-docparse` worktree still need review; preserve their work.
+fixes. `wt-llm` was also reviewed and integrated as a library (141 deterministic tests plus a
+real local-model smoke test passed); its API wiring remains pending. The dirty `wt-docparse`
+worktree still needs review; preserve its original work.
 
 ## Known gaps in what was built
 

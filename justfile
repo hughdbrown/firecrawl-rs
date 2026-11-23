@@ -104,11 +104,16 @@ test-contract: spec
 test-doc:
     cargo {{cargo_config}} test --workspace --doc --locked
 
-# Gated real-browser / real-service suites (Rust tests marked #[ignore]). Fails until
-# the gated suites exist, so a not-yet-written suite is never reported as passed.
+# Real-browser and pinned-SDK suites (Rust tests marked #[ignore]). Optional model tests
+# run explicitly with test-llm; each gate fails if it selects zero tests.
 test-gated: spec
     FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation)'
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke)'
+
+# Real local-model smoke test. Set FERROCRAWL_LLM_MODEL and optionally FERROCRAWL_LLM_BASE_URL.
+test-llm:
+    FERROCRAWL_LLM_TESTS=1 cargo {{cargo_config}} nextest run -p fc-llm --locked \
+        --run-ignored only --no-tests=fail -E 'test(real_endpoint_smoke)'
 
 # Pinned official SDKs against a running ferrocrawl (needs uv and node; installs the locked SDKs).
 test-compat: spec

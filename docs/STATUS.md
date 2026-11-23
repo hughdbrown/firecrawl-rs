@@ -8,7 +8,7 @@
 | 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | **complete** (2026-11-20) |
 | 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
-| 5. Search + LLM features | M10, M11 | not started |
+| 5. Search + LLM features | M10, M11 | LLM library integrated; API wiring pending |
 | 6. Documents, parse, media | M7, M17 | not started |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | not started |
@@ -352,3 +352,24 @@ Phase 4 remains in progress: M8 source cache/change tracking and M9 durable craw
 leases, pagination, replay/cancellation and webhook outbox are still required. Map lacks
 search-engine supplementation (M10) and explicitly rejects its unbuilt threat/audit fields.
 No R1 release or tag is claimed.
+
+### M11 library checkpoint (2026-11-22; Phase 5 remains incomplete)
+
+Reviewed `wt-llm` against current dependencies and integrated its library: configured
+OpenAI-compatible chat/embedding clients, bounded structured-output repair, chunked
+extraction/merging, provenance, summaries/questions/product/menu, cleaning, PII and injection
+checks, crawl-parameter derivation, concurrency/token accounting and endpoint-specific ZDR
+approval tracking. Schema references resolve only from local/operator-supplied data; the
+wiremock tests verify no remote-schema fetch. Merge policy now lives in `docs/DESIGN.md`.
+
+`just ci` passed: 493 default tests (8 ignored), 50 contract-selection tests, both clippy
+configurations and all other gates. This includes all 141 deterministic LLM tests.
+`FERROCRAWL_LLM_BASE_URL=http://10.0.0.222:11434/v1
+FERROCRAWL_LLM_MODEL=qwen3.8:27b-mlx just test-llm` passed the real-model smoke test
+(summary, question, schema extraction, benign/injected-content checks) in 15 seconds.
+Only the committed artificial fixture text was sent to this local model.
+
+Added a separate `just test-llm` gate, requiring explicit model configuration. The existing
+browser/SDK gate excludes this test so it does not silently require or invoke a model.
+API scrape/extract/search wiring and persisted approval-ledger/operator controls remain
+pending; no LLM endpoint or request field is marked implemented by this library integration.
