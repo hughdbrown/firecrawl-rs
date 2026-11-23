@@ -9,7 +9,7 @@
 | 3. REST server + browser | M0b, M5, M6 | next |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | not started |
 | 5. Search + LLM features | M10, M11 | not started |
-| 6. Documents, parse, media | M7, M17 | not started |
+| 6. Documents, parse, media | M7, M17 | M7 library done (2026-11-22); API/CLI wiring next |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | not started |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
@@ -276,3 +276,65 @@ check with no `docs/PARITY.md` diff.
 2. **M5:** the axum REST server (`/v2/scrape`, auth and ownership, health, metrics, files),
    route-coverage test, first SDK compat tests.
 3. **M6:** the browser engine (actions, screenshots, emulation, profiles).
+
+## M7 library checkpoint (2026-11-22, branch `wt-docparse`)
+
+The uncommitted M7 work in the `wt-docparse` worktree was reviewed, brought to green, and
+committed as `81215da` (the `fc-docparse` library), `545bf97` (`xtask gen-doc-fixtures` and
+the generated 28-file corpus under `fixtures/docs/`), `e4eb7f9` (a corpus test over those
+fixtures), and `8a2f118` (a regression test pinning the archive expansion budget). This is
+**library work only**: `DocParser::parse_bytes`/`parse_path`, format detection and the OCR
+seam exist, but no `/v2/parse` route, wire DTO, CLI command or scrape-orchestrator wiring is
+claimed.
+
+**Reviewed (security, untrusted input):** ZIP entries inflate through counting readers that
+never trust declared sizes (budget shared across one parse); archive paths resolve inside
+the container, so `..` cannot climb out and nothing is extracted to disk; XML DTDs are
+skipped and only the predefined entities resolve (no entity expansion); image dimensions are
+checked against the pixel budget before decoding; spreadsheets are bounded by used-area and
+cell budgets with a `preflight` inflation check before calamine sees a workbook; the optional
+tesseract engine runs without a shell; and `parse_as` catches a parser panic and reports it
+as a malformed-file error for that one document. No `unsafe`, `unwrap`, `expect` or `panic`
+outside test code.
+
+**Fixed during review:**
+
+- rustfmt drift across the new files (`cargo fmt --all`).
+- Clippy `-D warnings` failures: `manual_is_multiple_of` (ppt.rs, rtf.rs, xtask),
+  `chunks_exact` → `as_chunks` (format.rs, ole.rs, pdf/mod.rs, xtask), a `type_complexity`
+  and `unused_mut` in `parse_tsv`, and a `field_reassign_with_default` in the new test.
+- The `dump` integration test failed the whole suite whenever `DUMP_DIR` was unset; it is a
+  dev-only dumper and is now a no-op without the variable.
+- The generated corpus had no asserting consumer; `tests/corpus.rs` now parses every fixture
+  and asserts format, title, warnings and content needles (the missing-spine EPUB warning,
+  the empty-sheet marker, the literal NOTE cell, table rows), with the OCR-dependent
+  fixtures asserted to fail `OcrUnavailable` without an engine.
+- The archive expansion budget was sound but unpinned; a test now proves an over-budget
+  entry fails `LimitExceeded` on both the per-entry read path and `preflight`. (This
+  crate's `zip` build has no compressor, so the test's entries are stored; the check guards
+  inflated size, which is what a compressed bomb hits.)
+
+**Verification on this tree (`8a2f118`):** `cargo fmt --all --check`, `cargo check
+--workspace --all-targets --locked`, clippy `-D warnings` (all-features and
+no-default-features), `cargo deny check` (advisories/bans/licenses/sources ok, with
+RUSTSEC-2024-0436 ignored-with-reason for `rav1d`'s `paste` proc-macro), `cargo xtask deps`,
+`cargo nextest run --workspace --locked --no-tests=fail` (**271 passed, 2 skipped**; 45 of
+them in fc-docparse: 44 unit + the corpus test), the contract-example selection (40 passed),
+`cargo test --workspace --doc --locked`, and `cargo xtask gen-doc-fixtures` regenerating the
+committed fixtures byte-identically — all green.
+
+**Remaining (recorded for the M7 review):**
+
+1. **No end-to-end OCR evidence.** The ocrs engine needs operator-supplied model files, so
+   the tests exercise the seam (errors, TSV parsing, line grouping) but never recognize a
+   real glyph; the image and scanned-PDF fixtures only assert the no-engine failure. An
+   OCR-path test with bundled or generated models is still to be written, as is a gated
+   tesseract suite.
+2. **No adversarial corpus** like fc-extract's `adversarial.rs` (deep nesting, oversized
+   declarations, truncated containers) beyond the unit tests for the individual bounds.
+3. **A pathological PDF content stream cannot be interrupted mid-page** (documented in the
+   crate); a killable parse belongs behind a process boundary, which is the caller's choice.
+4. **`avif` builds need `nasm` on x86/x86_64** (rav1d); the feature is on by default.
+5. **The per-commit claim is batch evidence:** the four commits were verified as a tree, not
+   each built individually; the reviewed snapshot predates them and was only compiled at the
+   worktree tip.
