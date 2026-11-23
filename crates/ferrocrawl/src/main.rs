@@ -412,6 +412,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
                     if store.purge_expired_cache(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
                         tracing::warn!("source cache retention sweep failed");
                     }
+                    if store.purge_expired_jobs(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
+                        tracing::warn!("job retention sweep failed");
+                    }
                     artifacts.purge_expired().await;
                 }
             }
