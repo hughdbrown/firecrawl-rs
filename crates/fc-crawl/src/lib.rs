@@ -15,12 +15,15 @@
 //! 4. When a step reports [`step::StepOutcome::rebase`] (the start URL redirected), the
 //!    runner persists that URL and continues with [`plan::CrawlPlan::rebased`].
 //!
-//! All target fetches made here (sitemaps, robots.txt) go through
+//! Map is [`map::Mapper::map`]; its pure core is [`map::assemble`].
+//!
+//! All target fetches made here (sitemaps, map's start page, robots.txt) go through
 //! `fc_net::TargetFetcher` / `fc_net::RobotsCache`.
 
 pub mod discover;
 pub mod frontier;
 pub mod identity;
+pub mod map;
 pub mod plan;
 pub mod scope;
 pub mod sitemap;
@@ -31,6 +34,7 @@ pub(crate) mod testutil;
 
 pub use frontier::{Frontier, FrontierEntry, InMemoryFrontier, NewEntry};
 pub use identity::{DedupPolicy, UrlIdentity};
+pub use map::{MapLink, MapSupplement, Mapper, PastUrlStore};
 pub use plan::{CrawlPlan, RobotsGate};
 pub use scope::{CrawlScope, Decision, SkipReason};
 pub use sitemap::SitemapFetcher;
