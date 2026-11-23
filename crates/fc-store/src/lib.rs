@@ -1,10 +1,12 @@
 //! SQLite persistence (via sqlx): finished scrape results (fetchable again by job ID), the
-//! reusable source cache and change-tracking history (storage classes 1 and 3), the
-//! principal-scoped URL inventory, and artifact metadata. Async jobs arrive in M9.
+//! reusable source cache and change-tracking history (storage classes 1 and 3), the principal-scoped
+//! URL inventory, artifact metadata, and the durable leased job lifecycle (async crawl / batch /
+//! extract / agent).
 //!
 //! Every row is owned by a principal. Lookups take the caller's principal and return `None` for
 //! both unknown IDs and IDs owned by someone else, so callers can't probe for existence.
 
+mod jobs;
 mod past_urls;
 mod source_cache;
 
@@ -32,6 +34,8 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("unknown table `{0}` (internal invariant)")]
     UnknownTable(String),
+    #[error("invalid job state or field: {0}")]
+    InvalidJob(String),
 }
 
 /// A stored scrape job.
@@ -138,20 +142,16 @@ impl Store {
     }
 
     async fn init(pool: SqlitePool) -> Result<Self, StoreError> {
-        for statement in SCHEMA.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            sqlx::query(statement).execute(&pool).await?;
-        }
-        for statement in past_urls::SCHEMA
-            .split(';')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            sqlx::query(statement).execute(&pool).await?;
-        }
-        for statement in source_cache::SCHEMA
-            .split(';')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+        for statement in [
+            SCHEMA,
+            past_urls::SCHEMA,
+            source_cache::SCHEMA,
+            jobs::SCHEMA,
+        ]
+        .into_iter()
+        .flat_map(|schema| schema.split(';'))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         {
             sqlx::query(statement).execute(&pool).await?;
         }
