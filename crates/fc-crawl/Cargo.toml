@@ -12,3 +12,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
+url.workspace = true
+regex.workspace = true
+psl.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

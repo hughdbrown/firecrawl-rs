@@ -995,6 +995,13 @@ dependencies = [
 [[package]]
 name = "fc-crawl"
 version = "0.1.0"
+dependencies = [
+ "fc-core",
+ "proptest",
+ "psl",
+ "regex",
+ "url",
+]
 
 [[package]]
 name = "fc-docparse"
