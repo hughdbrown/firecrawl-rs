@@ -421,6 +421,10 @@ pub struct StorageConfig {
     pub cache_max_entries: usize,
     /// Change-tracking snapshots retained per principal (storage class 3).
     pub change_history_max_entries: usize,
+    /// Seconds a worker holds a job lease before a crashed worker's job is reclaimable.
+    pub job_lease_secs: u64,
+    /// Lease attempts a job gets before an exhausted, lapsed lease is marked timed out.
+    pub job_max_attempts: u32,
     /// HMAC secret for signed URLs and cache fingerprints. Empty = generated at startup.
     pub signing_secret: String,
     /// Allow cache sharing across principals for credential-free requests.
@@ -441,6 +445,8 @@ impl Default for StorageConfig {
             cache_ttl_default_ms: 2 * 24 * 3600 * 1000,
             cache_max_entries: 1024,
             change_history_max_entries: 256,
+            job_lease_secs: 300,
+            job_max_attempts: 3,
             signing_secret: String::new(),
             shared_cache: false,
         }
@@ -528,6 +534,18 @@ impl Config {
             if value == 0 {
                 errors.push(ConfigError::new(key, "must be greater than zero"));
             }
+        }
+        if self.storage.job_lease_secs == 0 {
+            errors.push(ConfigError::new(
+                "storage.job_lease_secs",
+                "must be greater than zero",
+            ));
+        }
+        if self.storage.job_max_attempts == 0 {
+            errors.push(ConfigError::new(
+                "storage.job_max_attempts",
+                "must be at least one",
+            ));
         }
         if errors.is_empty() {
             Ok(())
@@ -649,6 +667,13 @@ mod tests {
         assert_eq!(
             cfg.validate().unwrap_err()[0].key,
             "storage.change_history_max_entries"
+        );
+        let cfg: Config = toml::from_str("[storage]\njob_lease_secs = 0\n").unwrap();
+        assert_eq!(cfg.validate().unwrap_err()[0].key, "storage.job_lease_secs");
+        let cfg: Config = toml::from_str("[storage]\njob_max_attempts = 0\n").unwrap();
+        assert_eq!(
+            cfg.validate().unwrap_err()[0].key,
+            "storage.job_max_attempts"
         );
     }
 }
