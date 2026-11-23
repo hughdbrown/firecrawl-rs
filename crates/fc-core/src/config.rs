@@ -417,6 +417,10 @@ pub struct StorageConfig {
     /// ZDR agent results: the contract's 24-hour retrieval window, §2.15.4.
     pub zdr_agent_result_ttl_secs: u64,
     pub cache_ttl_default_ms: u64,
+    /// Source-cache rows retained per principal (storage class 1).
+    pub cache_max_entries: usize,
+    /// Change-tracking snapshots retained per principal (storage class 3).
+    pub change_history_max_entries: usize,
     /// HMAC secret for signed URLs and cache fingerprints. Empty = generated at startup.
     pub signing_secret: String,
     /// Allow cache sharing across principals for credential-free requests.
@@ -435,6 +439,8 @@ impl Default for StorageConfig {
             zdr_result_ttl_secs: 600,
             zdr_agent_result_ttl_secs: 86_400,
             cache_ttl_default_ms: 2 * 24 * 3600 * 1000,
+            cache_max_entries: 1024,
+            change_history_max_entries: 256,
             signing_secret: String::new(),
             shared_cache: false,
         }
@@ -511,6 +517,17 @@ impl Config {
         }
         if self.fetch.allowed_ports.is_empty() {
             errors.push(ConfigError::new("fetch.allowed_ports", "must not be empty"));
+        }
+        for (key, value) in [
+            ("storage.cache_max_entries", self.storage.cache_max_entries),
+            (
+                "storage.change_history_max_entries",
+                self.storage.change_history_max_entries,
+            ),
+        ] {
+            if value == 0 {
+                errors.push(ConfigError::new(key, "must be greater than zero"));
+            }
         }
         if errors.is_empty() {
             Ok(())
@@ -616,5 +633,22 @@ mod tests {
     #[test]
     fn unknown_keys_are_rejected() {
         assert!(toml::from_str::<Config>("[server]\nbindd = \"x\"\n").is_err());
+    }
+
+    #[test]
+    fn storage_bounds_must_be_positive() {
+        let cfg: Config = toml::from_str("[storage]\ncache_max_entries = 0\n").unwrap();
+        let keys: Vec<_> = cfg
+            .validate()
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        assert_eq!(keys, ["storage.cache_max_entries"]);
+        let cfg: Config = toml::from_str("[storage]\nchange_history_max_entries = 0\n").unwrap();
+        assert_eq!(
+            cfg.validate().unwrap_err()[0].key,
+            "storage.change_history_max_entries"
+        );
     }
 }
