@@ -270,12 +270,17 @@ impl ContainerIsolation {
             "-e".into(),
             format!("FC_EGRESS_ALLOWED_PORTS={}", ports.join(",")),
             "-e".into(),
-            format!("FC_EGRESS_ALLOW_CIDRS={}", s.allow_cidrs.join(",")),
-            "-e".into(),
             format!("FC_EGRESS_FORWARDS={}", forwards.join(",")),
             "-e".into(),
             format!("FC_EGRESS_FORWARD_DENY_PEERS={base}/27"),
         ];
+        if !s.allow_cidrs.is_empty() {
+            // An empty value would be parsed as one (invalid) CIDR, so omit the variable.
+            args.extend([
+                "-e".into(),
+                format!("FC_EGRESS_ALLOW_CIDRS={}", s.allow_cidrs.join(",")),
+            ]);
+        }
         if !s.block_private_networks {
             args.extend(["-e".into(), "FC_EGRESS_ALLOW_PRIVATE=true".into()]);
         }
@@ -306,19 +311,52 @@ impl ContainerIsolation {
             self.cli(&["start", &stack.gateway]).await?;
             for i in 0..s.slots {
                 let container_port = format!("{}/tcp", usize::from(FORWARD_BASE_PORT) + i);
-                let mapping = self.cli(&["port", &stack.gateway, &container_port]).await?;
-                let port = mapping
-                    .lines()
-                    .next()
-                    .and_then(|line| line.rsplit(':').next())
-                    .and_then(|p| p.trim().parse::<u16>().ok())
-                    .ok_or_else(|| egress_unavailable("the gateway published no DevTools port"))?;
+                // Port publishing can lag `start` by a moment, so poll briefly.
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+                let port = loop {
+                    let mapping = self.cli(&["port", &stack.gateway, &container_port]).await;
+                    let parsed = mapping.as_ref().ok().and_then(|m| {
+                        m.lines()
+                            .next()
+                            .and_then(|line| line.rsplit(':').next())
+                            .and_then(|p| p.trim().parse::<u16>().ok())
+                    });
+                    if let Some(port) = parsed {
+                        break port;
+                    }
+                    let running = self
+                        .cli(&["inspect", "--format", "{{.State.Running}}", &stack.gateway])
+                        .await
+                        .is_ok_and(|state| state == "true");
+                    if !running || tokio::time::Instant::now() >= deadline {
+                        let logs = self
+                            .cli(&["logs", "--tail", "5", &stack.gateway])
+                            .await
+                            .unwrap_or_default();
+                        return Err(egress_unavailable(&format!(
+                            "the egress gateway {} ({})",
+                            if running {
+                                "published no DevTools port"
+                            } else {
+                                "exited at start"
+                            },
+                            logs.lines().last().unwrap_or("no log output")
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                };
                 stack.host_ports.push(port);
             }
             Ok(())
         }
         .await;
         if let Err(e) = started {
+            // A gateway that exited at start is the usual cause; its log says why.
+            if let Ok(logs) = self.cli(&["logs", "--tail", "20", &stack.gateway]).await
+                && !logs.is_empty()
+            {
+                tracing::warn!(%logs, "the egress gateway did not start");
+            }
             self.remove(&stack).await;
             return Err(e);
         }

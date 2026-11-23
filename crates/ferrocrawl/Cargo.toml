@@ -17,6 +17,7 @@ fc-wire.workspace = true
 fc-net.workspace = true
 fc-scrape.workspace = true
 fc-adblock.workspace = true
+fc-browser.workspace = true
 fc-server.workspace = true
 fc-store.workspace = true
 axum.workspace = true

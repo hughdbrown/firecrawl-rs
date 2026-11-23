@@ -231,7 +231,6 @@ async fn fast_redaction_and_unbuilt_options() {
     for body in [
         json!({"url": s.url("/article").as_str(), "redactPII": true}),
         json!({"url": s.url("/article").as_str(), "formats": ["summary"]}),
-        json!({"url": s.url("/article").as_str(), "actions": [{"type": "wait", "milliseconds": 10}]}),
         json!({"url": s.url("/article").as_str(), "lockdown": true}),
     ] {
         let err = scraper
@@ -253,8 +252,12 @@ async fn client_rendered_pages_carry_a_warning() {
         )
         .await
         .unwrap();
+    // No browser in this scraper: the HTTP result is returned, and the warning says why it
+    // may be incomplete instead of degrading silently.
     assert!(
-        doc.warnings.iter().any(|w| w.contains("JavaScript")),
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("JavaScript") && w.contains("BROWSER_EGRESS_UNAVAILABLE")),
         "{:?}",
         doc.warnings
     );

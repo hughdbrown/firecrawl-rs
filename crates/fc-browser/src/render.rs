@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use fc_core::scrape::{Action, ScreenshotSpec};
 use fc_core::{ErrorCode, FcError, FcResult};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -39,7 +39,7 @@ pub struct ActionOutputs {
     pub screenshots: Vec<Vec<u8>>,
     /// `(url, html)` per `scrape` action.
     pub scrapes: Vec<(String, String)>,
-    /// `{type, value}` per `executeJavascript` action.
+    /// The returned value of each `executeJavascript` action.
     pub javascript_returns: Vec<Value>,
     pub pdfs: Vec<Vec<u8>>,
 }
@@ -56,16 +56,6 @@ pub struct Rendered {
     pub style_dump: Option<Value>,
     /// Requests refused by the page-level policy and ad-block layer.
     pub blocked_requests: u64,
-}
-
-fn js_type(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "undefined",
-        Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) | Value::Object(_) => "object",
-    }
 }
 
 fn timed_out(timeout: Duration) -> FcError {
@@ -157,9 +147,7 @@ async fn run(page: &dyn Page, req: &RenderRequest, deadline: Instant) -> FcResul
                 }
                 Action::ExecuteJavascript { script } => {
                     let value = page.evaluate(script).await?;
-                    outputs
-                        .javascript_returns
-                        .push(json!({ "type": js_type(&value), "value": value }));
+                    outputs.javascript_returns.push(value);
                     page.settle(SETTLE_AFTER_ACTION.min(remaining(deadline)))
                         .await;
                 }
@@ -204,6 +192,7 @@ async fn run(page: &dyn Page, req: &RenderRequest, deadline: Instant) -> FcResul
 mod tests {
     use super::*;
     use crate::page::{FakeBackend, FakePage, UnavailableBackend};
+    use serde_json::json;
 
     fn request(actions: Vec<Action>) -> RenderRequest {
         RenderRequest {
@@ -267,10 +256,7 @@ mod tests {
         assert_eq!(out.html, "<html><body>hi</body></html>");
         assert_eq!(out.actions.screenshots.len(), 1);
         assert_eq!(out.actions.scrapes.len(), 1);
-        assert_eq!(
-            out.actions.javascript_returns,
-            vec![json!({ "type": "object", "value": { "n": 1 } })]
-        );
+        assert_eq!(out.actions.javascript_returns, vec![json!({ "n": 1 })]);
         assert_eq!(out.actions.pdfs, vec![b"%PDF-fake".to_vec()]);
         assert!(out.screenshot.is_some());
         assert!(out.style_dump.is_some());

@@ -4,7 +4,8 @@
 //! Every key can be overridden with `FERROCRAWL_<SECTION>__<KEY>` (double underscore between
 //! path segments), e.g. `FERROCRAWL_SERVER__BIND=127.0.0.1:4000` or
 //! `FERROCRAWL_LLM__ENABLED=true`. Values are parsed as TOML when possible (numbers, booleans,
-//! arrays, quoted strings) and otherwise taken as plain strings.
+//! arrays, quoted strings) and otherwise taken as plain strings. `FERROCRAWL_CONFIG`,
+//! `FERROCRAWL_LOG` and the `FERROCRAWL_*_TESTS` test gates are control variables, not keys.
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +44,8 @@ pub fn load_with_env(
         let Some(rest) = key.strip_prefix("FERROCRAWL_") else {
             continue;
         };
-        if rest == "CONFIG" || rest.is_empty() {
+        // Control variables share the prefix but are not configuration keys.
+        if rest.is_empty() || matches!(rest, "CONFIG" | "LOG") || rest.ends_with("_TESTS") {
             continue;
         }
         let segments: Vec<String> = rest.split("__").map(str::to_ascii_lowercase).collect();
@@ -131,6 +133,24 @@ mod tests {
         assert_eq!(cfg.search.searxng_url, "http://searx:8080");
         assert_eq!(cfg.fetch.allowed_ports, vec![80, 443, 9000]);
         assert!(cfg.fetch.use_env_proxy);
+    }
+
+    #[test]
+    fn control_variables_are_not_configuration_keys() {
+        // FERROCRAWL_LOG selects the log filter and the *_TESTS variables gate test suites;
+        // a server started with them set must still load its configuration.
+        let cfg = load_with_env(
+            None,
+            env(&[
+                ("FERROCRAWL_LOG", "debug"),
+                ("FERROCRAWL_BROWSER_TESTS", "1"),
+                ("FERROCRAWL_LLM_TESTS", "1"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(cfg, Config::default());
+        // A mistyped override (single underscore) is still an error, not silently ignored.
+        assert!(load_with_env(None, env(&[("FERROCRAWL_SERVER_BIND", "127.0.0.1:1")])).is_err());
     }
 
     #[test]

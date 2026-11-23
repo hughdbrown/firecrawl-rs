@@ -1,0 +1,16 @@
+{
+  "x-ferrocrawl-local": true,
+  "description": "GET /v2/files/{id}: the response metadata of a served artifact (the body is the artifact's bytes). Tests build this object from the actual status and headers.",
+  "type": "object",
+  "required": ["status", "contentType", "xContentTypeOptions", "contentSecurityPolicy", "contentDisposition"],
+  "properties": {
+    "status": { "const": 200 },
+    "contentType": {
+      "enum": ["image/png", "image/jpeg", "image/webp", "audio/mpeg", "video/mp4", "video/webm", "application/pdf", "application/json", "application/octet-stream"]
+    },
+    "xContentTypeOptions": { "const": "nosniff" },
+    "contentSecurityPolicy": { "const": "sandbox" },
+    "contentDisposition": { "enum": ["inline", "attachment"] }
+  },
+  "additionalProperties": false
+}

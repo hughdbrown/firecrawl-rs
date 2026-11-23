@@ -1,6 +1,7 @@
 //! `ferrocrawl`: self-hosted, credit-free, Firecrawl-compatible scraping CLI and server.
 
 mod config;
+mod doctor;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use fc_adblock::AdBlocker;
+use fc_browser::{AutoBackend, BrowserBackend as _};
 use fc_core::FcError;
 use fc_core::config::Config;
 use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
@@ -39,6 +41,8 @@ enum Command {
     AdblockUpdate,
     /// Run the Firecrawl-compatible REST server.
     Serve,
+    /// Check every component ferrocrawl depends on and report what is missing.
+    Doctor,
 }
 
 #[derive(Debug, clap::Args)]
@@ -63,6 +67,9 @@ struct ScrapeArgs {
     /// Remove elements matching these CSS selectors (repeatable).
     #[arg(long = "exclude-tag")]
     exclude_tags: Vec<String>,
+    /// Wait this many milliseconds after load before reading the page (uses the browser).
+    #[arg(long)]
+    wait_for: Option<u64>,
     /// Engine: auto, http or browser.
     #[arg(long, default_value = "auto")]
     engine: String,
@@ -108,6 +115,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Scrape(args) => scrape(config, args).await,
         Command::AdblockUpdate => adblock_update(&config).await,
         Command::Serve => serve(config).await,
+        Command::Doctor => doctor::run(config).await,
     }
 }
 
@@ -200,6 +208,9 @@ fn scrape_body(args: &ScrapeArgs) -> Value {
     if let Some(t) = args.timeout {
         body["timeout"] = json!(t);
     }
+    if let Some(w) = args.wait_for {
+        body["waitFor"] = json!(w);
+    }
     if args.redact_pii {
         body["redactPII"] = json!({"mode": "fast"});
     }
@@ -215,8 +226,13 @@ async fn scrape(config: Config, args: ScrapeArgs) -> Result<ExitCode> {
         TargetFetcher::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
     let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(24 * 3600));
     let adblock = load_adblock(&config);
-    let scraper = Scraper::new(Arc::new(config), fetcher, robots, adblock);
-    let doc = match scraper.scrape(&request, &CancellationToken::new()).await {
+    let config = Arc::new(config);
+    let browser = Arc::new(AutoBackend::new(config.clone(), adblock.clone()));
+    let scraper = Scraper::new(config, fetcher, robots, adblock).with_browser(browser.clone());
+    let result = scraper.scrape(&request, &CancellationToken::new()).await;
+    // Stop the isolated browser (if one was started) before reporting.
+    browser.shutdown().await;
+    let doc = match result {
         Ok(d) => d,
         Err(e) => return Ok(report_error(&e, args.json)),
     };
@@ -266,7 +282,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
         .await
         .with_context(|| format!("opening database {}", config.storage.database_url))?;
     let config = Arc::new(config);
-    let scraper = Scraper::new(config.clone(), fetcher, robots, adblock);
+    let browser = Arc::new(AutoBackend::new(config.clone(), adblock.clone()));
+    let scraper =
+        Scraper::new(config.clone(), fetcher, robots, adblock).with_browser(browser.clone());
     let state = fc_server::AppState::new(
         config.clone(),
         scraper,
@@ -296,6 +314,7 @@ async fn serve(config: Config) -> Result<ExitCode> {
     });
     // Hourly retention sweep.
     let sweeper = shutdown.clone();
+    let artifacts = state.artifacts.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -305,6 +324,7 @@ async fn serve(config: Config) -> Result<ExitCode> {
                     if let Err(e) = store.purge_expired(fc_core::Clock::now_utc(&fc_core::SystemClock)).await {
                         tracing::warn!(error = %e, "retention sweep failed");
                     }
+                    artifacts.purge_expired().await;
                 }
             }
         }
@@ -321,5 +341,6 @@ async fn serve(config: Config) -> Result<ExitCode> {
         .await
         .context("serving")?;
     let _ = admin_task.await;
+    browser.shutdown().await;
     Ok(ExitCode::SUCCESS)
 }

@@ -51,7 +51,26 @@ CREATE TABLE IF NOT EXISTS scrape_jobs (
     expires_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scrape_jobs_expires ON scrape_jobs (expires_at);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id           TEXT PRIMARY KEY NOT NULL,
+    principal    TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS artifacts_expires ON artifacts (expires_at);
 ";
+
+/// Metadata of a stored artifact (storage class 4: screenshots, PDFs, media).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactMeta {
+    pub id: JobId,
+    pub principal: PrincipalId,
+    pub content_type: String,
+    pub size: u64,
+    pub expires_at: OffsetDateTime,
+}
 
 impl Store {
     /// Open (creating if needed) the database at a `sqlite://path` URL, in WAL mode.
@@ -183,7 +202,7 @@ impl Store {
         }))
     }
 
-    /// Delete rows that expired at or before `now`. Returns how many were removed.
+    /// Delete scrape rows that expired at or before `now`. Returns how many were removed.
     ///
     /// # Errors
     /// Database failures.
@@ -193,6 +212,104 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(result.rows_affected())
+    }
+
+    /// Store an artifact: the bytes go to `blob_dir/<id>` (the ID is an opaque UUID, never a
+    /// caller-supplied name) and the metadata to the database.
+    ///
+    /// # Errors
+    /// Filesystem or database failures.
+    pub async fn put_artifact(
+        &self,
+        blob_dir: &Path,
+        principal: &PrincipalId,
+        content_type: &str,
+        bytes: &[u8],
+        created_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> Result<JobId, StoreError> {
+        let id = JobId::new();
+        tokio::fs::create_dir_all(blob_dir).await?;
+        tokio::fs::write(blob_dir.join(id.to_string()), bytes).await?;
+        sqlx::query(
+            "INSERT INTO artifacts (id, principal, content_type, size, created_at, expires_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id.to_string())
+        .bind(principal.as_str())
+        .bind(content_type)
+        .bind(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+        .bind(created_at.unix_timestamp())
+        .bind(expires_at.unix_timestamp())
+        .execute(&self.pool)
+        .await?;
+        Ok(id)
+    }
+
+    /// Metadata of an unexpired artifact, whoever owns it. Callers must authorize the request
+    /// (owner check or signed URL) before serving the bytes.
+    ///
+    /// # Errors
+    /// Database failures.
+    pub async fn artifact_meta(
+        &self,
+        id: JobId,
+        now: OffsetDateTime,
+    ) -> Result<Option<ArtifactMeta>, StoreError> {
+        let row = sqlx::query(
+            "SELECT principal, content_type, size, expires_at FROM artifacts \
+             WHERE id = ? AND expires_at > ?",
+        )
+        .bind(id.to_string())
+        .bind(now.unix_timestamp())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        Ok(Some(ArtifactMeta {
+            id,
+            principal: PrincipalId::new(row.try_get::<String, _>("principal")?),
+            content_type: row.try_get("content_type")?,
+            size: u64::try_from(row.try_get::<i64, _>("size")?).unwrap_or(0),
+            expires_at: OffsetDateTime::from_unix_timestamp(row.try_get("expires_at")?)
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH),
+        }))
+    }
+
+    /// Read an artifact's bytes from `blob_dir`.
+    ///
+    /// # Errors
+    /// Filesystem failures (including a missing blob).
+    pub async fn artifact_bytes(&self, blob_dir: &Path, id: JobId) -> Result<Vec<u8>, StoreError> {
+        Ok(tokio::fs::read(blob_dir.join(id.to_string())).await?)
+    }
+
+    /// Delete artifacts that expired at or before `now`, rows and blobs. Returns how many.
+    ///
+    /// # Errors
+    /// Database failures. A blob that is already gone is not an error.
+    pub async fn purge_expired_artifacts(
+        &self,
+        blob_dir: &Path,
+        now: OffsetDateTime,
+    ) -> Result<u64, StoreError> {
+        let rows = sqlx::query("SELECT id FROM artifacts WHERE expires_at <= ?")
+            .bind(now.unix_timestamp())
+            .fetch_all(&self.pool)
+            .await?;
+        let mut removed = 0;
+        for row in rows {
+            let id: String = row.try_get("id")?;
+            // IDs come from our own table, but only ever join a UUID-shaped name to the path.
+            if id.parse::<JobId>().is_ok() {
+                let _ = tokio::fs::remove_file(blob_dir.join(&id)).await;
+            }
+            sqlx::query("DELETE FROM artifacts WHERE id = ?")
+                .bind(&id)
+                .execute(&self.pool)
+                .await?;
+            removed += 1;
+        }
+        Ok(removed)
     }
 }
 
@@ -245,6 +362,52 @@ mod tests {
         assert!(rec.zero_data_retention && rec.document.is_none());
 
         assert_eq!(store.purge_expired(t(200)).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn artifacts_round_trip_and_expire_with_their_blobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::in_memory().await.unwrap();
+        let alice = PrincipalId::new("alice");
+        let id = store
+            .put_artifact(
+                dir.path(),
+                &alice,
+                "image/png",
+                b"png-bytes",
+                t(100),
+                t(200),
+            )
+            .await
+            .unwrap();
+        let meta = store.artifact_meta(id, t(150)).await.unwrap().unwrap();
+        assert_eq!(meta.principal, alice);
+        assert_eq!(meta.content_type, "image/png");
+        assert_eq!(meta.size, 9);
+        assert_eq!(
+            store.artifact_bytes(dir.path(), id).await.unwrap(),
+            b"png-bytes"
+        );
+        // The blob's file name is the opaque ID, nothing caller-controlled.
+        assert!(dir.path().join(id.to_string()).exists());
+
+        assert_eq!(store.artifact_meta(id, t(200)).await.unwrap(), None);
+        assert_eq!(
+            store
+                .purge_expired_artifacts(dir.path(), t(150))
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            store
+                .purge_expired_artifacts(dir.path(), t(200))
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(!dir.path().join(id.to_string()).exists());
+        assert_eq!(store.artifact_meta(id, t(150)).await.unwrap(), None);
     }
 
     #[tokio::test]

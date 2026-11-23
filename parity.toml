@@ -4,6 +4,81 @@
 # referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
 # Until an endpoint is actually served, its items stay `missing` with the target milestone.
 
+# --- Phase 3 (M6): the browser engine. Real-Chromium tests are gated
+# (FERROCRAWL_BROWSER_TESTS=1, `just test-gated`).
+
+[[item]]
+pattern = "req:POST /v2/scrape#actions"
+status = "implemented"
+tests = ["fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#actions[].type=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-browser::emulation_headers_and_ad_blocking_apply_per_page"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#actions[].direction=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#actions[].format=*"
+status = "implemented"
+tests = ["fc-browser::pdf_paper_sizes_cover_every_contract_format", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.actions"
+status = "implemented"
+tests = ["fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-server::scrape_screenshots_and_pdfs_are_delivered_as_signed_file_urls"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=screenshot"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::scrape_screenshots_and_pdfs_are_delivered_as_signed_file_urls"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.screenshot"
+status = "implemented"
+tests = ["fc-server::scrape_screenshots_and_pdfs_are_delivered_as_signed_file_urls"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=branding"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.branding"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#waitFor"
+status = "implemented"
+tests = ["fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#mobile"
+status = "implemented"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#location"
+status = "emulated"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page"]
+note = "browser: timezone, locale and geolocation emulation for the country; HTTP engine: Accept-Language. No geo-located egress unless the operator configures a country proxy pool"
+
+[[item]]
+pattern = "req:POST /v2/scrape#profile"
+status = "implemented"
+tests = ["fc-browser::profiles_persist_only_with_save_changes_and_are_separate_per_directory", "fc-scrape::profiles_are_scoped_to_their_principal"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#blockAds"
+status = "implemented"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-scrape::block_ads_applies_cosmetic_filters"]
+note = "network blocking in the browser plus cosmetic filters, from operator-downloaded lists"
+
 # --- Phase 3 (M5): /v2/scrape served. Only items with a passing test are listed; the
 # remaining scrape items fall through to the `missing` patterns below.
 

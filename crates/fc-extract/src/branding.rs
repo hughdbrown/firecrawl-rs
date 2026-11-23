@@ -51,7 +51,8 @@ use serde_json::{Map, Value, json};
 /// luminance. Font families are the first family of each stack, most frequent first. `body` is
 /// the most frequent font size and `h1`–`h3` the largest distinct sizes above it. `baseUnit` is
 /// the largest of 8, 6, 5, 4, 2 px that divides at least 60% of the weighted spacing values,
-/// else the most frequent value. Unknown values are `null`.
+/// else the most frequent value. Unknown values are omitted (shown as `null` above): the pinned
+/// schema has no nullable branding fields.
 #[must_use]
 pub fn branding_from_styles(dump: &Value) -> Value {
     let colors = parse_colors(dump);
@@ -131,7 +132,7 @@ pub fn branding_from_styles(dump: &Value) -> Value {
         .and_then(Value::as_str)
         .map(str::to_owned);
 
-    json!({
+    let mut branding = json!({
         "colorScheme": color_scheme,
         "colors": {
             "primary": primary,
@@ -151,7 +152,9 @@ pub fn branding_from_styles(dump: &Value) -> Value {
             "buttonSecondary": button_styles.next().map(button_json),
         },
         "images": {"logo": logo, "favicon": favicon},
-    })
+    });
+    prune_nulls(&mut branding);
+    branding
 }
 
 /// Items ordered by total weight (descending), ties by first appearance.
@@ -378,6 +381,19 @@ fn font_sizes(dump: &Value) -> Value {
         out.insert("body".to_owned(), Value::String(px(body)));
     }
     Value::Object(out)
+}
+
+/// Drop `null` members recursively: the pinned `branding` schema types every field and has no
+/// nullable ones, so an unknown value is an absent key.
+fn prune_nulls(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(prune_nulls);
+        }
+        Value::Array(items) => items.iter_mut().for_each(prune_nulls),
+        _ => {}
+    }
 }
 
 fn base_unit(dump: &Value) -> Value {

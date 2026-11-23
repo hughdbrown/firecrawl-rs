@@ -140,6 +140,24 @@ impl TargetFetcher {
         &self.inner.policy
     }
 
+    /// Pre-check a URL's host against the egress policy, including its DNS answer, without
+    /// fetching. Used before handing a URL to the browser so callers get a precise
+    /// `URL_BLOCKED`; the egress gateway still enforces on every connection.
+    ///
+    /// # Errors
+    /// `URL_BLOCKED` when the URL or any resolved address is denied. A DNS failure is not an
+    /// error here: the fetch itself will report it.
+    pub async fn precheck(&self, url: &Url) -> FcResult<()> {
+        self.inner.policy.check_url(url)?;
+        if let Some(url::Host::Domain(name)) = url.host()
+            && let Err(ResolveError::Denied(violation)) =
+                self.inner.resolver.resolve_checked(name).await
+        {
+            return Err(violation.into());
+        }
+        Ok(())
+    }
+
     /// The configured default user agent.
     #[must_use]
     pub fn user_agent(&self) -> &str {

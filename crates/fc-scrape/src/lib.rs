@@ -1,7 +1,10 @@
 //! Scrape orchestrator: preflight → policy → robots → fetch → dispatch → extract → formats →
 //! redaction.
 //!
-//! This build (Phase 2) implements the HTTP engine. Options and formats whose milestones have not
+//! Two engines: HTTP (`fc-net`) and the browser (`fc-browser`, only ever behind the enforced
+//! egress boundary). Requests that need a browser (actions, `waitFor`, screenshots, branding,
+//! profiles, `x-engine: browser`) fail with `BROWSER_EGRESS_UNAVAILABLE` when none is available;
+//! they never degrade to an HTTP-only result. Options and formats whose milestones have not
 //! landed are rejected explicitly with `FEATURE_NOT_IMPLEMENTED` naming the field
 //! (`PROMPT.md` §2.15.2); nothing is silently ignored.
 
@@ -11,12 +14,13 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use fc_adblock::AdBlocker;
+use fc_browser::{BrowserBackend, PageSpec, ProfileSpec, RenderRequest, UnavailableBackend};
 use fc_core::config::Config;
 use fc_core::scrape::{
-    AttributeResult, Document, EngineChoice, EngineUsed, Format, Metadata, RedactMode,
-    ScrapeOptions, ScrapeRequest,
+    Action, ActionResults, AttributeResult, Document, EngineChoice, EngineUsed, Format, Metadata,
+    RedactMode, ScrapeOptions, ScrapeRequest,
 };
-use fc_core::{ErrorCode, FcError, FcResult, JobId};
+use fc_core::{ArtifactSink, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId};
 use fc_extract::ExtractOptions;
 use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
 use fc_pii::Entity;
@@ -40,10 +44,13 @@ pub struct Scraper {
     fetcher: TargetFetcher,
     robots: RobotsCache,
     adblock: Option<Arc<AdBlocker>>,
+    browser: Arc<dyn BrowserBackend>,
+    artifacts: Arc<dyn ArtifactSink>,
 }
 
 impl Scraper {
-    /// Build a scraper.
+    /// Build a scraper with no browser (browser-backed requests fail with
+    /// `BROWSER_EGRESS_UNAVAILABLE`) and inline (`data:` URL) artifacts.
     #[must_use]
     pub fn new(
         config: Arc<Config>,
@@ -56,17 +63,54 @@ impl Scraper {
             fetcher,
             robots,
             adblock,
+            browser: Arc::new(UnavailableBackend::new(
+                "no browser engine is configured for this process",
+            )),
+            artifacts: Arc::new(InlineArtifacts),
         }
     }
 
-    /// Scrape one URL.
+    /// Use `browser` for browser-backed requests.
+    #[must_use]
+    pub fn with_browser(mut self, browser: Arc<dyn BrowserBackend>) -> Self {
+        self.browser = browser;
+        self
+    }
+
+    /// Store screenshots and PDFs through `artifacts`.
+    #[must_use]
+    pub fn with_artifacts(mut self, artifacts: Arc<dyn ArtifactSink>) -> Self {
+        self.artifacts = artifacts;
+        self
+    }
+
+    /// The browser backend in use (for readiness reporting and shutdown).
+    #[must_use]
+    pub fn browser(&self) -> &Arc<dyn BrowserBackend> {
+        &self.browser
+    }
+
+    /// Scrape one URL as the local principal.
+    ///
+    /// # Errors
+    /// As [`Scraper::scrape_as`].
+    pub async fn scrape(
+        &self,
+        req: &ScrapeRequest,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
+        self.scrape_as(req, &PrincipalId::local(), cancel).await
+    }
+
+    /// Scrape one URL on behalf of `principal`, who owns any artifact or profile involved.
     ///
     /// # Errors
     /// Validation, policy, robots, network and unsupported-feature errors, each with its
     /// documented code.
-    pub async fn scrape(
+    pub async fn scrape_as(
         &self,
         req: &ScrapeRequest,
+        principal: &PrincipalId,
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
         preflight(&req.options)?;
@@ -84,16 +128,139 @@ impl Scraper {
             }
         }
 
+        if req.options.needs_browser() {
+            return self.browser_scrape(req, principal, &ua, cancel).await;
+        }
+
         let mut fetch = FetchRequest::get(req.url.clone());
         fetch.headers = req.options.headers.clone();
-        fetch.user_agent = Some(ua);
+        fetch.user_agent = Some(ua.clone());
         fetch.accept_language = req.options.location.as_ref().map(accept_language);
         fetch.country = req.options.location.as_ref().map(|l| l.country.clone());
         fetch.proxy = req.options.proxy;
         fetch.skip_tls_verification = req.options.skip_tls_verification;
         fetch.deadline = req.options.timeout;
         let response = self.fetcher.fetch(&fetch, cancel).await?;
-        self.build_document(req, &response)
+        let (mut doc, needs_javascript) = self.build_document(req, &response)?;
+        if needs_javascript && req.options.engine == EngineChoice::Auto {
+            // Opportunistic escalation: the caller did not ask for a browser, so when none is
+            // available the HTTP result is returned with an explicit warning, never silently.
+            match self.browser_scrape(req, principal, &ua, cancel).await {
+                Ok(rendered) => return Ok(rendered),
+                Err(e) if e.code == ErrorCode::BrowserEgressUnavailable => doc.warn(
+                    "This page appears to require JavaScript rendering, but no isolated browser \
+                     is available (BROWSER_EGRESS_UNAVAILABLE), so the content may be incomplete. \
+                     Run `ferrocrawl doctor`.",
+                ),
+                Err(e) => doc.warn(format!(
+                    "This page appears to require JavaScript rendering, but rendering it failed \
+                     ({}: {}); the content may be incomplete.",
+                    e.code.as_str(),
+                    e.message
+                )),
+            }
+        }
+        Ok(doc)
+    }
+
+    /// Render in the isolated browser and build the document from the rendered DOM.
+    async fn browser_scrape(
+        &self,
+        req: &ScrapeRequest,
+        principal: &PrincipalId,
+        user_agent: &str,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
+        let o = &req.options;
+        self.fetcher.precheck(&req.url).await?;
+        let screenshot = o.formats.iter().find_map(|f| match f {
+            Format::Screenshot(spec) => Some(spec.clone()),
+            _ => None,
+        });
+        let request = RenderRequest {
+            url: req.url.clone(),
+            spec: PageSpec {
+                user_agent: Some(user_agent.to_string()),
+                accept_language: o.location.as_ref().map(accept_language),
+                mobile: o.mobile,
+                viewport: None,
+                location: o.location.clone(),
+                headers: o.headers.clone(),
+                block_ads: o.block_ads,
+                skip_tls_verification: o.skip_tls_verification,
+                profile: o.profile.as_ref().map(|p| ProfileSpec {
+                    dir: fc_browser::profile_path(
+                        std::path::Path::new(&self.config.browser.profiles_dir),
+                        principal.as_str(),
+                        &p.name,
+                    ),
+                    save_changes: p.save_changes,
+                }),
+            },
+            wait_for: o.wait_for,
+            timeout: o.timeout,
+            actions: o.actions.clone(),
+            screenshot,
+            style_dump: o.wants("branding"),
+            max_screenshot_pixels: self.config.budgets.max_screenshot_pixels,
+        };
+        let rendered = fc_browser::render(self.browser.as_ref(), &request, cancel).await?;
+        let final_url = url::Url::parse(&rendered.final_url).unwrap_or_else(|_| req.url.clone());
+        let status = rendered.navigation.status;
+        let mut doc = Document {
+            metadata: Metadata {
+                source_url: req.url.to_string(),
+                url: final_url.to_string(),
+                status_code: status,
+                content_type: rendered.navigation.content_type.clone(),
+                provider: Some(EngineUsed::Browser.as_str().to_string()),
+                proxy_used: Some("basic"),
+                cache_state: Some("miss"),
+                scrape_id: Some(JobId::new().to_string()),
+                error: (status >= 400).then(|| http_reason(status).to_string()),
+                ..Metadata::default()
+            },
+            ..Document::default()
+        };
+        if o.wants("rawBase64") {
+            doc.raw_base64 =
+                Some(base64::engine::general_purpose::STANDARD.encode(rendered.html.as_bytes()));
+        }
+        self.html_formats(o, &rendered.html, &final_url, &mut doc)?;
+        if let Some(bytes) = rendered.screenshot {
+            doc.screenshot = Some(
+                self.artifacts
+                    .store(principal, image_type(&bytes), bytes)
+                    .await?,
+            );
+        }
+        if let Some(dump) = &rendered.style_dump {
+            doc.branding = Some(fc_extract::branding_from_styles(dump));
+        }
+        if !o.actions.is_empty() {
+            let mut results = ActionResults {
+                scrapes: rendered.actions.scrapes,
+                javascript_returns: rendered.actions.javascript_returns,
+                ..ActionResults::default()
+            };
+            for bytes in rendered.actions.screenshots {
+                results.screenshots.push(
+                    self.artifacts
+                        .store(principal, image_type(&bytes), bytes)
+                        .await?,
+                );
+            }
+            for bytes in rendered.actions.pdfs {
+                results.pdfs.push(
+                    self.artifacts
+                        .store(principal, "application/pdf", bytes)
+                        .await?,
+                );
+            }
+            doc.actions = Some(results);
+        }
+        redact(o, &mut doc);
+        Ok(doc)
     }
 
     fn user_agent(&self, options: &ScrapeOptions) -> String {
@@ -105,7 +272,13 @@ impl Scraper {
         }
     }
 
-    fn build_document(&self, req: &ScrapeRequest, resp: &FetchedResponse) -> FcResult<Document> {
+    /// Build the document from an HTTP response. The flag reports whether the page looks
+    /// client-rendered (its content probably needs JavaScript).
+    fn build_document(
+        &self,
+        req: &ScrapeRequest,
+        resp: &FetchedResponse,
+    ) -> FcResult<(Document, bool)> {
         let content_type = resp.content_type().map(str::to_string);
         let kind = ContentKind::from_response(content_type.as_deref(), &resp.body);
         let options = &req.options;
@@ -133,8 +306,12 @@ impl Scraper {
         if options.wants("rawBase64") {
             doc.raw_base64 = Some(base64::engine::general_purpose::STANDARD.encode(&resp.body));
         }
+        let mut needs_javascript = false;
         match kind {
-            ContentKind::Html => self.html_formats(req, resp, content_type.as_deref(), &mut doc)?,
+            ContentKind::Html => {
+                let html = fc_extract::decode_html(&resp.body, content_type.as_deref());
+                needs_javascript = self.html_formats(options, &html, &resp.url, &mut doc)?;
+            }
             ContentKind::Text => {
                 let text = fc_extract::decode_html(&resp.body, content_type.as_deref());
                 if options.wants("markdown") {
@@ -171,29 +348,20 @@ impl Scraper {
                 }
             }
         }
-        if let Some(redact) = &options.redact_pii {
-            let entities: Vec<Entity> = redact
-                .entities
-                .iter()
-                .filter_map(|e| Entity::parse(e))
-                .collect();
-            if let Some(md) = doc.markdown.as_mut() {
-                *md = fc_pii::redact(md, &entities, redact.replace_style);
-            }
-        }
-        Ok(doc)
+        redact(options, &mut doc);
+        Ok((doc, needs_javascript))
     }
 
+    /// Fill the HTML-derived formats and metadata. Returns whether the page looks
+    /// client-rendered.
     fn html_formats(
         &self,
-        req: &ScrapeRequest,
-        resp: &FetchedResponse,
-        content_type: Option<&str>,
+        options: &ScrapeOptions,
+        html: &str,
+        page_url: &url::Url,
         doc: &mut Document,
-    ) -> FcResult<()> {
-        let options = &req.options;
-        let html = fc_extract::decode_html(&resp.body, content_type);
-        let analysis = fc_extract::analyze(&html, &resp.url);
+    ) -> FcResult<bool> {
+        let analysis = fc_extract::analyze(html, page_url);
         let meta = analysis.metadata;
         doc.metadata.title = meta.title;
         doc.metadata.description = meta.description;
@@ -202,22 +370,15 @@ impl Scraper {
         doc.metadata.favicon = meta.favicon;
         doc.metadata.extra = meta.extra;
 
-        if options.engine == EngineChoice::Auto
-            && analysis.client_rendered_score >= CLIENT_RENDERED_THRESHOLD
-        {
-            doc.warn(
-                "This page appears to require JavaScript rendering; the browser engine (M6) is not \
-                 available in this build, so the content may be incomplete.",
-            );
-        }
+        let needs_javascript = analysis.client_rendered_score >= CLIENT_RENDERED_THRESHOLD;
 
         let mut exclude = options.exclude_tags.clone();
         if options.block_ads
             && let Some(blocker) = &self.adblock
         {
-            let (classes, ids) = class_and_id_tokens(&html);
+            let (classes, ids) = class_and_id_tokens(html);
             exclude.extend(blocker.hide_selectors(
-                resp.url.as_str(),
+                page_url.as_str(),
                 classes.iter().map(String::as_str),
                 ids.iter().map(String::as_str),
             ));
@@ -232,7 +393,7 @@ impl Scraper {
             options.wants("markdown") || options.wants("html") || options.wants("highlights");
         let cleaned = if needs_clean {
             Some(
-                fc_extract::clean_html(&html, &resp.url, &extract)
+                fc_extract::clean_html(html, page_url, &extract)
                     .map_err(|e| FcError::bad_request(e.to_string()))?,
             )
         } else {
@@ -243,12 +404,12 @@ impl Scraper {
             match format {
                 Format::Markdown => doc.markdown.clone_from(&markdown),
                 Format::Html => doc.html.clone_from(&cleaned),
-                Format::RawHtml => doc.raw_html = Some(html.clone()),
+                Format::RawHtml => doc.raw_html = Some(html.to_string()),
                 Format::Links => doc.links = Some(analysis.links.clone()),
                 Format::Images => doc.images = Some(analysis.images.clone()),
                 Format::Attributes(selectors) => {
                     let results: Vec<AttributeResult> =
-                        fc_extract::extract_attributes(&html, selectors);
+                        fc_extract::extract_attributes(html, selectors);
                     doc.attributes = Some(results);
                 }
                 Format::Highlights(query) => {
@@ -259,11 +420,35 @@ impl Scraper {
                     ));
                 }
                 Format::RawBase64 => {}
-                // Rejected in preflight.
+                // Screenshot and branding are filled by the browser path; the rest are
+                // rejected in preflight.
                 _ => {}
             }
         }
-        Ok(())
+        Ok(needs_javascript)
+    }
+}
+
+/// Apply the requested PII redaction to the Markdown.
+fn redact(options: &ScrapeOptions, doc: &mut Document) {
+    if let Some(redact) = &options.redact_pii {
+        let entities: Vec<Entity> = redact
+            .entities
+            .iter()
+            .filter_map(|e| Entity::parse(e))
+            .collect();
+        if let Some(md) = doc.markdown.as_mut() {
+            *md = fc_pii::redact(md, &entities, redact.replace_style);
+        }
+    }
+}
+
+/// Screenshots are PNG unless a JPEG quality was requested.
+fn image_type(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else {
+        "image/png"
     }
 }
 
@@ -276,7 +461,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
             | Format::Question(_)
             | Format::Product
             | Format::Menu => Some("M11 (LLM features)"),
-            Format::Screenshot(_) | Format::Branding => Some("M6 (browser engine)"),
             Format::ChangeTracking(_) => Some("M8 (change tracking)"),
             Format::Audio | Format::Video => Some("M17 (media)"),
             _ => None,
@@ -289,10 +473,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
         }
     }
     let unbuilt: &[(&str, bool)] = &[
-        ("actions (browser engine, M6)", !o.actions.is_empty()),
-        ("waitFor (browser engine, M6)", !o.wait_for.is_zero()),
-        ("profile (browser engine, M6)", o.profile.is_some()),
-        ("x-engine=browser (M6)", o.engine == EngineChoice::Browser),
         ("lockdown (cache, M8)", o.lockdown),
         ("minAge (cache, M8)", o.min_age.is_some()),
         ("checkPromptInjection (M11)", o.check_prompt_injection),
@@ -300,6 +480,26 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
     ];
     if let Some((name, _)) = unbuilt.iter().find(|(_, set)| *set) {
         return Err(FcError::not_implemented(name));
+    }
+    if o.zero_data_retention {
+        // §2.15.4: features that need the artifact class or a persisted profile are rejected
+        // under ZDR instead of degrading silently.
+        let stores_artifact = o.wants("screenshot")
+            || o.actions
+                .iter()
+                .any(|a| matches!(a, Action::Screenshot(_) | Action::GeneratePdf { .. }));
+        if stores_artifact {
+            return Err(FcError::bad_request(
+                "screenshots and generated PDFs are stored artifacts and are not available with \
+                 zeroDataRetention",
+            ));
+        }
+        if o.profile.as_ref().is_some_and(|p| p.save_changes) {
+            return Err(FcError::bad_request(
+                "profile.saveChanges persists browser state and is not available with \
+                 zeroDataRetention",
+            ));
+        }
     }
     if let Some(redact) = &o.redact_pii {
         if redact.mode != RedactMode::Fast {

@@ -18,6 +18,7 @@ fc-net.workspace = true
 fc-extract.workspace = true
 fc-pii.workspace = true
 fc-adblock.workspace = true
+fc-browser.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true

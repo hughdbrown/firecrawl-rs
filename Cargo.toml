@@ -128,6 +128,7 @@ humantime = "2.4"
 clap = { version = "4.6", features = ["derive", "env"] }
 
 # test
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-lc-rs"] }
 wiremock = "0.6"
 insta = { version = "1.49", features = ["json"] }
 proptest = "1.12"

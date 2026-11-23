@@ -407,6 +407,8 @@ pub struct StorageConfig {
     pub database_url: String,
     pub blob_dir: String,
     pub job_retention_hours: u64,
+    /// Retention of artifacts (screenshots, PDFs, media): storage class 4.
+    pub artifact_retention_hours: u64,
     pub signed_url_ttl_secs: u64,
     /// ZDR async results (class-2 ciphertext) lifetime, §2.15.4.
     pub zdr_result_ttl_secs: u64,
@@ -425,6 +427,7 @@ impl Default for StorageConfig {
             database_url: "sqlite://./data/ferrocrawl.db".into(),
             blob_dir: "./data/blobs".into(),
             job_retention_hours: 24,
+            artifact_retention_hours: 24,
             signed_url_ttl_secs: 3600,
             zdr_result_ttl_secs: 600,
             zdr_agent_result_ttl_secs: 86_400,

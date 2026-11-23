@@ -4,6 +4,7 @@
 //! Where no isolation mechanism exists, [`UnavailableBackend`] makes every browser-backed
 //! request fail with `BROWSER_EGRESS_UNAVAILABLE`; there is no unisolated fallback.
 
+mod auto;
 pub mod cdp;
 mod chromium;
 mod geo;
@@ -11,6 +12,7 @@ pub mod isolation;
 mod page;
 mod render;
 
+pub use auto::AutoBackend;
 pub use chromium::{ChromiumBackend, ChromiumPage};
 pub use isolation::{
     ContainerIsolation, IsolationSettings, detect_runtime, egress_unavailable, profile_path,

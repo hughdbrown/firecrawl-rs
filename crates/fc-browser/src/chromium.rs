@@ -1135,7 +1135,14 @@ impl ChromiumPage {
         if let Some(user_agent) = &self.spec.user_agent {
             let mut params = json!({ "userAgent": user_agent });
             if let Some(language) = &self.spec.accept_language {
-                params["acceptLanguage"] = Value::String(language.clone());
+                // Chromium wants the bare language list and adds the q-values itself.
+                let tags: Vec<&str> = language
+                    .split(',')
+                    .filter_map(|item| item.split(';').next())
+                    .map(str::trim)
+                    .filter(|tag| !tag.is_empty())
+                    .collect();
+                params["acceptLanguage"] = Value::String(tags.join(","));
             }
             s.call("Network.setUserAgentOverride", params).await?;
         }
@@ -1173,5 +1180,52 @@ impl ChromiumPage {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_paper_sizes_cover_every_contract_format() {
+        // The pinned `generatePDF`/`pdf` action enum.
+        for format in [
+            "A0", "A1", "A2", "A3", "A4", "A5", "A6", "Letter", "Legal", "Tabloid", "Ledger",
+        ] {
+            let (w, h) = paper_size(Some(format)).unwrap_or_else(|| panic!("no size for {format}"));
+            assert!(w > 0.0 && h > 0.0);
+        }
+        assert_eq!(paper_size(None), Some((8.5, 11.0)), "Letter is the default");
+        assert_eq!(paper_size(Some("B5")), None);
+        // Each A size halves the previous one's long edge.
+        let a3 = paper_size(Some("A3")).unwrap();
+        let a4 = paper_size(Some("A4")).unwrap();
+        assert!((a3.0 - a4.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn named_keys_and_adblock_types_map() {
+        assert_eq!(named_key("Enter"), Some(("Enter", 13, "\r")));
+        assert_eq!(named_key("F13"), None);
+        assert_eq!(adblock_type("xhr"), "xmlhttprequest");
+        assert_eq!(adblock_type("script"), "script");
+        assert_eq!(adblock_type("manifest"), "other");
+    }
+
+    #[test]
+    fn navigation_errors_map_to_documented_codes() {
+        assert_eq!(
+            navigation_error("net::ERR_ADDRESS_UNREACHABLE").code,
+            ErrorCode::UrlBlocked
+        );
+        assert_eq!(
+            navigation_error("net::ERR_CONNECTION_TIMED_OUT").code,
+            ErrorCode::RequestTimeout
+        );
+        assert_eq!(
+            navigation_error("net::ERR_TUNNEL_CONNECTION_FAILED").code,
+            ErrorCode::BadGateway
+        );
     }
 }

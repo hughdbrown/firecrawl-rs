@@ -5,6 +5,7 @@
 //! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
 
 mod auth;
+mod files;
 mod metrics;
 mod ratelimit;
 
@@ -26,6 +27,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 pub use auth::Authenticator;
+pub use files::Artifacts;
 pub use metrics::Metrics;
 pub use ratelimit::RateLimiter;
 
@@ -39,6 +41,7 @@ pub struct AppState {
     pub auth: Arc<Authenticator>,
     pub limiter: Arc<RateLimiter>,
     pub metrics: Arc<Metrics>,
+    pub artifacts: Artifacts,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -47,13 +50,16 @@ impl AppState {
     /// Assemble state from its parts.
     #[must_use]
     pub fn new(config: Arc<Config>, scraper: Scraper, store: Store, clock: Arc<dyn Clock>) -> Self {
+        let artifacts = Artifacts::new(&config, store.clone(), clock.clone());
         Self {
+            // Scrape artifacts (screenshots, PDFs) go to the artifact storage class.
+            scraper: scraper.with_artifacts(Arc::new(artifacts.clone())),
+            artifacts,
             auth: Arc::new(Authenticator::from_config(&config)),
             limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
             metrics: Arc::new(Metrics::default()),
             shutdown: CancellationToken::new(),
             config,
-            scraper,
             store,
             clock,
         }
@@ -84,7 +90,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn internal(context: &str, err: &dyn std::fmt::Display) -> ApiError {
+pub(crate) fn internal(context: &str, err: &dyn std::fmt::Display) -> ApiError {
     // Internal causes are logged, never returned to clients.
     tracing::error!(error = %err, "{context}");
     ApiError(FcError::internal("Internal Server Error"))
@@ -104,6 +110,8 @@ pub fn router(state: AppState) -> Router {
         .route("/livez", get(livez))
         .route("/health", get(livez))
         .route("/readyz", get(readyz))
+        // Not behind the bearer middleware: a signed URL carries its own authorization.
+        .route("/v2/files/{id}", get(files::serve))
         .merge(api)
         .layer(DefaultBodyLimit::max(state.config.server.max_body_bytes))
         .layer(axum::middleware::from_fn_with_state(
@@ -135,7 +143,8 @@ async fn readyz(State(state): State<AppState>) -> Response {
         "checks": {
             "database": if database { "ok" } else { "failed" },
             "llm": if state.config.llm.enabled { "configured" } else { "disabled" },
-            "browser": "disabled",
+            // Starting the isolated stack is too costly for a readiness probe; `doctor` does it.
+            "browser": if state.config.security.sandbox == "none" { "disabled" } else { "configured" },
         }
     });
     let status = if database {
@@ -180,7 +189,10 @@ async fn scrape(
 ) -> Result<axum::Json<Value>, ApiError> {
     let request = fc_wire::parse_scrape_request(&parse_json(body)?)?;
     let zdr = request.options.zero_data_retention;
-    let doc = state.scraper.scrape(&request, &state.shutdown).await?;
+    let doc = state
+        .scraper
+        .scrape_as(&request, &principal, &state.shutdown)
+        .await?;
     let wire = fc_wire::document_to_wire(&doc);
     let id = doc
         .metadata

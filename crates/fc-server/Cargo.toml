@@ -22,6 +22,9 @@ tokio.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hmac.workspace = true
+serde.workspace = true
+async-trait.workspace = true
 subtle.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -29,6 +32,9 @@ time.workspace = true
 http.workspace = true
 
 [dev-dependencies]
+fc-browser.workspace = true
+tempfile.workspace = true
+url.workspace = true
 fc-testkit.workspace = true
 fc-net.workspace = true
 sha2.workspace = true
