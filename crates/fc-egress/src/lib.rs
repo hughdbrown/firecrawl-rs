@@ -12,6 +12,10 @@
 //! supported. Plain HTTP requests are forwarded with `Connection: close`, so each request gets
 //! its own policy check; a keep-alive connection can't be reused for a different host.
 
+mod forward;
+
+pub use forward::{Forward, serve_forward};
+
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +26,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
+
+pub use fc_policy::EGRESS_REFUSAL_HEADER as REFUSAL_HEADER;
 
 const MAX_HEAD_BYTES: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,6 +51,15 @@ enum Refusal {
 }
 
 impl Refusal {
+    /// Value of the [`REFUSAL_HEADER`] response header for this refusal.
+    fn kind(&self) -> &'static str {
+        match self {
+            Refusal::Malformed => "malformed",
+            Refusal::Policy(_) => "policy",
+            Refusal::Unreachable => "unreachable",
+        }
+    }
+
     fn status_line(&self) -> &'static str {
         match self {
             Refusal::Malformed => "400 Bad Request",
@@ -86,8 +101,9 @@ impl EgressProxy {
             tracing::info!(reason = %refusal, "egress proxy refused a request");
             let body = refusal.to_string();
             let response = format!(
-                "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {}\r\nContent-Type: text/plain\r\n{REFUSAL_HEADER}: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 refusal.status_line(),
+                refusal.kind(),
                 body.len()
             );
             let _ = client.get_mut().write_all(response.as_bytes()).await;

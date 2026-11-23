@@ -1,1 +1,22 @@
-//! Headless Chromium pool, actions, screenshots and emulation.
+//! Headless Chromium for ferrocrawl: pages, actions, screenshots and emulation.
+//!
+//! Chromium only ever runs behind the enforced egress boundary ([`isolation`], ADR 0004).
+//! Where no isolation mechanism exists, [`UnavailableBackend`] makes every browser-backed
+//! request fail with `BROWSER_EGRESS_UNAVAILABLE`; there is no unisolated fallback.
+
+pub mod cdp;
+mod chromium;
+mod geo;
+pub mod isolation;
+mod page;
+mod render;
+
+pub use chromium::{ChromiumBackend, ChromiumPage};
+pub use isolation::{
+    ContainerIsolation, IsolationSettings, detect_runtime, egress_unavailable, profile_path,
+};
+pub use page::{
+    BrowserBackend, FakeBackend, FakePage, Navigation, Page, PageSpec, ProfileSpec,
+    UnavailableBackend,
+};
+pub use render::{ActionOutputs, RenderRequest, Rendered, render};

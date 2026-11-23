@@ -1,0 +1,10 @@
+target
+.git
+.claude
+data
+spec/raw
+tests/compat/**/node_modules
+tests/compat/**/.venv
+*.db
+*.db-shm
+*.db-wal

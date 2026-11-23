@@ -1,0 +1,110 @@
+//! `fc-egress`: the standalone gateway for an isolated browser/sandbox network.
+//!
+//! It runs dual-homed: one interface on the isolated (no-route-out) network, where it serves
+//! the enforcing proxy, and one on an ordinary network, where it serves inbound forwards for
+//! the controller. See `docs/adr/0004-browser-egress.md`.
+
+use std::net::SocketAddr;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use fc_egress::{EgressProxy, Forward, serve_forward};
+use fc_net::{GuardedResolver, SystemLookup};
+use fc_policy::EgressPolicy;
+use ipnet::IpNet;
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "fc-egress",
+    version,
+    about = "Enforcing egress gateway for ferrocrawl"
+)]
+struct Args {
+    /// Address the enforcing proxy listens on (the isolated-network side).
+    #[arg(long, env = "FC_EGRESS_LISTEN", default_value = "0.0.0.0:3128")]
+    listen: SocketAddr,
+    /// Destination ports the proxy allows (comma-separated).
+    #[arg(
+        long,
+        env = "FC_EGRESS_ALLOWED_PORTS",
+        value_delimiter = ',',
+        default_value = "80,443,8080,8443"
+    )]
+    allowed_ports: Vec<u16>,
+    /// CIDRs exempt from the private-network block (comma-separated). Empty by default.
+    #[arg(long, env = "FC_EGRESS_ALLOW_CIDRS", value_delimiter = ',')]
+    allow_cidrs: Vec<IpNet>,
+    /// Disable the private-network block entirely (tests only; never the default).
+    #[arg(long, env = "FC_EGRESS_ALLOW_PRIVATE")]
+    allow_private_networks: bool,
+    /// Inbound forwards, `LISTEN=TARGET` (comma-separated), for controller → browser DevTools.
+    #[arg(long, env = "FC_EGRESS_FORWARDS", value_delimiter = ',')]
+    forward: Vec<Forward>,
+    /// Peers refused by the forwards: the isolated network's CIDRs (comma-separated).
+    #[arg(long, env = "FC_EGRESS_FORWARD_DENY_PEERS", value_delimiter = ',')]
+    forward_deny_peers: Vec<IpNet>,
+}
+
+fn main() -> ExitCode {
+    let args = Args::parse();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("FERROCRAWL_LOG")
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("error: starting the async runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(args)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(args: Args) -> Result<()> {
+    let policy = Arc::new(EgressPolicy::new(
+        !args.allow_private_networks,
+        args.allow_cidrs,
+        args.allowed_ports,
+    ));
+    let resolver = GuardedResolver::new(Arc::new(SystemLookup), policy.clone());
+    let shutdown = CancellationToken::new();
+    for forward in args.forward {
+        let listener = TcpListener::bind(forward.listen)
+            .await
+            .with_context(|| format!("binding forward {}", forward.listen))?;
+        tokio::spawn(serve_forward(
+            listener,
+            forward.target,
+            args.forward_deny_peers.clone(),
+            shutdown.clone(),
+        ));
+    }
+    let listener = TcpListener::bind(args.listen)
+        .await
+        .with_context(|| format!("binding proxy {}", args.listen))?;
+    tracing::info!(listen = %args.listen, "fc-egress proxy ready");
+    let proxy = tokio::spawn(EgressProxy::new(policy, resolver).serve(listener, shutdown.clone()));
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .context("installing the SIGTERM handler")?;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+    shutdown.cancel();
+    let _ = proxy.await;
+    Ok(())
+}

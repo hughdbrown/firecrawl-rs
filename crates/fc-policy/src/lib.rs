@@ -9,7 +9,7 @@ pub mod profile;
 pub mod robots;
 pub mod threat;
 
-pub use egress::{EgressPolicy, PolicyViolation};
+pub use egress::{EGRESS_REFUSAL_HEADER, EgressPolicy, PolicyViolation, same_origin};
 pub use profile::check_scrape_profile;
 pub use robots::{RobotsRules, RobotsVerdict};
 pub use threat::{ThreatPolicy, ThreatVerdict};

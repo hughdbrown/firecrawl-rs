@@ -1,0 +1,521 @@
+//! The enforced browser boundary: Chromium in a container on an isolated network whose only
+//! peer is the `fc-egress` gateway (`PROMPT.md` §1.6, M0b; ADR 0004).
+//!
+//! ```text
+//!   ferrocrawl (host) ──127.0.0.1:published──▶ gateway ──forward──▶ browser:9223 (DevTools)
+//!                                              gateway ◀──proxy───  browser (all page traffic)
+//!                                              gateway ──policy-checked──▶ the internet
+//! ```
+//!
+//! The isolated network is created `--internal`: it has no route out, so a page can reach
+//! nothing but the gateway's proxy, which resolves names itself and validates every address.
+//! There is deliberately no code path that starts Chromium outside this boundary.
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use fc_core::config::Config;
+use fc_core::{ErrorCode, FcError, FcResult};
+use tokio::process::Command;
+use tokio::sync::Mutex;
+
+use crate::cdp::debugger_url;
+
+const PROXY_PORT: u16 = 3128;
+const DEVTOOLS_PORT: u16 = 9223;
+const FORWARD_BASE_PORT: u16 = 9300;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The documented error for browser-backed requests when no isolation mechanism is usable.
+#[must_use]
+pub fn egress_unavailable(reason: &str) -> FcError {
+    FcError::new(
+        ErrorCode::BrowserEgressUnavailable,
+        format!(
+            "browser-backed features are unavailable: {reason}. ferrocrawl only runs Chromium \
+             behind an enforced egress boundary; install and start a container runtime \
+             (Docker, Podman or Colima), build the images with `just images`, then run \
+             `ferrocrawl doctor`"
+        ),
+    )
+}
+
+/// Everything needed to build the isolated stack.
+#[derive(Debug, Clone)]
+pub struct IsolationSettings {
+    /// Container CLI: `docker` or `podman`.
+    pub runtime: String,
+    pub egress_image: String,
+    pub browser_image: String,
+    /// Destination ports the proxy allows.
+    pub allowed_ports: Vec<u16>,
+    /// CIDRs exempt from the private-network block (the operator's `target_allowlist_cidrs`).
+    pub allow_cidrs: Vec<String>,
+    pub block_private_networks: bool,
+    /// Browser slots: slot 0 is the shared incognito browser, the rest serve profiles.
+    pub slots: usize,
+    /// Extra `/etc/hosts` entries for the gateway (tests model DNS answers with these).
+    pub gateway_hosts: Vec<(String, String)>,
+    /// Extra Chromium flags (tests only).
+    pub chromium_extra_args: String,
+    /// Memory limit per browser container, e.g. `2g`.
+    pub browser_memory: String,
+}
+
+impl IsolationSettings {
+    /// Settings from the operator's configuration.
+    #[must_use]
+    pub fn from_config(config: &Config, runtime: &str) -> Self {
+        Self {
+            runtime: runtime.to_string(),
+            egress_image: config.security.egress_image.clone(),
+            browser_image: config.browser.image.clone(),
+            allowed_ports: config.fetch.allowed_ports.clone(),
+            allow_cidrs: config.security.target_allowlist_cidrs.clone(),
+            block_private_networks: config.security.block_private_networks,
+            slots: config.browser.pool_size.max(1) + 1,
+            gateway_hosts: Vec::new(),
+            chromium_extra_args: String::new(),
+            browser_memory: "2g".into(),
+        }
+    }
+}
+
+/// Pick the container runtime the configuration asks for, if it is installed and running.
+///
+/// `sandbox = "auto"` tries Docker then Podman. `none`, and the Linux namespace back ends that
+/// are not built (`nsjail`, `bwrap`), yield `None`: browser features then fail with
+/// `BROWSER_EGRESS_UNAVAILABLE`.
+pub async fn detect_runtime(sandbox: &str) -> Option<String> {
+    let candidates: &[&str] = match sandbox {
+        "auto" => &["docker", "podman"],
+        "docker" => &["docker"],
+        "podman" => &["podman"],
+        _ => &[],
+    };
+    for candidate in candidates {
+        if run(candidate, &["version", "--format", "{{.Server.Version}}"])
+            .await
+            .is_ok()
+        {
+            return Some((*candidate).to_string());
+        }
+    }
+    None
+}
+
+async fn run(bin: &str, args: &[&str]) -> Result<String, String> {
+    let output = tokio::time::timeout(
+        COMMAND_TIMEOUT,
+        Command::new(bin)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| format!("`{bin} {}` timed out", args.first().copied().unwrap_or("")))?
+    .map_err(|e| format!("running `{bin}`: {e}"))?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    } else {
+        Err(format!(
+            "`{bin} {}` failed: {}",
+            args.first().copied().unwrap_or(""),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+#[derive(Debug)]
+struct Stack {
+    network: String,
+    gateway: String,
+    /// The first three octets of the isolated /27 plus its base host number.
+    base: Ipv4Addr,
+    /// Host-side published DevTools port per slot.
+    host_ports: Vec<u16>,
+    browsers: HashMap<usize, String>,
+}
+
+impl Stack {
+    fn ip(&self, host: u8) -> Ipv4Addr {
+        let [a, b, c, d] = self.base.octets();
+        Ipv4Addr::new(a, b, c, d + host)
+    }
+    fn gateway_ip(&self) -> Ipv4Addr {
+        self.ip(2)
+    }
+    fn browser_ip(&self, slot: usize) -> Ipv4Addr {
+        self.ip(3 + u8::try_from(slot).unwrap_or(u8::MAX - 3))
+    }
+}
+
+/// A lazily started isolated stack: one network, one gateway and up to `slots` browsers.
+#[derive(Debug)]
+pub struct ContainerIsolation {
+    settings: IsolationSettings,
+    instance: String,
+    stack: Mutex<Option<Stack>>,
+}
+
+impl ContainerIsolation {
+    /// Create a handle. Nothing is started until the first browser is requested.
+    #[must_use]
+    pub fn new(settings: IsolationSettings) -> Self {
+        let instance = format!("{:08x}", rand::random::<u32>());
+        Self {
+            settings,
+            instance,
+            stack: Mutex::new(None),
+        }
+    }
+
+    /// The runtime CLI in use.
+    #[must_use]
+    pub fn runtime(&self) -> &str {
+        &self.settings.runtime
+    }
+
+    async fn cli(&self, args: &[&str]) -> FcResult<String> {
+        run(&self.settings.runtime, args)
+            .await
+            .map_err(|e| egress_unavailable(&e))
+    }
+
+    async fn ensure_stack(&self, slot: &mut Option<Stack>) -> FcResult<()> {
+        if slot.is_some() {
+            return Ok(());
+        }
+        let s = &self.settings;
+        if s.slots > 24 {
+            return Err(FcError::internal("at most 24 browser slots are supported"));
+        }
+        for image in [&s.egress_image, &s.browser_image] {
+            self.cli(&["image", "inspect", "--format", "{{.Id}}", image])
+                .await
+                .map_err(|_| {
+                    egress_unavailable(&format!("container image `{image}` is not built"))
+                })?;
+        }
+        let network = format!("ferrocrawl-iso-{}", self.instance);
+        let gateway = format!("ferrocrawl-gw-{}", self.instance);
+        let label = format!("ferrocrawl.instance={}", self.instance);
+
+        // An --internal network with a subnet we choose (static addresses need one). Retry on
+        // collisions with existing networks.
+        let mut base = None;
+        let mut last_error = String::new();
+        for _ in 0..12 {
+            let candidate =
+                Ipv4Addr::new(10, 213, rand::random::<u8>(), rand::random::<u8>() & 0xE0);
+            let subnet = format!("{candidate}/27");
+            match run(
+                &s.runtime,
+                &[
+                    "network",
+                    "create",
+                    "--internal",
+                    "--subnet",
+                    &subnet,
+                    "--label",
+                    &label,
+                    &network,
+                ],
+            )
+            .await
+            {
+                Ok(_) => {
+                    base = Some(candidate);
+                    break;
+                }
+                Err(e) => last_error = e,
+            }
+        }
+        let base = base.ok_or_else(|| egress_unavailable(&last_error))?;
+        let mut stack = Stack {
+            network,
+            gateway,
+            base,
+            host_ports: Vec::new(),
+            browsers: HashMap::new(),
+        };
+
+        let forwards: Vec<String> = (0..s.slots)
+            .map(|i| {
+                format!(
+                    "0.0.0.0:{}={}:{DEVTOOLS_PORT}",
+                    usize::from(FORWARD_BASE_PORT) + i,
+                    stack.browser_ip(i)
+                )
+            })
+            .collect();
+        let ports: Vec<String> = s.allowed_ports.iter().map(u16::to_string).collect();
+        let mut args: Vec<String> = vec![
+            "create".into(),
+            "--name".into(),
+            stack.gateway.clone(),
+            "--label".into(),
+            label,
+            "--cap-drop".into(),
+            "ALL".into(),
+            "--security-opt".into(),
+            "no-new-privileges".into(),
+            "--read-only".into(),
+            "-e".into(),
+            format!("FC_EGRESS_LISTEN=0.0.0.0:{PROXY_PORT}"),
+            "-e".into(),
+            format!("FC_EGRESS_ALLOWED_PORTS={}", ports.join(",")),
+            "-e".into(),
+            format!("FC_EGRESS_ALLOW_CIDRS={}", s.allow_cidrs.join(",")),
+            "-e".into(),
+            format!("FC_EGRESS_FORWARDS={}", forwards.join(",")),
+            "-e".into(),
+            format!("FC_EGRESS_FORWARD_DENY_PEERS={base}/27"),
+        ];
+        if !s.block_private_networks {
+            args.extend(["-e".into(), "FC_EGRESS_ALLOW_PRIVATE=true".into()]);
+        }
+        for i in 0..s.slots {
+            args.extend([
+                "-p".into(),
+                format!("127.0.0.1:0:{}", usize::from(FORWARD_BASE_PORT) + i),
+            ]);
+        }
+        for (name, ip) in &s.gateway_hosts {
+            args.extend(["--add-host".into(), format!("{name}:{ip}")]);
+        }
+        args.push(s.egress_image.clone());
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+
+        let started: FcResult<()> = async {
+            self.cli(&arg_refs).await?;
+            let gateway_ip = stack.gateway_ip().to_string();
+            self.cli(&[
+                "network",
+                "connect",
+                "--ip",
+                &gateway_ip,
+                &stack.network,
+                &stack.gateway,
+            ])
+            .await?;
+            self.cli(&["start", &stack.gateway]).await?;
+            for i in 0..s.slots {
+                let container_port = format!("{}/tcp", usize::from(FORWARD_BASE_PORT) + i);
+                let mapping = self.cli(&["port", &stack.gateway, &container_port]).await?;
+                let port = mapping
+                    .lines()
+                    .next()
+                    .and_then(|line| line.rsplit(':').next())
+                    .and_then(|p| p.trim().parse::<u16>().ok())
+                    .ok_or_else(|| egress_unavailable("the gateway published no DevTools port"))?;
+                stack.host_ports.push(port);
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(e) = started {
+            self.remove(&stack).await;
+            return Err(e);
+        }
+        *slot = Some(stack);
+        Ok(())
+    }
+
+    /// Start (or reuse) the browser in `slot` and return its host-side DevTools address.
+    ///
+    /// `profile_dir`, when given, is mounted as Chromium's user-data directory.
+    ///
+    /// # Errors
+    /// `BROWSER_EGRESS_UNAVAILABLE` when the boundary can't be built.
+    pub async fn start_browser(
+        &self,
+        slot: usize,
+        profile_dir: Option<&Path>,
+    ) -> FcResult<SocketAddr> {
+        let mut guard = self.stack.lock().await;
+        self.ensure_stack(&mut guard).await?;
+        let stack = guard
+            .as_mut()
+            .ok_or_else(|| FcError::internal("isolated stack missing after start"))?;
+        let host_port = *stack
+            .host_ports
+            .get(slot)
+            .ok_or_else(|| FcError::internal(format!("browser slot {slot} does not exist")))?;
+        let addr = SocketAddr::from(([127, 0, 0, 1], host_port));
+        if stack.browsers.contains_key(&slot) {
+            if debugger_url(addr).await.is_ok() {
+                return Ok(addr);
+            }
+            // The browser died: replace it.
+            if let Some(name) = stack.browsers.remove(&slot) {
+                let _ = self.cli(&["rm", "-f", &name]).await;
+            }
+        }
+        let name = format!("ferrocrawl-br-{}-{slot}", self.instance);
+        let ip = stack.browser_ip(slot).to_string();
+        let proxy = format!("FC_PROXY=http://{}:{PROXY_PORT}", stack.gateway_ip());
+        let extra = format!(
+            "FC_CHROMIUM_EXTRA_ARGS={}",
+            self.settings.chromium_extra_args
+        );
+        let label = format!("ferrocrawl.instance={}", self.instance);
+        let mut args: Vec<&str> = vec![
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            &name,
+            "--label",
+            &label,
+            "--network",
+            &stack.network,
+            "--ip",
+            &ip,
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--pids-limit",
+            "2048",
+            "--memory",
+            &self.settings.browser_memory,
+            "--shm-size",
+            "1g",
+            "-e",
+            &proxy,
+            "-e",
+            &extra,
+        ];
+        let mount;
+        if let Some(dir) = profile_dir {
+            mount = format!("{}:/data/profile", dir.display());
+            args.extend(["-v", &mount]);
+        }
+        args.push(&self.settings.browser_image);
+        self.cli(&args).await?;
+        stack.browsers.insert(slot, name.clone());
+
+        let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+        loop {
+            if debugger_url(addr).await.is_ok() {
+                return Ok(addr);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let logs = self
+                    .cli(&["logs", "--tail", "20", &name])
+                    .await
+                    .unwrap_or_default();
+                tracing::warn!(%logs, "the isolated browser did not become ready");
+                let _ = self.cli(&["rm", "-f", &name]).await;
+                stack.browsers.remove(&slot);
+                return Err(egress_unavailable("the isolated browser did not start"));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// Stop the browser in `slot` (its container and anything not persisted in a mounted
+    /// profile are discarded).
+    pub async fn stop_browser(&self, slot: usize) {
+        let mut guard = self.stack.lock().await;
+        if let Some(stack) = guard.as_mut()
+            && let Some(name) = stack.browsers.remove(&slot)
+        {
+            let _ = self.cli(&["rm", "-f", &name]).await;
+        }
+    }
+
+    async fn remove(&self, stack: &Stack) {
+        for name in stack.browsers.values() {
+            let _ = self.cli(&["rm", "-f", name]).await;
+        }
+        let _ = self.cli(&["rm", "-f", &stack.gateway]).await;
+        let _ = self.cli(&["network", "rm", &stack.network]).await;
+    }
+
+    /// Stop every container and remove the network.
+    pub async fn shutdown(&self) {
+        let stack = self.stack.lock().await.take();
+        if let Some(stack) = stack {
+            self.remove(&stack).await;
+        }
+    }
+}
+
+impl Drop for ContainerIsolation {
+    /// Best-effort synchronous cleanup so a dropped handle (e.g. a failed test) leaks nothing.
+    fn drop(&mut self) {
+        let Some(stack) = self.stack.get_mut().take() else {
+            return;
+        };
+        let mut names: Vec<String> = stack.browsers.into_values().collect();
+        names.push(stack.gateway);
+        let _ = std::process::Command::new(&self.settings.runtime)
+            .arg("rm")
+            .arg("-f")
+            .args(&names)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        let _ = std::process::Command::new(&self.settings.runtime)
+            .args(["network", "rm", &stack.network])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Where a principal's named profile lives under `profiles_dir`.
+///
+/// Names are caller-controlled, so the path is built from hashes, never from the raw strings.
+#[must_use]
+pub fn profile_path(profiles_dir: &Path, principal: &str, name: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let hex = |s: &str| -> String {
+        Sha256::digest(s.as_bytes())
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    profiles_dir.join(hex(principal)).join(hex(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sandbox_none_and_unbuilt_back_ends_mean_no_runtime() {
+        for sandbox in ["none", "nsjail", "bwrap", "nonsense"] {
+            assert_eq!(detect_runtime(sandbox).await, None, "{sandbox}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_runtime_binary_reports_the_documented_error() {
+        let mut settings =
+            IsolationSettings::from_config(&Config::default(), "definitely-not-a-runtime");
+        settings.slots = 1;
+        let iso = ContainerIsolation::new(settings);
+        let err = iso.start_browser(0, None).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::BrowserEgressUnavailable);
+        assert_eq!(err.code.as_str(), "BROWSER_EGRESS_UNAVAILABLE");
+    }
+
+    #[test]
+    fn profile_paths_are_scoped_per_principal_and_never_contain_raw_names() {
+        let root = Path::new("/p");
+        let a = profile_path(root, "alice", "../../etc");
+        let b = profile_path(root, "bob", "../../etc");
+        assert_ne!(a, b);
+        assert!(a.starts_with(root));
+        assert!(!a.to_string_lossy().contains(".."));
+        assert_eq!(a, profile_path(root, "alice", "../../etc"));
+    }
+}

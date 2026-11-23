@@ -58,6 +58,8 @@ pub enum ErrorCode {
     ServiceUnavailable,
     /// 504: upstream timed out.
     GatewayTimeout,
+    /// 503 (ferrocrawl): no enforced egress boundary is available for the browser (M0b).
+    BrowserEgressUnavailable,
 }
 
 impl ErrorCode {
@@ -84,7 +86,7 @@ impl ErrorCode {
             Internal => 500,
             FeatureNotImplemented => 501,
             BadGateway => 502,
-            ServiceUnavailable => 503,
+            ServiceUnavailable | BrowserEgressUnavailable => 503,
             GatewayTimeout => 504,
         }
     }
@@ -118,6 +120,7 @@ impl ErrorCode {
             BadGateway => "BAD_GATEWAY",
             ServiceUnavailable => "SERVICE_UNAVAILABLE",
             GatewayTimeout => "GATEWAY_TIMEOUT",
+            BrowserEgressUnavailable => "BROWSER_EGRESS_UNAVAILABLE",
         }
     }
 

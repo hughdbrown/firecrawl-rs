@@ -14,6 +14,10 @@ use ipnet::IpNet;
 use url::{Host, Url};
 
 /// Why a destination or request was refused.
+/// Response header the egress proxy sets on its own refusals (`policy`, `unreachable`,
+/// `malformed`), so a client can tell a proxy refusal from an origin's 403/502.
+pub const EGRESS_REFUSAL_HEADER: &str = "X-Ferrocrawl-Egress-Refusal";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PolicyViolation {
     #[error("scheme `{0}` is not allowed (only http and https)")]

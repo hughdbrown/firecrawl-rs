@@ -156,6 +156,8 @@ pub struct SecurityConfig {
     pub target_allowlist_cidrs: Vec<String>,
     pub sandbox: String,
     pub egress_proxy_bind: SocketAddr,
+    /// Container image holding the `fc-egress` gateway (built by `just images`).
+    pub egress_image: String,
 }
 
 impl Default for SecurityConfig {
@@ -169,6 +171,7 @@ impl Default for SecurityConfig {
             target_allowlist_cidrs: Vec::new(),
             sandbox: "auto".into(),
             egress_proxy_bind: SocketAddr::from(([127, 0, 0, 1], 3128)),
+            egress_image: "ferrocrawl-egress:latest".into(),
         }
     }
 }
@@ -245,6 +248,8 @@ pub struct BrowserConfig {
     pub executable: String,
     pub pool_size: usize,
     pub profiles_dir: String,
+    /// Container image holding headless Chromium (built by `just images`).
+    pub image: String,
 }
 
 impl Default for BrowserConfig {
@@ -253,6 +258,7 @@ impl Default for BrowserConfig {
             executable: String::new(),
             pool_size: 4,
             profiles_dir: "./data/profiles".into(),
+            image: "ferrocrawl-browser:latest".into(),
         }
     }
 }

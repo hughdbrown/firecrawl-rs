@@ -137,7 +137,12 @@ serve config="ferrocrawl.toml":
 run *args:
     cargo {{cargo_config}} run --locked -p ferrocrawl -- {{args}}
 
-# Build the container images.
+# Build the isolation images the browser engine needs (fc-egress gateway + headless Chromium).
+images:
+    docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
+    docker build -t ferrocrawl-browser:latest deploy/browser
+
+# Build the compose stack's images.
 docker-build: _require-compose
     docker compose -f {{compose_file}} build
 
