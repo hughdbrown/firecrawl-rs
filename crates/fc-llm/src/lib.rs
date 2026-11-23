@@ -10,7 +10,7 @@
 //! | Scrape formats | [`json_format`], [`summarize`], [`answer_question`], [`product_format`], [`menu_format`] |
 //! | Scrape options | [`clean_content`] (`onlyCleanContent`), [`check_prompt_injection`], [`redact_pii`] |
 //! | Crawl `prompt` / params-preview | [`derive_crawl_params`] |
-//! | `/v2/extract` core | [`extract`] |
+//! | `/v2/extract` core | [`extract()`] |
 //! | Structured output primitive | [`generate_structured`] |
 //! | Merging on its own | [`merge_fragments`] |
 //! | Tests in other crates | [`testing::ScriptedLlm`] |
