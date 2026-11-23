@@ -9,7 +9,7 @@
 | 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
 | 5. Search + LLM features | M10, M11 | LLM library integrated; API wiring pending |
-| 6. Documents, parse, media | M7, M17 | not started |
+| 6. Documents, parse, media | M7, M17 | M7 library integrated (2026-11-23); API/CLI wiring next |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | not started |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
@@ -406,3 +406,27 @@ isolation and the `shared_cache` partition, redaction re-application on a hit, s
 option divergence, per-principal bounds and `new`/`changed`/`same`/`removed` tracking that
 survives a restart. Gated browser/SDK runs were not repeated for this HTTP-only integration;
 Phase 3 evidence remains above. No R1 release or tag is claimed.
+
+### M7 library checkpoint (2026-11-23; Phase 6 wiring pending)
+
+Reviewed and integrated `wt-docparse`'s `fc-docparse` library: detection and parsing of
+PDF (glyph positions → reading-order layout heuristics, with OCR fallback for image-only
+pages), DOCX/DOCM and PPTX/PPTM (ZIP + XML), XLSX/XLSM/XLSB/XLS (`calamine`, behind used-area
+and expansion checks), ODT/ODP/ODS (ZIP + XML), legacy DOC/PPT (compound file + the published
+binary record structures), RTF, EPUB/HTML (through `fc-extract`), CSV/TXT/Markdown, and raster
+images (PNG, JPEG, JPEG 2000, TIFF, GIF, BMP, WebP, AVIF) to Markdown plus per-page Markdown and
+typed `blocks` for PDFs. Every parse is synchronous, network-free and bounded by `ParseLimits`
+(input size, PDF pages, inflated archive bytes and entry count, image pixels, spreadsheet cells,
+nesting depth); ZIP entries inflate through counting readers; a `CancelFlag` stops between pages,
+sheets and archive entries; the only child process is the optional `tesseract` engine, run without
+a shell. A `xtask gen-doc-fixtures` target regenerates the licensed-clean document corpus under
+`fixtures/docs/`, consumed by the `corpus` and `dump` integration tests.
+
+The library is integrated but **not yet wired** into `fc-scrape` (the `parsers` option and
+document content-type routing) or the `/v2/parse` and `/v2/parse/formats` endpoints; that wiring
+is the remaining M7 work. No `/v2/parse` or `parsers` item is marked implemented by this
+integration.
+
+Verification: `cargo check --workspace --all-targets --locked` passes after reconciling the
+lock; `cargo nextest run -p fc-docparse --locked --no-tests=fail` passes all 45 docparse tests,
+including the generated-corpus test. The full workspace suite was re-run after the merge.
