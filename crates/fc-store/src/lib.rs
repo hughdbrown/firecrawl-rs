@@ -8,10 +8,16 @@
 
 mod jobs;
 mod past_urls;
+mod sealed;
 mod source_cache;
+mod work;
 
 pub use past_urls::KnownUrl;
 pub use source_cache::{CachedSource, ContentSnapshot};
+pub use work::{
+    Aliased, Created, Delivery, Enqueued, Fence, Idempotency, JobCounts, JobError, JobLimits,
+    JobView, NewJob, NewWork, PageRead, StoredWebhook, WorkItem, WorkState, WorkTx,
+};
 
 use std::path::Path;
 use std::str::FromStr;
@@ -36,6 +42,14 @@ pub enum StoreError {
     UnknownTable(String),
     #[error("invalid job state or field: {0}")]
     InvalidJob(String),
+    /// The caller's lease lapsed, the job was cancelled, or another worker took it over.
+    #[error("the job lease is no longer held")]
+    LeaseLost,
+    /// The in-memory key of a zero-data-retention job is gone (the process restarted).
+    #[error("the encryption key of this zero-data-retention job is gone")]
+    KeyLost,
+    #[error("sealing a zero-data-retention payload failed")]
+    Seal,
 }
 
 /// A stored scrape job.
@@ -52,6 +66,8 @@ pub struct StoredScrape {
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: SqlitePool,
+    /// Keys of zero-data-retention jobs. Memory only, never persisted.
+    keys: sealed::KeyRing,
 }
 
 const SCHEMA: &str = "
@@ -147,6 +163,7 @@ impl Store {
             past_urls::SCHEMA,
             source_cache::SCHEMA,
             jobs::SCHEMA,
+            work::SCHEMA,
         ]
         .into_iter()
         .flat_map(|schema| schema.split(';'))
@@ -155,7 +172,10 @@ impl Store {
         {
             sqlx::query(statement).execute(&pool).await?;
         }
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            keys: sealed::KeyRing::default(),
+        })
     }
 
     /// Whether the database answers a trivial query (readiness probe).

@@ -1573,6 +1573,8 @@ dependencies = [
 name = "fc-store"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
  "fc-core",
  "serde_json",
  "sqlx",
@@ -1580,6 +1582,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
