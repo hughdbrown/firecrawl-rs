@@ -41,6 +41,9 @@ fn metadata_to_wire(meta: &Metadata) -> Value {
         m.insert("proxyUsed".into(), Value::String(proxy.into()));
     }
     m.insert("creditsUsed".into(), json!(0));
+    if let Some(tokens) = meta.tokens_used {
+        m.insert("tokensUsed".into(), json!(tokens));
+    }
     m.insert(
         "error".into(),
         meta.error

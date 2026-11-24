@@ -1740,12 +1740,14 @@ dependencies = [
  "fc-browser",
  "fc-core",
  "fc-extract",
+ "fc-llm",
  "fc-net",
  "fc-pii",
  "fc-policy",
  "fc-store",
  "fc-testkit",
  "fc-wire",
+ "futures",
  "http",
  "scraper",
  "serde_json",
@@ -1757,6 +1759,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "wiremock",
 ]
 
 [[package]]

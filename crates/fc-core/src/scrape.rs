@@ -392,6 +392,8 @@ pub struct Metadata {
     pub cached_at: Option<String>,
     pub scrape_id: Option<String>,
     pub proxy_used: Option<&'static str>,
+    /// LLM tokens this request used, when it used a model.
+    pub tokens_used: Option<u64>,
     /// Every other `<meta>` name/property → content(s), passed through.
     pub extra: BTreeMap<String, Value>,
 }

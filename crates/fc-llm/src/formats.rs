@@ -5,14 +5,14 @@
 //! are the caller's own page URL, never something the model wrote.
 
 use fc_core::scrape::JsonSpec;
-use futures::StreamExt;
+use futures::FutureExt as _;
 use serde_json::{Value, json};
 
 use crate::chunk::{chunk_text, estimate_tokens};
 use crate::client::{ChatMessage, FinishReason, LlmClient, Usage};
 use crate::error::LlmError;
 use crate::extract::{ExtractSpec, Extraction, SourceDoc, extract};
-use crate::outcome::{Outcome, with_deadline};
+use crate::outcome::{Outcome, in_order, with_deadline};
 use crate::prompt::{DATA_RULES, system_message, user_message};
 use crate::schema::{CompiledSchema, Nav, RefPolicy};
 use crate::settings::LlmSettings;
@@ -66,17 +66,17 @@ async fn map_chunks(
     settings: &LlmSettings,
     usage: &mut Usage,
 ) -> Result<Vec<String>, LlmError> {
-    let results: Vec<_> = futures::stream::iter(chunks.iter())
+    let work = chunks
+        .iter()
         .map(|chunk| {
             let messages: Vec<ChatMessage> = vec![
                 system_message(rules),
                 user_message(instructions, &[(label, chunk)]),
             ];
-            generate_text(client, messages, settings)
+            generate_text(client, messages, settings).boxed()
         })
-        .buffered(settings.chunk_concurrency.max(1))
-        .collect()
-        .await;
+        .collect();
+    let results = in_order(work, settings.chunk_concurrency).await;
     let mut texts = Vec::with_capacity(results.len());
     for result in results {
         let generated = result?;

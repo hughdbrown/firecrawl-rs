@@ -146,6 +146,10 @@ impl WireScrapeOptions {
                 return Err(FcError::not_implemented(field));
             }
         }
+        let json_flag = self.formats.iter().flatten().any(|format| {
+            format.get("type").and_then(Value::as_str) == Some("json")
+                && format.get("checkPromptInjection") == Some(&Value::Bool(true))
+        });
         if let Some(formats) = self.formats {
             o.formats = formats.iter().map(parse_format).collect::<FcResult<_>>()?;
             if o.formats.is_empty() {
@@ -210,7 +214,8 @@ impl WireScrapeOptions {
         if o.lockdown && self.max_age.is_none() {
             o.max_age = Duration::from_millis(2 * 365 * 24 * 3600 * 1000);
         }
-        o.check_prompt_injection = self.check_prompt_injection.unwrap_or(false);
+        // The deprecated per-format flag of `json` is merged into the top-level option.
+        o.check_prompt_injection = self.check_prompt_injection.unwrap_or(false) || json_flag;
         o.redact_pii = match self.redact_pii {
             None | Some(Value::Bool(false)) | Some(Value::Null) => None,
             Some(Value::Bool(true)) => Some(RedactPii::default()),
@@ -374,7 +379,7 @@ pub fn parse_format(value: &Value) -> FcResult<Format> {
             Format::Attributes(parsed)
         }
         "json" | "extract" => Format::Json(JsonSpec {
-            schema: map.get("schema").cloned(),
+            schema: map.get("schema").filter(|v| !v.is_null()).cloned(),
             prompt: str_field(map, "prompt").map(str::to_string),
         }),
         "changeTracking" => {
@@ -393,7 +398,7 @@ pub fn parse_format(value: &Value) -> FcResult<Format> {
             };
             Format::ChangeTracking(ChangeTrackingSpec {
                 modes,
-                schema: map.get("schema").cloned(),
+                schema: map.get("schema").filter(|v| !v.is_null()).cloned(),
                 prompt: str_field(map, "prompt").map(str::to_string),
                 tag: str_field(map, "tag").map(str::to_string),
             })
@@ -673,6 +678,21 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
         assert!(err.message.contains("auditMetadata"));
+    }
+
+    #[test]
+    fn json_format_flag_merges_and_null_schema_is_absent() {
+        let req = parse_scrape_request(&json!({
+            "url": "a.com",
+            "formats": [{"type": "json", "schema": null, "prompt": "p",
+                         "checkPromptInjection": true}]
+        }))
+        .unwrap();
+        assert!(req.options.check_prompt_injection);
+        let Format::Json(spec) = &req.options.formats[0] else {
+            panic!("json format expected");
+        };
+        assert_eq!(spec.schema, None);
     }
 
     #[test]

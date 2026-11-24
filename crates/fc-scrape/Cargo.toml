@@ -16,6 +16,7 @@ fc-core.workspace = true
 fc-policy.workspace = true
 fc-net.workspace = true
 fc-extract.workspace = true
+fc-llm.workspace = true
 fc-pii.workspace = true
 fc-adblock.workspace = true
 fc-browser.workspace = true
@@ -33,9 +34,11 @@ bytes.workspace = true
 http.workspace = true
 time.workspace = true
 async-trait.workspace = true
+futures.workspace = true
 
 [dev-dependencies]
 fc-testkit.workspace = true
 fc-wire.workspace = true
 axum.workspace = true
 tempfile.workspace = true
+wiremock.workspace = true

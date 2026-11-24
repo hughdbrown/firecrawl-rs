@@ -27,9 +27,9 @@ def main():
     try:
         client.scrape(target, formats=["summary"])
     except Exception as exc:  # noqa: BLE001 - the SDK raises its own error types
-        assert "not implemented" in str(exc).lower(), exc
+        assert "llm" in str(exc).lower(), exc
     else:
-        raise AssertionError("an unbuilt format must fail explicitly, not succeed")
+        raise AssertionError("a format that needs a model must fail explicitly without one")
 
     mapped = client.map(target, sitemap="skip", search="next", limit=1)
     assert len(mapped.links) == 1, mapped

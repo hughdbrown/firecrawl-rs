@@ -21,13 +21,14 @@
 //! returns an error instead of partially redacted text.
 
 use fc_core::scrape::{RedactMode, RedactPii, ReplaceStyle};
-use futures::StreamExt;
+use futures::FutureExt as _;
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::chunk::{chunk_text, estimate_tokens};
 use crate::client::{LlmClient, Usage};
 use crate::error::LlmError;
-use crate::outcome::{Outcome, with_deadline};
+use crate::outcome::{Outcome, in_order, with_deadline};
 use crate::prompt::{DATA_RULES, system_message, user_message};
 use crate::settings::LlmSettings;
 use crate::structured::generate_structured;
@@ -199,18 +200,28 @@ pub async fn detect_pii(
     let validate = move |value: Value| parse_entities(value, wanted_ref);
     let (schema, instructions, validate) = (&schema, instructions.as_str(), &validate);
     let scan = async {
-        let results: Vec<_> = futures::stream::iter(chunks.iter())
-            .map(|chunk| async move {
-                let messages = vec![
-                    system_message(RULES),
-                    user_message(instructions, &[("CONTENT", chunk.text)]),
-                ];
-                generate_structured(client, messages, "pii_entities", schema, settings, validate)
+        let work = chunks
+            .iter()
+            .map(|chunk| {
+                async move {
+                    let messages = vec![
+                        system_message(RULES),
+                        user_message(instructions, &[("CONTENT", chunk.text)]),
+                    ];
+                    generate_structured(
+                        client,
+                        messages,
+                        "pii_entities",
+                        schema,
+                        settings,
+                        validate,
+                    )
                     .await
+                }
+                .boxed()
             })
-            .buffered(settings.chunk_concurrency.max(1))
-            .collect()
-            .await;
+            .collect();
+        let results = in_order(work, settings.chunk_concurrency).await;
         let mut usage = Usage::default();
         let mut found: Vec<(String, PiiEntity)> = Vec::new();
         for result in results {
@@ -230,10 +241,11 @@ pub async fn detect_pii(
     for (needle, entity) in &found {
         let before = spans.len();
         spans.extend(
-            text.match_indices(needle.as_str())
-                .map(|(start, matched)| PiiSpan {
+            locate(text, needle)
+                .into_iter()
+                .map(|(start, end)| PiiSpan {
                     start,
-                    end: start + matched.len(),
+                    end,
                     entity: *entity,
                 }),
         );
@@ -252,6 +264,41 @@ pub async fn detect_pii(
         warnings,
         usage,
     })
+}
+
+/// Every occurrence of `needle` in `text`. Models tend to undo Markdown escapes (`a\\_b`) and to
+/// join wrapped lines, so a needle with no verbatim occurrence is matched again allowing both.
+fn locate(text: &str, needle: &str) -> Vec<(usize, usize)> {
+    let exact: Vec<(usize, usize)> = text
+        .match_indices(needle)
+        .map(|(start, found)| (start, start + found.len()))
+        .collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    let words: Vec<String> = needle
+        .split_whitespace()
+        .map(|word| {
+            word.chars()
+                .filter(|c| *c != '\\')
+                .fold(String::new(), |mut pattern, c| {
+                    if c.is_ascii_punctuation() {
+                        pattern.push_str(r"\\?");
+                    }
+                    pattern.push_str(&regex::escape(&c.to_string()));
+                    pattern
+                })
+        })
+        .collect();
+    Regex::new(&words.join(r"\s+"))
+        .map(|pattern| {
+            pattern
+                .find_iter(text)
+                .filter(|found| !found.is_empty())
+                .map(|found| (found.start(), found.end()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Sort spans and merge overlapping ones (the earlier span's entity names the merged span).
@@ -346,6 +393,22 @@ pub async fn redact_pii(
 mod tests {
     use super::*;
     use crate::testing::ScriptedLlm;
+
+    #[test]
+    fn items_are_found_despite_escapes_and_line_wraps() {
+        let text = r"Mail ada\_l@example.com or Ada
+Lovelace. A (b) c.";
+        let at = |needle: &str| -> Vec<&str> {
+            locate(text, needle)
+                .into_iter()
+                .map(|(start, end)| &text[start..end])
+                .collect()
+        };
+        assert_eq!(at("ada_l@example.com"), [r"ada\_l@example.com"]);
+        assert_eq!(at("Ada Lovelace"), ["Ada\nLovelace"]);
+        assert_eq!(at("(b)"), ["(b)"]);
+        assert!(at("Charles").is_empty());
+    }
 
     const TEXT: &str = "Contact Ada Lovelace at ada@example.com or visit 12 Analytical Way. \
         Ada Lovelace founded Acme.";

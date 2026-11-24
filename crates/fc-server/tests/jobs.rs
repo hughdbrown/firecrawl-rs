@@ -502,8 +502,8 @@ async fn requests_a_job_cannot_honor_are_rejected_before_creation() {
         (
             "/v2/crawl",
             json!({"url": url, "scrapeOptions": {"formats": ["summary"]}}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
+            503,
+            "SERVICE_UNAVAILABLE",
         ),
         (
             "/v2/crawl",

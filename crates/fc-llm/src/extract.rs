@@ -5,14 +5,14 @@
 //! This module never fetches anything. Callers resolve and scrape URLs first (with their own
 //! egress policy) and pass the resulting text in as [`SourceDoc`]s; what comes back is data.
 
-use futures::StreamExt;
+use futures::FutureExt as _;
 use serde_json::{Value, json};
 
 use crate::chunk::{Chunk, chunk_text, estimate_tokens};
 use crate::client::{LlmClient, Usage};
 use crate::error::LlmError;
 use crate::merge::{Conflict, Fragment, Provenance, SourceRef, merge_fragments};
-use crate::outcome::with_deadline;
+use crate::outcome::{in_order, with_deadline};
 use crate::prompt::{system_message, user_message};
 use crate::schema::{CompiledSchema, prune_nulls, rebase_local_refs};
 use crate::settings::LlmSettings;
@@ -303,11 +303,12 @@ async fn run(
     }
 
     let envelope = &envelope;
-    let results: Vec<Result<JobResult, LlmError>> = futures::stream::iter(jobs.iter())
-        .map(|job| run_job(client, job, spec, schema, envelope, settings))
-        .buffered(settings.chunk_concurrency.max(1))
-        .collect()
-        .await;
+    let work = jobs
+        .iter()
+        .map(|job| run_job(client, job, spec, schema, envelope, settings).boxed())
+        .collect();
+    let results: Vec<Result<JobResult, LlmError>> =
+        in_order(work, settings.chunk_concurrency).await;
 
     let mut usage = Usage::default();
     let mut fragments = Vec::new();

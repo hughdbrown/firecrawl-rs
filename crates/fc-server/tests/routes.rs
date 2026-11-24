@@ -222,8 +222,8 @@ async fn errors_use_the_documented_shape_and_codes() {
         ),
         (
             json!({"url": "https://example.com", "formats": ["summary"]}),
-            StatusCode::NOT_IMPLEMENTED,
-            "FEATURE_NOT_IMPLEMENTED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SERVICE_UNAVAILABLE",
         ),
     ];
     for (req, expected, code) in cases {

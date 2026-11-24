@@ -1,5 +1,5 @@
 //! Scrape orchestrator: preflight → policy → robots → fetch → dispatch → extract → formats →
-//! redaction.
+//! injection check, cleaning, redaction and LLM formats ((`llm`)).
 //!
 //! Two engines: HTTP (`fc-net`) and the browser (`fc-browser`, only ever behind the enforced
 //! egress boundary). Requests that need a browser (actions, `waitFor`, screenshots, branding,
@@ -8,6 +8,7 @@
 //! landed are rejected explicitly with `FEATURE_NOT_IMPLEMENTED` naming the field
 //! (`PROMPT.md` §2.15.2); nothing is silently ignored.
 
+mod llm;
 mod locale;
 mod source_cache;
 
@@ -21,14 +22,14 @@ use fc_browser::{BrowserBackend, PageSpec, ProfileSpec, RenderRequest, Unavailab
 use fc_core::Clock;
 use fc_core::config::Config;
 use fc_core::scrape::{
-    Action, ActionResults, AttributeResult, ChangeTrackingMode, ChangeTrackingResult,
-    ChangeTrackingSpec, Discovery, Document, EngineChoice, EngineUsed, Format, Metadata,
-    RedactMode, ScrapeOptions, ScrapeRequest,
+    Action, ActionResults, AttributeResult, Discovery, Document, EngineChoice, EngineUsed, Format,
+    Metadata, RedactMode, ScrapeOptions, ScrapeRequest,
 };
 use fc_core::{
     ArtifactSink, EffectMarker, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId,
 };
 use fc_extract::ExtractOptions;
+use fc_llm::LlmRuntime;
 use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
 use fc_pii::Entity;
 use fc_policy::RobotsVerdict;
@@ -86,6 +87,7 @@ pub struct Scraper {
     clock: Arc<dyn Clock>,
     source_cache: Option<Arc<dyn SourceCache>>,
     changes: Option<Arc<dyn ChangeHistory>>,
+    llm: Option<LlmRuntime>,
 }
 
 impl Scraper {
@@ -110,6 +112,7 @@ impl Scraper {
             clock: Arc::new(fc_core::SystemClock),
             source_cache: None,
             changes: None,
+            llm: None,
         }
     }
 
@@ -146,6 +149,19 @@ impl Scraper {
     pub fn with_change_history(mut self, history: Arc<dyn ChangeHistory>) -> Self {
         self.changes = Some(history);
         self
+    }
+
+    /// Use `llm` for LLM-backed formats and options. Without it they are rejected.
+    #[must_use]
+    pub fn with_llm(mut self, llm: LlmRuntime) -> Self {
+        self.llm = Some(llm);
+        self
+    }
+
+    /// The LLM runtime, when one is configured.
+    #[must_use]
+    pub fn llm(&self) -> Option<&LlmRuntime> {
+        self.llm.as_ref()
     }
 
     /// Share the guarded fetcher with another service using the same resolver and policy.
@@ -200,7 +216,8 @@ impl Scraper {
     /// `FEATURE_NOT_IMPLEMENTED`, `SECURITY_PROFILE_FORBIDDEN` or a validation error.
     pub fn check_options(&self, options: &ScrapeOptions) -> FcResult<()> {
         preflight(options)?;
-        check_scrape_profile(&self.config.security, options)
+        check_scrape_profile(&self.config.security, options)?;
+        llm::check(self.llm.as_ref(), options)
     }
 
     /// Scrape one URL in a given context (see [`ScrapeContext`]).
@@ -215,6 +232,29 @@ impl Scraper {
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
         self.check_options(&req.options)?;
+        let doc = self
+            .source_document(&llm::with_markdown(req), principal, context, cancel)
+            .await?;
+        // Nothing is held here: no browser page, no fetch permit, no transaction.
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(FcError::new(
+                ErrorCode::Conflict,
+                "the request was cancelled",
+            )),
+            finished = self.finish(principal, req, doc) => finished,
+        }
+    }
+
+    /// Fetch, render or load from the cache, and build the document before any privacy
+    /// transformation or model work ([`Scraper::finish`]).
+    async fn source_document(
+        &self,
+        req: &ScrapeRequest,
+        principal: &PrincipalId,
+        context: &ScrapeContext,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
         self.fetcher.policy().check_url(&req.url)?;
 
         let ua = self.user_agent(&req.options);
@@ -271,12 +311,9 @@ impl Scraper {
         }
 
         if o.needs_browser() {
-            let mut doc = self
+            return self
                 .browser_scrape(req, principal, &ua, context, cancel)
-                .await?;
-            self.apply_change_tracking(principal, req, &mut doc).await?;
-            redact(o, &mut doc);
-            return Ok(doc);
+                .await;
         }
 
         let mut fetch = FetchRequest::get(req.url.clone());
@@ -348,8 +385,6 @@ impl Scraper {
                 }
             };
         }
-        self.apply_change_tracking(principal, req, &mut doc).await?;
-        redact(o, &mut doc);
         Ok(doc)
     }
 
@@ -387,87 +422,8 @@ impl Scraper {
         doc.metadata.cache_state = Some("hit");
         doc.metadata.cached_at = Some(rfc3339(source.created_at));
         doc.metadata.scrape_id = Some(JobId::new().to_string());
-        // The hit re-applies the requested privacy transformations exactly as a miss would.
-        redact(&req.options, &mut doc);
+        // `finish` re-applies the requested privacy transformations exactly as on a miss.
         Ok(doc)
-    }
-
-    /// Fill `changeTracking` for a `changeTracking`-format request and record the snapshot.
-    /// Runs on the unredacted Markdown so history is stable across redaction variants.
-    async fn apply_change_tracking(
-        &self,
-        principal: &PrincipalId,
-        req: &ScrapeRequest,
-        doc: &mut Document,
-    ) -> FcResult<()> {
-        let Some(spec) = req
-            .options
-            .formats
-            .iter()
-            .find_map(|f| match f {
-                Format::ChangeTracking(spec) => Some(spec.clone()),
-                _ => None,
-            })
-            .map(|spec: ChangeTrackingSpec| spec)
-        else {
-            return Ok(());
-        };
-        let Some(history) = &self.changes else {
-            return Err(FcError::not_implemented(
-                "changeTracking — requires the persistent change history; no storage is \
-                 configured for this process",
-            ));
-        };
-        let status = doc.metadata.status_code;
-        // `removed` is reported only on positive evidence (404/410). A timeout, 5xx, block or
-        // policy failure is an error, never `removed`; other statuses carry no comparison.
-        if !(200..300).contains(&status) && !matches!(status, 404 | 410) {
-            return Ok(());
-        }
-        let markdown = doc.markdown.clone().unwrap_or_default();
-        let hash = content_hash(&markdown);
-        let url =
-            normalized_url(&Url::parse(&doc.metadata.url).unwrap_or_else(|_| req.url.clone()));
-        let tag = spec.tag.clone().unwrap_or_default();
-        let previous = history.previous(principal, &url, &tag).await?;
-        let now = self.clock.now_utc();
-        if (200..300).contains(&status) {
-            history
-                .record(
-                    principal,
-                    &url,
-                    &tag,
-                    &fc_store::ContentSnapshot {
-                        content_hash: hash.clone(),
-                        markdown: markdown.clone(),
-                        scraped_at: now,
-                    },
-                )
-                .await?;
-        }
-        let change_status = match &previous {
-            None => "new",
-            Some(_) if status == 404 || status == 410 => "removed",
-            Some(prev) if prev.content_hash == hash => "same",
-            Some(_) => "changed",
-        };
-        let diff = if change_status == "changed"
-            && spec.modes.contains(&ChangeTrackingMode::GitDiff)
-            && let Some(prev) = &previous
-        {
-            Some(git_diff(&prev.markdown, &markdown))
-        } else {
-            None
-        };
-        doc.change_tracking = Some(ChangeTrackingResult {
-            previous_scrape_at: previous.map(|p| rfc3339(p.scraped_at)),
-            change_status,
-            // Discoverability ("hidden") needs the link graph, which lands with crawl jobs (M9).
-            visibility: "visible",
-            diff: diff.map(serde_json::Value::String),
-            json: None,
-        });
-        Ok(())
     }
 
     /// Render in the isolated browser and build the document from the rendered DOM.
@@ -741,20 +697,6 @@ impl Scraper {
     }
 }
 
-/// Apply the requested PII redaction to the Markdown.
-fn redact(options: &ScrapeOptions, doc: &mut Document) {
-    if let Some(redact) = &options.redact_pii {
-        let entities: Vec<Entity> = redact
-            .entities
-            .iter()
-            .filter_map(|e| Entity::parse(e))
-            .collect();
-        if let Some(md) = doc.markdown.as_mut() {
-            *md = fc_pii::redact(md, &entities, redact.replace_style);
-        }
-    }
-}
-
 /// RFC 3339 timestamp (the contract's shape for `cachedAt` / `previousScrapeAt`).
 fn rfc3339(at: time::OffsetDateTime) -> String {
     at.format(&time::format_description::well_known::Rfc3339)
@@ -772,20 +714,7 @@ fn image_type(bytes: &[u8]) -> &'static str {
 
 /// Explicitly reject options and formats whose milestones have not landed.
 fn preflight(o: &ScrapeOptions) -> FcResult<()> {
-    if let Some(spec) = o.formats.iter().find_map(|f| match f {
-        Format::ChangeTracking(spec) => Some(spec),
-        _ => None,
-    }) {
-        if spec.modes.contains(&ChangeTrackingMode::Json) {
-            return Err(FcError::not_implemented(
-                "changeTracking modes.json (field-level comparison needs the model, M11)",
-            ));
-        }
-        if spec.schema.is_some() || spec.prompt.is_some() {
-            return Err(FcError::not_implemented(
-                "changeTracking schema/prompt (json mode, M11)",
-            ));
-        }
+    if o.wants("changeTracking") {
         if !o.formats.iter().any(|f| matches!(f, Format::Markdown)) {
             return Err(FcError::bad_request(
                 "changeTracking compares Markdown and requires the markdown format",
@@ -800,11 +729,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
     }
     for format in &o.formats {
         let milestone = match format {
-            Format::Summary
-            | Format::Json(_)
-            | Format::Question(_)
-            | Format::Product
-            | Format::Menu => Some("M11 (LLM features)"),
             Format::Audio | Format::Video => Some("M17 (media)"),
             _ => None,
         };
@@ -814,13 +738,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
                 format.name()
             )));
         }
-    }
-    let unbuilt: &[(&str, bool)] = &[
-        ("checkPromptInjection (M11)", o.check_prompt_injection),
-        ("onlyCleanContent (M11)", o.only_clean_content),
-    ];
-    if let Some((name, _)) = unbuilt.iter().find(|(_, set)| *set) {
-        return Err(FcError::not_implemented(name));
     }
     if o.zero_data_retention {
         // §2.15.4: features that need the artifact class or a persisted profile are rejected
@@ -843,18 +760,15 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
         }
     }
     if let Some(redact) = &o.redact_pii {
-        if redact.mode != RedactMode::Fast {
-            return Err(FcError::not_implemented(
-                "redactPII mode accurate/aggressive (model-based, M11); use {\"mode\": \"fast\"}",
-            ));
-        }
-        if let Some(bad) = redact
-            .entities
-            .iter()
-            .find(|e| Entity::parse(e).is_some_and(|ent| !ent.pattern_detectable()))
+        if redact.mode == RedactMode::Fast
+            && let Some(bad) = redact
+                .entities
+                .iter()
+                .find(|e| Entity::parse(e).is_some_and(|ent| !ent.pattern_detectable()))
         {
             return Err(FcError::not_implemented(&format!(
-                "redactPII entity {bad} in fast mode (needs the model, M11)"
+                "redactPII entity {bad} in fast mode (patterns can't detect it; use accurate or \
+                 aggressive)"
             )));
         }
         if let Some(bad) = redact.entities.iter().find(|e| Entity::parse(e).is_none()) {
@@ -945,17 +859,17 @@ fn http_reason(status: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fc_core::scrape::{JsonSpec, RedactPii};
+    use fc_core::scrape::RedactPii;
 
     #[test]
     fn preflight_rejects_unbuilt_features_by_name() {
         let o = ScrapeOptions {
-            formats: vec![Format::Json(JsonSpec::default())],
+            formats: vec![Format::Video],
             ..ScrapeOptions::default()
         };
         let err = preflight(&o).unwrap_err();
         assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
-        assert!(err.message.contains("formats.json"));
+        assert!(err.message.contains("formats.video"));
         let o = ScrapeOptions {
             lockdown: true,
             ..ScrapeOptions::default()
@@ -980,18 +894,6 @@ mod tests {
             "formats": ["markdown", {"type": "changeTracking", "modes": ["git-diff"]}]
         }));
         assert!(preflight(&o).is_ok());
-        // json mode, schema and prompt need the model (M11).
-        for body in [
-            serde_json::json!({"url": "https://example.com",
-                "formats": ["markdown", {"type": "changeTracking", "modes": ["json"]}]}),
-            serde_json::json!({"url": "https://example.com",
-                "formats": ["markdown", {"type": "changeTracking", "schema": {}}]}),
-            serde_json::json!({"url": "https://example.com",
-                "formats": ["markdown", {"type": "changeTracking", "prompt": "p"}]}),
-        ] {
-            let err = preflight(&tracking(body.clone())).unwrap_err();
-            assert_eq!(err.code, ErrorCode::FeatureNotImplemented, "{err:?}");
-        }
         // Markdown is required, and class-3 history is unavailable under ZDR.
         let missing_md = tracking(serde_json::json!({
             "url": "https://example.com",
@@ -1013,14 +915,6 @@ mod tests {
 
     #[test]
     fn redaction_modes() {
-        let accurate = ScrapeOptions {
-            redact_pii: Some(RedactPii::default()),
-            ..ScrapeOptions::default()
-        };
-        assert_eq!(
-            preflight(&accurate).unwrap_err().code,
-            ErrorCode::FeatureNotImplemented
-        );
         let fast = RedactPii {
             mode: RedactMode::Fast,
             ..RedactPii::default()

@@ -20,8 +20,8 @@ assert.ok(doc.markdown.includes("Menu"), "onlyMainContent=false keeps the nav");
 
 await assert.rejects(
   () => client.scrape(target, { formats: ["summary"] }),
-  (err) => /not implemented/i.test(String(err?.message ?? err)),
-  "an unbuilt format must fail explicitly",
+  (err) => /llm/i.test(String(err?.message ?? err)),
+  "a format that needs a model must fail explicitly without one",
 );
 
 const mapped = await client.map(target, { sitemap: "skip", search: "next", limit: 1 });

@@ -21,13 +21,14 @@
 use std::sync::OnceLock;
 
 use fc_core::{ErrorCode, FcError};
-use futures::StreamExt;
+use futures::FutureExt as _;
 use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::chunk::{chunk_text, estimate_tokens};
 use crate::client::{LlmClient, Usage};
 use crate::error::LlmError;
+use crate::outcome::in_order;
 use crate::prompt::{DATA_RULES, system_message, user_message};
 use crate::settings::LlmSettings;
 use crate::structured::generate_structured;
@@ -308,24 +309,29 @@ pub async fn check_prompt_injection(
                 ));
             }
             let schema = &schema;
-            let scan = futures::stream::iter(chunks.iter().take(scanned))
-                .map(|chunk| async move {
-                    let messages = vec![
-                        system_message(RULES),
-                        user_message(INSTRUCTIONS, &[("CONTENT", chunk.text)]),
-                    ];
-                    generate_structured(
-                        client,
-                        messages,
-                        "injection_verdict",
-                        schema,
-                        settings,
-                        &parse_classification,
-                    )
-                    .await
+            let work = chunks
+                .iter()
+                .take(scanned)
+                .map(|chunk| {
+                    async move {
+                        let messages = vec![
+                            system_message(RULES),
+                            user_message(INSTRUCTIONS, &[("CONTENT", chunk.text)]),
+                        ];
+                        generate_structured(
+                            client,
+                            messages,
+                            "injection_verdict",
+                            schema,
+                            settings,
+                            &parse_classification,
+                        )
+                        .await
+                    }
+                    .boxed()
                 })
-                .buffered(settings.chunk_concurrency.max(1))
-                .collect::<Vec<Result<_, LlmError>>>();
+                .collect();
+            let scan = in_order::<Result<_, LlmError>>(work, settings.chunk_concurrency);
             let results = match settings.deadline {
                 Some(deadline) => tokio::time::timeout(deadline, scan).await.ok(),
                 None => Some(scan.await),

@@ -2,6 +2,9 @@
 
 use std::future::Future;
 
+use futures::StreamExt as _;
+use futures::future::BoxFuture;
+
 use crate::client::Usage;
 use crate::error::LlmError;
 use crate::settings::LlmSettings;
@@ -34,4 +37,13 @@ pub(crate) async fn with_deadline<T>(
                 )))
             }),
     }
+}
+
+/// Run `work` with at most `width` in flight, keeping order. The futures are boxed up front
+/// (not mapped lazily in the stream) so that the operations built on this are `Send`.
+pub(crate) async fn in_order<T>(work: Vec<BoxFuture<'_, T>>, width: usize) -> Vec<T> {
+    futures::stream::iter(work)
+        .buffered(width.max(1))
+        .collect()
+        .await
 }

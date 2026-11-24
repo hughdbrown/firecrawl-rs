@@ -7,6 +7,7 @@
 //! both unknown IDs and IDs owned by someone else, so callers can't probe for existence.
 
 mod jobs;
+mod operator;
 mod past_urls;
 mod sealed;
 mod search;
@@ -174,6 +175,13 @@ impl Store {
         .flat_map(|schema| schema.split(';'))
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        {
+            sqlx::query(statement).execute(&pool).await?;
+        }
+        for statement in operator::SCHEMA
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         {
             sqlx::query(statement).execute(&pool).await?;
         }

@@ -236,7 +236,9 @@ async fn fast_redaction_and_unbuilt_options() {
             .scrape(&request(body.clone()), &CancellationToken::new())
             .await
             .unwrap_err();
-        assert_eq!(err.code, ErrorCode::FeatureNotImplemented, "{body}");
+        // No model is configured: the feature is named and nothing is fetched half-way.
+        assert_eq!(err.code, ErrorCode::ServiceUnavailable, "{body}");
+        assert!(err.message.contains("llm.enabled"), "{}", err.message);
     }
     // lockdown is cache-only (M8): with no cache configured it is always a miss, never a fetch.
     let err = scraper
