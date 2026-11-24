@@ -1,4 +1,4 @@
-"""Compat check: the pinned firecrawl-py SDK scrapes through ferrocrawl (base URL changed only).
+"""Compat check: the pinned firecrawl-py SDK works through ferrocrawl (base URL changed only).
 
 Usage: uv run --locked python -I compat_scrape.py <ferrocrawl-base-url> <target-url>
 """
@@ -35,7 +35,23 @@ def main():
     assert len(mapped.links) == 1, mapped
     assert mapped.links[0].url.endswith("/next"), mapped
 
-    print("python sdk scrape/map: ok")
+    # The SDK's own polling and paging loops.
+    job = client.crawl(target, limit=5, sitemap="skip", crawl_entire_domain=True, poll_interval=1)
+    assert job.status == "completed", job
+    assert sorted(d.metadata.title for d in job.data) == ["Compat Page", "Next Page"], job.data
+    errors = client.get_crawl_errors(job.id)
+    assert errors.errors == [] and errors.robots_blocked == [], errors
+    assert client.cancel_crawl(job.id) is False, "a finished crawl cannot be cancelled"
+    assert client.get_active_crawls().crawls == []
+
+    batch = client.batch_scrape([target, target], formats=["markdown"], poll_interval=1)
+    assert batch.status == "completed" and len(batch.data) == 2, batch
+    assert all("Served through ferrocrawl" in d.markdown for d in batch.data), batch.data
+    started = client.start_batch_scrape(["http://", target], idempotency_key="compat-py")
+    again = client.start_batch_scrape(["http://", target], idempotency_key="compat-py")
+    assert started.id == again.id and started.invalid_urls == ["http://"], (started, again)
+
+    print("python sdk scrape/map/crawl/batch: ok")
 
 
 if __name__ == "__main__":

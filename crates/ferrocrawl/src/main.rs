@@ -374,6 +374,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
         Arc::new(fc_core::SystemClock),
     );
 
+    let webhooks =
+        fc_net::WebhookClient::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
+
     let public = tokio::net::TcpListener::bind(config.server.bind)
         .await
         .with_context(|| format!("binding {}", config.server.bind))?;
@@ -421,6 +424,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
         }
     });
 
+    let (jobs, jobs_shutdown) = (state.jobs.clone(), shutdown.clone());
+    let jobs_task = tokio::spawn(async move { jobs.run(webhooks, jobs_shutdown).await });
+
     let admin_shutdown = shutdown.clone();
     let admin_task = tokio::spawn(
         axum::serve(admin, fc_server::admin_router(state.clone()))
@@ -432,6 +438,8 @@ async fn serve(config: Config) -> Result<ExitCode> {
         .await
         .context("serving")?;
     let _ = admin_task.await;
+    // Running jobs stop and go back to the queue before the browser goes away.
+    let _ = jobs_task.await;
     browser.shutdown().await;
     Ok(ExitCode::SUCCESS)
 }

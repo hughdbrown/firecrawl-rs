@@ -1564,7 +1564,9 @@ dependencies = [
  "fc-browser",
  "fc-core",
  "fc-crawl",
+ "fc-jobs",
  "fc-net",
+ "fc-policy",
  "fc-scrape",
  "fc-store",
  "fc-testkit",
@@ -1583,6 +1585,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]

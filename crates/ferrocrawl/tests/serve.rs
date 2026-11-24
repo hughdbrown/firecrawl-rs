@@ -80,8 +80,14 @@ async fn start(fixture_port: u16) -> Server {
 }
 
 async fn fixture() -> FixtureServer {
-    FixtureServer::start(Router::new().route("/page", get(|| async { axum::response::Html(PAGE) })))
-        .await
+    const NEXT: &str = "<html><head><title>Next Page</title></head><body><main><h1>Next</h1>\
+<p>The second page.</p></main></body></html>";
+    FixtureServer::start(
+        Router::new()
+            .route("/page", get(|| async { axum::response::Html(PAGE) }))
+            .route("/next", get(|| async { axum::response::Html(NEXT) })),
+    )
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -139,11 +145,11 @@ fn run_sdk(mut command: Command, base: &str, target: &str) {
     );
 }
 
-/// The pinned official SDKs scrape and map through ferrocrawl with only the base URL changed.
+/// The pinned official SDKs scrape, map, crawl and batch through ferrocrawl with only the base URL changed.
 /// Gated: needs `uv`, `node` and the installed pinned packages (`just test-compat`).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires uv/node and pinned SDKs; run with `just test-compat`"]
-async fn pinned_sdks_scrape_and_map_through_ferrocrawl() {
+async fn pinned_sdks_scrape_map_crawl_and_batch_through_ferrocrawl() {
     let site = fixture().await;
     let server = start(site.port()).await;
     let target = site.url("/page").to_string();
