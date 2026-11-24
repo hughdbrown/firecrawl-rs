@@ -279,6 +279,10 @@ async fn searxng_redirects_to_another_site_are_refused() {
         .await
         .unwrap_err();
     assert!(err.message.contains("redirected"), "{err}");
+    assert!(
+        elsewhere.received_requests().await.unwrap().is_empty(),
+        "the query was sent to the other site"
+    );
 }
 
 #[tokio::test]

@@ -28,6 +28,16 @@ const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 /// necessarily naming it.
 const FORMAT_REJECTION_STATUSES: &[u16] = &[400, 422, 501];
 
+/// A client for `endpoint`, whether or not its model is set.
+pub(crate) fn transport_client(
+    endpoint: &Endpoint,
+    user_agent: &str,
+    timeout: Duration,
+) -> Result<ServiceClient, LlmError> {
+    ServiceClient::new(&endpoint.base_url, user_agent, timeout)
+        .map_err(|error| LlmError::Config(format!("[{}] {}", endpoint.role.key(), error.message)))
+}
+
 fn service(
     endpoint: &Endpoint,
     user_agent: &str,
@@ -39,8 +49,7 @@ fn service(
             endpoint.role.key()
         )));
     }
-    ServiceClient::new(&endpoint.base_url, user_agent, timeout)
-        .map_err(|error| LlmError::Config(format!("[{}] {}", endpoint.role.key(), error.message)))
+    transport_client(endpoint, user_agent, timeout)
 }
 
 fn transport_error(error: reqwest::Error) -> LlmError {
@@ -62,7 +71,26 @@ async fn post_json(
     let url = service
         .endpoint(path)
         .map_err(|error| LlmError::Config(error.message))?;
-    let mut request = service.http().post(url).json(body);
+    send(service.http().post(url).json(body), api_key).await
+}
+
+/// GET `path` and parse its JSON body.
+pub(crate) async fn get_json(
+    service: &ServiceClient,
+    path: &str,
+    api_key: &str,
+) -> Result<Value, LlmError> {
+    let url = service
+        .endpoint(path)
+        .map_err(|error| LlmError::Config(error.message))?;
+    let (status, body) = send(service.http().get(url), api_key).await?;
+    parse_body(status, &body)
+}
+
+async fn send(
+    mut request: reqwest::RequestBuilder,
+    api_key: &str,
+) -> Result<(u16, Vec<u8>), LlmError> {
     if !api_key.is_empty() {
         request = request.bearer_auth(api_key);
     }

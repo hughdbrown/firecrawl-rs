@@ -50,17 +50,16 @@ impl Default for LlmSettings {
 }
 
 impl LlmSettings {
-    /// Settings from `[llm]`, with the budgets the configuration does not expose at their
-    /// defaults.
+    /// Settings from `[llm]`.
     #[must_use]
     pub fn from_config(config: &LlmConfig) -> Self {
         Self {
             max_context_tokens: config.max_context_tokens,
-            max_output_tokens: 4096,
+            max_output_tokens: config.max_output_tokens,
             max_repair_attempts: config.max_repair_attempts,
-            max_chunks: 32,
-            chunk_concurrency: 4,
-            deadline: Some(Duration::from_secs(300)),
+            max_chunks: config.max_chunks,
+            chunk_concurrency: config.chunk_concurrency,
+            deadline: Some(Duration::from_secs(config.deadline_secs)),
             temperature: 0.0,
             structured_mode: StructuredMode::Auto,
             ref_policy: RefPolicy::local_only(),

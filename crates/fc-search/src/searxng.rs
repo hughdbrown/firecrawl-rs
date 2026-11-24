@@ -14,7 +14,6 @@ use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;
-use url::Url;
 
 use crate::locale;
 
@@ -154,8 +153,8 @@ impl Searxng {
             tracing::debug!(error = %e.without_url(), "SearXNG request failed");
             unusable("the SearXNG server did not answer")
         })?;
-        let origin = |u: &Url| u.origin();
-        if origin(response.url()) != origin(self.service.base()) {
+        // The service client follows redirects within the service only; this one led elsewhere.
+        if response.status().is_redirection() {
             return Err(unusable("SearXNG redirected to another site"));
         }
         let status = response.status().as_u16();

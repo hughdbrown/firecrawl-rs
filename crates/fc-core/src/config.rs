@@ -220,6 +220,8 @@ pub struct BudgetConfig {
     pub max_batch_urls: usize,
     pub max_sitemap_depth: usize,
     pub max_sitemap_urls: usize,
+    /// Pages one `/v2/extract` job may read.
+    pub max_extract_urls: usize,
 }
 
 impl Default for BudgetConfig {
@@ -240,6 +242,7 @@ impl Default for BudgetConfig {
             max_batch_urls: 1000,
             max_sitemap_depth: 4,
             max_sitemap_urls: 100_000,
+            max_extract_urls: 50,
         }
     }
 }
@@ -423,6 +426,19 @@ pub struct LlmConfig {
     pub zdr_safe: bool,
     pub max_repair_attempts: u32,
     pub max_context_tokens: usize,
+    /// Output token cap per model call.
+    pub max_output_tokens: u32,
+    /// Most content chunks one scrape format may send to the model.
+    pub max_chunks: usize,
+    /// Most content chunks one `/v2/extract` job may send to the model.
+    pub max_extract_chunks: usize,
+    /// Chunk calls one operation issues at once (`budgets.max_llm_concurrency` still caps the
+    /// whole process).
+    pub chunk_concurrency: usize,
+    /// Seconds one model call may take.
+    pub request_timeout_secs: u64,
+    /// Seconds of total inference time one scrape (or params preview) may use.
+    pub deadline_secs: u64,
     pub agent_models: BTreeMap<String, ModelRef>,
     pub embeddings: ModelRef,
 }
@@ -437,6 +453,12 @@ impl Default for LlmConfig {
             zdr_safe: false,
             max_repair_attempts: 1,
             max_context_tokens: 16_000,
+            max_output_tokens: 4096,
+            max_chunks: 32,
+            max_extract_chunks: 128,
+            chunk_concurrency: 4,
+            request_timeout_secs: 300,
+            deadline_secs: 300,
             agent_models: BTreeMap::new(),
             embeddings: ModelRef::default(),
         }
@@ -710,6 +732,24 @@ impl Config {
             ));
         }
         errors.extend(self.search.validate());
+        let l = &self.llm;
+        for (key, zero) in [
+            ("llm.max_context_tokens", l.max_context_tokens == 0),
+            ("llm.max_output_tokens", l.max_output_tokens == 0),
+            ("llm.max_chunks", l.max_chunks == 0),
+            ("llm.max_extract_chunks", l.max_extract_chunks == 0),
+            ("llm.chunk_concurrency", l.chunk_concurrency == 0),
+            ("llm.request_timeout_secs", l.request_timeout_secs == 0),
+            ("llm.deadline_secs", l.deadline_secs == 0),
+            (
+                "budgets.max_extract_urls",
+                self.budgets.max_extract_urls == 0,
+            ),
+        ] {
+            if zero {
+                errors.push(ConfigError::new(key, "must be greater than zero"));
+            }
+        }
         if !self.server.public_base_url.starts_with("http://")
             && !self.server.public_base_url.starts_with("https://")
         {
@@ -855,6 +895,28 @@ mod tests {
         );
         assert_eq!(Config::default().log.level, LogLevel::Warn);
         assert!(toml::from_str::<Config>("[log]\nlevel = \"loud\"\n").is_err());
+    }
+
+    #[test]
+    fn llm_budgets_must_be_positive() {
+        let cfg: Config = toml::from_str(
+            "[llm]\nmax_chunks = 0\ndeadline_secs = 0\n[budgets]\nmax_extract_urls = 0\n",
+        )
+        .unwrap();
+        let keys: Vec<_> = cfg
+            .validate()
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "llm.max_chunks",
+                "llm.deadline_secs",
+                "budgets.max_extract_urls"
+            ]
+        );
     }
 
     #[test]

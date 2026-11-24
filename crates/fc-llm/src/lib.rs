@@ -5,6 +5,7 @@
 //! | Need | Use |
 //! |---|---|
 //! | Which endpoint a request uses; ZDR approval | [`resolve_default`], [`resolve_agent`], [`resolve_embeddings`], [`ZdrApprovals`] |
+//! | The shared client, limits and approvals | [`LlmRuntime`] |
 //! | Talk to an endpoint | [`OpenAiClient`], [`OpenAiEmbeddings`] (both over `fc_net::ServiceClient`) |
 //! | Cap concurrency, meter tokens | [`LlmLimiter`] + [`Limited`], [`UsageMeter`] + [`Metered`] |
 //! | Scrape formats | [`json_format`], [`summarize`], [`answer_question`], [`product_format`], [`menu_format`] |
@@ -17,20 +18,18 @@
 //!
 //! # Typical wiring
 //!
-//! ```ignore
-//! let endpoint = fc_llm::resolve_default(&config.llm);
-//! if request.zero_data_retention {
-//!     approvals.require([&endpoint])?;          // before any fetch
-//! }
-//! let client = Limited::new(OpenAiClient::new(&endpoint, user_agent, timeout)?, limiter.clone());
-//! let settings = LlmSettings::from_config(&config.llm);
+//! [`LlmRuntime`] is built once at startup and shared; it applies the process-wide concurrency
+//! limit, retries, accounting and ZDR approvals to every caller:
 //!
-//! if options.check_prompt_injection {
-//!     let report = check_prompt_injection(Some(&client), &markdown, &settings).await;
-//!     if let Some(warning) = report.into_result()? { document.warn(warning); }   // 403 on detection
+//! ```ignore
+//! let load = ZdrApprovals::load(&config.llm, &ledger);     // persist load.ledger
+//! let runtime = LlmRuntime::from_config(&config, load.approvals)?;
+//! if request.zero_data_retention {
+//!     runtime.require_zdr(&runtime.endpoint())?;           // before any fetch
 //! }
-//! let summary = summarize(&client, &markdown, &settings).await?;
-//! document.summary = Some(summary.value);
+//! let meter = UsageMeter::new();
+//! let client = runtime.client(&meter);
+//! let summary = summarize(&client, &markdown, &runtime.settings()).await?;
 //! ```
 //!
 //! # Prompt-injection posture
@@ -54,7 +53,9 @@ pub mod merge;
 pub mod openai;
 pub mod outcome;
 pub mod pii;
+pub mod probe;
 pub mod prompt;
+pub mod runtime;
 pub mod schema;
 pub mod settings;
 pub mod structured;
@@ -86,6 +87,8 @@ pub use merge::{Candidate, Conflict, Fragment, Merged, Provenance, SourceRef, me
 pub use openai::{OpenAiClient, OpenAiEmbeddings};
 pub use outcome::Outcome;
 pub use pii::{PiiEntity, PiiSpan, apply_redactions, detect_pii, merge_spans, redact_pii};
+pub use probe::list_models;
+pub use runtime::LlmRuntime;
 pub use schema::{CompiledSchema, RefPolicy};
 pub use settings::{LlmSettings, StructuredMode};
 pub use structured::{Structured, generate_structured, generate_text, parse_json_output};

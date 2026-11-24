@@ -102,10 +102,11 @@ impl From<LlmError> for FcError {
             LlmError::Http { .. }
             | LlmError::ResponseFormatUnsupported { .. }
             | LlmError::MalformedResponse(_) => FcError::new(ErrorCode::BadGateway, message),
-            LlmError::NonConforming { .. } => FcError::new(ErrorCode::Unprocessable, message),
-            LlmError::InvalidSchema(_) | LlmError::InvalidRequest(_) => {
-                FcError::bad_request(message)
+            // The documented 422 covers both an invalid schema and a non-conforming result.
+            LlmError::NonConforming { .. } | LlmError::InvalidSchema(_) => {
+                FcError::new(ErrorCode::Unprocessable, message)
             }
+            LlmError::InvalidRequest(_) => FcError::bad_request(message),
             LlmError::Budget(_) => FcError::new(ErrorCode::PayloadTooLarge, message),
             LlmError::ZdrNotApproved(_) => FcError::bad_request(message)
                 .with_details(serde_json::json!({ "code": "zdr_endpoint_not_approved" })),
@@ -138,7 +139,7 @@ mod tests {
                 },
                 422,
             ),
-            (LlmError::InvalidSchema("remote $ref".into()), 400),
+            (LlmError::InvalidSchema("remote $ref".into()), 422),
             (LlmError::InvalidRequest("question too long".into()), 400),
             (LlmError::Budget("too many chunks".into()), 413),
             (LlmError::ZdrNotApproved("llm".into()), 400),
