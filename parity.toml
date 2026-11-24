@@ -4,6 +4,717 @@
 # referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
 # Until an endpoint is actually served, its items stay `missing` with the target milestone.
 
+# --- Phase 4 (M9): durable crawl and batch-scrape jobs.
+
+[[item]]
+pattern = "op:POST /v2/crawl"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "op:GET /v2/crawl/{id}"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "op:DELETE /v2/crawl/{id}"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "op:GET /v2/crawl/{id}/errors"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "param:GET /v2/crawl/{id}?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "param:DELETE /v2/crawl/{id}?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "param:GET /v2/crawl/{id}/errors?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "resp:DELETE /v2/crawl/{id}#status"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}/errors#*"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#status"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#total"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#completed"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#creditsUsed"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#expiresAt"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#createdAt"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#completedAt"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#duration"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.markdown"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.metadata"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#next"
+status = "implemented"
+tests = ["fc-server::polling_a_running_crawl_by_next_has_no_gaps_or_duplicates"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.html"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.links"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.rawHtml"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.rawBase64"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl#success"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl#id"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl#url"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#webhook"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#webhook.events[]=started"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#webhook.events[]=page"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#webhook.events[]=completed"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#webhook.events[]=failed"
+status = "implemented"
+tests = ["fc-store::exhausted_jobs_fail_with_an_event_and_purging_removes_everything"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#zeroDataRetention"
+status = "implemented"
+tests = ["fc-server::zero_data_retention_crawls_are_pollable_and_then_gone"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#maxConcurrency"
+status = "implemented"
+tests = ["fc-server::polling_a_running_crawl_by_next_has_no_gaps_or_duplicates"]
+
+[[item]]
+pattern = "op:POST /v2/batch/scrape"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "op:GET /v2/batch/scrape/{id}"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "op:DELETE /v2/batch/scrape/{id}"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "op:GET /v2/batch/scrape/{id}/errors"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "param:GET /v2/batch/scrape/{id}?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "param:DELETE /v2/batch/scrape/{id}?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "param:GET /v2/batch/scrape/{id}/errors?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal"]
+
+[[item]]
+pattern = "resp:DELETE /v2/batch/scrape/{id}#status"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}/errors#*"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#status"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#total"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#completed"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#creditsUsed"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#expiresAt"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#createdAt"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#completedAt"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#duration"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.markdown"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.metadata"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#next"
+status = "implemented"
+tests = ["fc-server::polling_a_running_crawl_by_next_has_no_gaps_or_duplicates"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.html"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.links"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.rawHtml"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.rawBase64"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:POST /v2/batch/scrape#success"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:POST /v2/batch/scrape#id"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "resp:POST /v2/batch/scrape#url"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#webhook"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#webhook.events[]=started"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#webhook.events[]=page"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#webhook.events[]=completed"
+status = "implemented"
+tests = ["fc-server::webhooks_are_signed_ordered_by_lifecycle_and_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#webhook.events[]=failed"
+status = "implemented"
+tests = ["fc-store::exhausted_jobs_fail_with_an_event_and_purging_removes_everything"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#zeroDataRetention"
+status = "implemented"
+tests = ["fc-server::zero_data_retention_crawls_are_pollable_and_then_gone"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#maxConcurrency"
+status = "implemented"
+tests = ["fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "resp:POST /v2/batch/scrape#invalidURLs"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#urls"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#ignoreInvalidURLs"
+status = "implemented"
+tests = ["fc-server::a_batch_scrapes_repeats_reports_invalid_urls_and_records_failures"]
+
+[[item]]
+pattern = "op:GET /v2/crawl/active"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/active#*"
+status = "implemented"
+tests = ["fc-server::cancellation_is_prompt_final_and_persisted"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#url"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#scrapeOptions"
+status = "implemented"
+tests = ["fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#allowExternalLinks"
+status = "implemented"
+tests = ["fc-crawl::allow_external_links_follows_one_hop_and_reports_external_homepages"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#allowSubdomains"
+status = "implemented"
+tests = ["fc-crawl::allow_subdomains_follows_subdomain_links"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#crawlEntireDomain"
+status = "implemented"
+tests = ["fc-crawl::crawl_entire_domain_follows_siblings_and_parents"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#delay"
+status = "implemented"
+tests = ["fc-crawl::delay_paces_requests_to_one_host"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#excludePaths"
+status = "implemented"
+tests = ["fc-crawl::exclude_paths_remove_matching_urls"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#ignoreQueryParameters"
+status = "implemented"
+tests = ["fc-crawl::ignore_query_parameters_collapses_query_variants"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#ignoreRobotsTxt"
+status = "implemented"
+tests = ["fc-crawl::ignore_robots_txt_and_robots_user_agent", "fc-server::requests_a_job_cannot_honor_are_rejected_before_creation"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#robotsUserAgent"
+status = "implemented"
+tests = ["fc-crawl::ignore_robots_txt_and_robots_user_agent"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#includePaths"
+status = "implemented"
+tests = ["fc-crawl::include_paths_match_the_pathname_and_the_start_url"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#limit"
+status = "implemented"
+tests = ["fc-crawl::limit_caps_the_urls_admitted"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#maxDiscoveryDepth"
+status = "implemented"
+tests = ["fc-crawl::max_discovery_depth_fetches_the_boundary_but_not_beyond"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#regexOnFullURL"
+status = "implemented"
+tests = ["fc-crawl::regex_on_full_url_sees_the_query_string"]
+
+[[item]]
+pattern = "req:POST /v2/crawl#sitemap"
+status = "implemented"
+tests = ["fc-crawl::sitemap_skip_uses_links_only"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#sitemap=include"
+status = "implemented"
+tests = ["fc-crawl::default_scope_is_children_of_the_start_path"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#sitemap=skip"
+status = "implemented"
+tests = ["fc-crawl::sitemap_skip_uses_links_only"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#sitemap=only"
+status = "implemented"
+tests = ["fc-crawl::sitemap_only_crawls_the_start_url_and_sitemap_urls_without_following_links"]
+
+# Batch scrape runs the same option parser and pipeline as scrape.
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#actions"
+status = "implemented"
+tests = ["fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#actions[].type=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#actions[].direction=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#actions[].format=*"
+status = "implemented"
+tests = ["fc-browser::pdf_paper_sizes_cover_every_contract_format", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=screenshot"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::scrape_screenshots_and_pdfs_are_delivered_as_signed_file_urls", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=branding"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#waitFor"
+status = "implemented"
+tests = ["fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#mobile"
+status = "implemented"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#location"
+status = "emulated"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#profile"
+status = "implemented"
+tests = ["fc-browser::profiles_persist_only_with_save_changes_and_are_separate_per_directory", "fc-scrape::profiles_are_scoped_to_their_principal", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#blockAds"
+status = "implemented"
+tests = ["fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-scrape::block_ads_applies_cosmetic_filters", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#formats"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#onlyMainContent"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#includeTags"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#excludeTags"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#removeBase64Images"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#headers"
+status = "implemented"
+tests = ["fc-net::caller_headers_survive_same_origin_and_are_stripped_cross_origin", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#timeout"
+status = "implemented"
+tests = ["fc-net::page_deadline_and_cancellation", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#skipTlsVerification"
+status = "implemented"
+tests = ["fc-scrape::shared_profile_rejects_skip_tls", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#blockAds"
+status = "emulated"
+tests = ["fc-scrape::block_ads_applies_cosmetic_filters", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#proxy"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#proxy=auto"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#proxy=basic"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#proxy=enhanced"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=markdown"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=html"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=rawHtml"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=links"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=rawBase64"
+status = "implemented"
+tests = ["fc-scrape::text_pdf_and_raw_base64_dispatch", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#maxAge"
+status = "implemented"
+tests = ["fc-scrape::second_scrape_hits_the_cache_and_expires_on_the_clock", "fc-scrape::max_age_zero_bypasses_the_read_but_still_populates_the_cache", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#minAge"
+status = "implemented"
+tests = ["fc-scrape::min_age_is_a_cache_only_lookup", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#lockdown"
+status = "implemented"
+tests = ["fc-scrape::lockdown_serves_only_the_cache", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#storeInCache"
+status = "implemented"
+tests = ["fc-scrape::sensitive_zdr_and_opt_out_requests_never_touch_the_cache", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=changeTracking"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_reports_new_changed_same_and_removed", "fc-scrape::change_tracking_needs_the_history_and_survives_restart", "fc-server::batch_scrape_options_apply_to_every_url"]
+
+# Crawl `scrapeOptions` run the same option parser and pipeline as scrape.
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.actions[].type=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-browser::emulation_headers_and_ad_blocking_apply_per_page", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.actions[].direction=*"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.actions[].format=*"
+status = "implemented"
+tests = ["fc-browser::pdf_paper_sizes_cover_every_contract_format", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=screenshot"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-server::scrape_screenshots_and_pdfs_are_delivered_as_signed_file_urls", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=branding"
+status = "implemented"
+tests = ["fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-scrape::browser_requests_render_and_report_artifacts_actions_and_branding", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.proxy=auto"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.proxy=basic"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.proxy=enhanced"
+status = "emulated"
+tests = ["fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=markdown"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=html"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=rawHtml"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=links"
+status = "implemented"
+tests = ["fc-scrape::scrapes_main_content_to_markdown_with_metadata", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=rawBase64"
+status = "implemented"
+tests = ["fc-scrape::text_pdf_and_raw_base64_dispatch", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=changeTracking"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_reports_new_changed_same_and_removed", "fc-scrape::change_tracking_needs_the_history_and_survives_restart", "fc-server::a_crawl_returns_every_page_once_and_reports_blocked_ones"]
+
 # --- Phase 4: map REST/CLI and principal-scoped history. Search-engine supplementation is M10.
 
 [[item]]

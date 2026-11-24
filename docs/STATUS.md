@@ -461,3 +461,37 @@ integration.
 Verification: `cargo check --workspace --all-targets --locked` passes after reconciling the
 lock; `cargo nextest run -p fc-docparse --locked --no-tests=fail` passes all 45 docparse tests,
 including the generated-corpus test. The full workspace suite was re-run after the merge.
+
+### Phase 4 checkpoint: crawl and batch jobs (M9, 2026-11-24)
+
+- **Storage (`fc-store`):** work items, aliases, results, errors, idempotency records and the
+  webhook outbox. Every worker write is an immediate transaction fenced on the job lease. ZDR
+  requests and results are sealed with a per-job memory-only AES-256-GCM key.
+- **Engine (`fc-crawl::runner`):** drives the existing plan/step logic over the durable frontier;
+  no transaction is held across network work. Retries use backoff with jitter, and the durable
+  side-effect marker stops any replay of browser actions.
+- **Runner (`fc-jobs`):** claims, heartbeats, per-principal limits, deadline, cancellation,
+  graceful shutdown, and webhook delivery on the documented schedule.
+- **Routes (`fc-server`):** crawl and batch start, status, errors and cancel, plus active crawls.
+  New codes: `ACTION_OUTCOME_UNKNOWN`. New key: `storage.webhook_secret`. See CONFLICTS C-019 to
+  C-024.
+- **R1 documents:** `README.md`, `docs/OPERATIONS.md` (draft) and an agent skill in
+  `skills/ferrocrawl`.
+
+Verification: `just ci` exit 0 (606 default tests, 8 skipped; 55 contract-selection tests). The
+job suites passed five further consecutive runs. `just test-compat` passed with both pinned SDKs
+running their own crawl and batch loops. The pinned `firecrawl-mcp` 3.41.0 scrape, map, crawl and
+crawl-status tools were exercised by hand against `ferrocrawl serve`. Nine deliberate defects
+were injected (no cancellation, no recovery, no fence, no release, ZDR content in webhooks, wrong
+`next`, robots ignored, retry after effects, replay after a crash); each made a test fail or hang.
+The cancellation test initially missed its defect and was rewritten. Parity is now 262
+implemented, 13 emulated, 1550 missing.
+
+**Not verified:** `just test-gated` (real Chromium) was not run because Docker was not running,
+so the side-effect marker is proven with a scripted scraper, not a real browser. Batch and crawl
+items that inherit a scrape option's status rest on the shared parser and pipeline plus one
+batch options test; they have no per-option job test. Real GitHub Actions still never ran.
+
+**Remaining for R1:** the gated browser run, a real-browser submission-counting test, the
+security checklist review for HTTP fetching, ownership and storage, then merge to `main` and tag.
+

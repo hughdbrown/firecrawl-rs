@@ -58,6 +58,7 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 429 | `RATE_LIMIT_EXCEEDED` / `CONCURRENCY_LIMIT_REACHED` | Documented | yes |
 | 500 | `INTERNAL_SERVER_ERROR` | Documented | yes |
 | 501 | `FEATURE_NOT_IMPLEMENTED` | ferrocrawl: §2.15.2 | no |
+| 502 | `ACTION_OUTCOME_UNKNOWN` | ferrocrawl: browser actions may have run, so the page was not retried (§2.15.5) | no |
 | 502 / 503 / 504 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` / `GATEWAY_TIMEOUT` | Documented | yes |
 
 The `THIRD_PARTY_DATA_*` codes belong to Alexandria. They're added in M16.
@@ -102,3 +103,31 @@ The CLI `ferrocrawl map URL --sitemap skip --search docs --limit 10 --json` uses
 engine. Tests: `fc-server::map_route_conforms_and_applies_discovery_options`, history and
 policy route tests, `ferrocrawl::map_prints_discovered_urls_and_contract_json`, and the
 pinned SDK scrape/map smoke test.
+
+## Crawl and batch scrape (Phase 4)
+
+All `POST /v2/crawl` fields work except `prompt`, which returns `FEATURE_NOT_IMPLEMENTED` (as does
+`/v2/crawl/params-preview`) until M11. Options that can't be honored are rejected before a job is
+created. `limit` is clamped to `budgets.max_crawl_limit`.
+
+- **Accounting:** `total` is completed plus in flight; failed pages are not counted and appear
+  only under `/errors`, as documented. `creditsUsed` equals `completed`.
+- **Paging:** `?skip=` is a stable sequence number. `next` is present while the job is not
+  `completed`, and whenever more data remains.
+- **Durability:** the job, its first work items and its idempotency record commit together before
+  the response. A restarted server resumes the job without losing or repeating results.
+- **Replay safety:** pages with browser actions are never re-run once an action may have started.
+  They fail with `ACTION_OUTCOME_UNKNOWN`.
+- **Retries:** timeouts, network failures and rate limits, up to 3 attempts per page.
+- **Cancellation:** no worker can write after the cancel is acknowledged, and in-flight fetches
+  stop within 2 s.
+- **Zero data retention:** requests and results are encrypted with a key held only in memory. A
+  restart loses them, and they then return 410 `GONE` with `details.reason = "zdr_expired"`.
+  Webhook headers, the webhook URL and page URLs are stored unencrypted as non-content metadata.
+- **Webhooks:** as below in "Webhooks", plus a `timestamp` field. Deduplicate on `webhookId`, which
+  is the same on every retry. Order is not guaranteed. A destination that the egress policy
+  refuses is not retried.
+- **Not yet:** the crawl watcher's WebSocket. The JS SDK falls back to polling.
+
+Tests: `fc-server/tests/jobs.rs`, `fc-crawl/tests/runner.rs`, `fc-store/tests/work.rs`,
+`fc-crawl/tests/crawl_fixture.rs` and the pinned SDK test in `ferrocrawl/tests/serve.rs`.

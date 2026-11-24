@@ -1,4 +1,9 @@
-# Handoff (2026-11-22)
+# Handoff (2026-11-24)
+
+**Current:** M9 is implemented on `phase-4`; see the last checkpoint in `docs/STATUS.md` for
+what R1 still needs. Next after R1: M10 search and M11 wiring (Phase 5; `fc-llm` is already
+merged), then M7 wiring and M17 (Phase 6; `fc-docparse` is already merged). The notes below are
+from 2026-11-22.
 
 Phase 3 is verified and merged to `main`. Current implementation work is on `phase-4`
 in `.claude/worktrees/phase-4`; see `docs/STATUS.md` for the latest checkpoint.

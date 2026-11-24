@@ -7,9 +7,9 @@ at it by changing the base URL.
 ferrocrawl is an independent, clean-room implementation of the public API contract. It is not
 affiliated with Firecrawl.
 
-> **Status: in development (0.1.0).** Single-page scraping and site mapping work today. Crawl,
-> batch, search, LLM extraction and the rest of the API are not built yet, and calling them
-> returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
+> **Status: in development (0.1.0).** Scraping, mapping, crawling and batch scraping work today.
+> Search, LLM extraction and the rest of the API are not built yet, and calling them returns an
+> explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
 
 - [What it does](#what-it-does)
@@ -30,6 +30,8 @@ affiliated with Firecrawl.
 | A URL and formats | Any of `markdown`, `html`, `rawHtml`, `rawBase64`, `links`, `images`, `attributes`, `highlights`, `screenshot`, `branding`, `changeTracking` |
 | A URL and browser actions | The page after `wait`, `click`, `write`, `press`, `scroll`, `screenshot`, `scrape`, `executeJavascript` or `pdf` steps |
 | A site URL | A list of its URLs, from page links, sitemaps and pages you scraped earlier |
+| A site URL and limits | Every page of the site, crawled by a background job that survives restarts |
+| A list of URLs | All of them, scraped by one background job |
 
 It also provides:
 
@@ -38,6 +40,7 @@ It also provides:
 - **A source cache** controlled by `maxAge`, `minAge`, `storeInCache` and `lockdown`.
 - **Zero data retention** for scrapes (`zeroDataRetention`).
 - **PII redaction** using patterns and checksums (`redactPII: {"mode": "fast"}`).
+- **Signed webhooks** for crawl and batch progress, delivered at least once.
 - **Change tracking** with Git-style diffs between scrapes.
 - **Politeness by default:** robots.txt is obeyed, the user agent is honest, and requests per
   host are limited.
@@ -51,7 +54,7 @@ It also provides:
 | Screenshots, actions, JavaScript rendering, branding, profiles | Works, needs Docker (see [Install](#3-add-the-browser-engine-optional)) |
 | `GET /v2/files/{id}` (signed artifact downloads) | Works |
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
-| Crawl, batch scrape, webhooks | Not yet. Storage and crawl logic exist; the endpoints don't |
+| `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works over REST and the SDKs (no CLI command yet; crawl `prompt` needs the LLM) |
 | Search; `json`, `summary`, `question`, `product`, `menu` formats; extract | Not yet |
 | PDF, Office and image parsing; audio and video | Not yet |
 | Interact, agent, monitors | Not yet |
@@ -60,7 +63,8 @@ It also provides:
 
 [docs/PARITY.md](docs/PARITY.md) has the status of every endpoint, field and enum value.
 [docs/API_COMPAT.md](docs/API_COMPAT.md) covers behavior, and
-[docs/STATUS.md](docs/STATUS.md) the roadmap.
+[docs/STATUS.md](docs/STATUS.md) the roadmap. Running a server is covered in
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 **Intentional gaps.** ferrocrawl will not solve CAPTCHAs or spoof browser fingerprints. Such pages
 fail with the normal blocked or failed-scrape errors.
@@ -196,6 +200,18 @@ curl -s http://127.0.0.1:3002/v2/map \
   -d '{"url": "https://example.com", "limit": 100, "search": "docs"}'
 ```
 
+Crawls and batches run in the background. Start one, then poll it:
+
+```bash
+curl -s http://127.0.0.1:3002/v2/crawl -H 'Content-Type: application/json' \
+  -d '{"url": "https://example.com", "limit": 20}'
+# {"success":true,"id":"<id>","url":"http://127.0.0.1:3002/v2/crawl/<id>"}
+
+curl -s http://127.0.0.1:3002/v2/crawl/<id>            # status and data; follow "next" for more
+curl -s http://127.0.0.1:3002/v2/crawl/<id>/errors     # pages that failed or were blocked
+curl -s -X DELETE http://127.0.0.1:3002/v2/crawl/<id>  # cancel
+```
+
 If you configured API keys, add `-H 'Authorization: Bearer fc-...'`.
 
 A browser request with actions:
@@ -223,8 +239,8 @@ Success and failure look like this:
 ## Moving from Firecrawl
 
 Keep your client and your request bodies, and change the base URL. The request and response
-shapes come from Firecrawl's published OpenAPI spec, and scrape and map are tested against the
-official SDKs.
+shapes come from Firecrawl's published OpenAPI spec, and scrape, map, crawl and batch
+scrape are tested against the official SDKs.
 
 **1. Start ferrocrawl:** `ferrocrawl serve`
 
@@ -268,7 +284,8 @@ console.log(doc.markdown);
 | `scrape` | Works, apart from LLM and media formats, and PDF, Office and image URLs |
 | `scrape` with `actions` or `screenshot` | Works with the browser engine |
 | `map` | Works |
-| `crawl`, `batch_scrape`, `search`, `extract`, `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
+| `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from crawl `prompt` and the same scrape formats |
+| `search`, `extract`, `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
 | Any `/v1` call | `501 FEATURE_NOT_IMPLEMENTED`; use a v2 client |
 
 A gradual move works well: create one client for ferrocrawl and one for Firecrawl, and route calls
@@ -361,9 +378,9 @@ Clients configured with JSON (Claude Desktop, Cursor and others):
 }
 ```
 
-It advertises all of Firecrawl's tools, but only **`firecrawl_scrape`** and **`firecrawl_map`** are
-backed today. Calls to endpoints that aren't built come back as tool errors saying so. If your
-client can restrict tools, allow only those two, so that the model doesn't waste turns on the
+It advertises all of Firecrawl's tools, but only **`firecrawl_scrape`**, **`firecrawl_map`**,
+**`firecrawl_crawl`** and **`firecrawl_check_crawl_status`** are backed today. Calls to endpoints that aren't built come back as tool errors saying so. If your
+client can restrict tools, allow only those, so that the model doesn't waste turns on the
 others.
 
 If the hosted Firecrawl MCP server is also connected, remove it or give the two distinct names, or
@@ -423,6 +440,7 @@ def read_web_page(url: str) -> str:
 | `SCRAPE_TIMEOUT`, `BAD_GATEWAY`, `GATEWAY_TIMEOUT` | Retry once or twice with backoff |
 | `RATE_LIMIT_EXCEEDED`, `CONCURRENCY_LIMIT_REACHED` | Wait, then retry |
 | `BROWSER_EGRESS_UNAVAILABLE` | Retry without browser features, or ask the operator to run `doctor` |
+| `ACTION_OUTCOME_UNKNOWN` | Don't repeat it blindly: the browser actions may already have run |
 | `UNAUTHORIZED` | Ask the operator for a key |
 
 - **Check `data.metadata.statusCode`.** A 404 page is a successful scrape of an error page.
@@ -459,6 +477,7 @@ FERROCRAWL_SERVER__BIND=127.0.0.1:4000 ferrocrawl serve
 | `browser.pool_size` | `4` | Browser slots |
 | `storage.database_url`, `storage.blob_dir` | under `./data` | Where results are kept |
 | `storage.job_retention_hours` | `24` | How long results stay retrievable |
+| `storage.webhook_secret` | none (unsigned) | Signs webhook deliveries |
 | `storage.signing_secret` | random per start | Set it so file URLs survive a restart |
 
 The rest are in `crates/fc-core/src/config.rs`. `FERROCRAWL_LOG` sets the log level (for example
@@ -504,4 +523,3 @@ has verification evidence and what comes next.
 
 ## License
 
-MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`.

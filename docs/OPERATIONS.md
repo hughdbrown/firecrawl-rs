@@ -1,0 +1,64 @@
+# Operations (draft)
+
+## Running
+
+`ferrocrawl serve` runs the API, the job runner and webhook delivery in one process on one SQLite
+database. Run one server per database.
+
+| Probe | Use |
+|---|---|
+| `GET /livez` | The process is up |
+| `GET /readyz` | The database answers |
+| `GET /metrics` on `server.admin_bind` | Prometheus metrics; never on the public listener |
+| `ferrocrawl doctor` | Every dependency, including the browser boundary |
+
+## Stopping and restarting
+
+On Ctrl-C the server stops accepting requests, stops running jobs within
+`fetch.timeouts_ms.shutdown_grace`, and returns them to the queue. They resume on the next start.
+
+After a crash, a job is picked up again once its lease lapses (`storage.job_lease_secs`, 300 s by
+default). A job is tried `storage.job_max_attempts` times (3). Zero-data-retention jobs can't be
+resumed after a restart, because their key existed only in memory.
+
+## Limits
+
+| Key | Effect when reached |
+|---|---|
+| `budgets.max_active_jobs`, `max_active_jobs_per_principal` | Further jobs wait in the queue |
+| `budgets.max_queued_jobs` | New jobs get 429 `CONCURRENCY_LIMIT_REACHED` |
+| `budgets.max_disk_bytes` | New jobs get 429 until results expire |
+| `budgets.max_job_bytes` | The job fails with `JOB_BYTES_EXCEEDED` and keeps its results |
+| `fetch.timeouts_ms.job_deadline` | The job fails with `JOB_TIMEOUT`, counted from creation |
+
+## Retention
+
+A sweep runs hourly.
+
+| Data | Kept for |
+|---|---|
+| Job results, errors, idempotency records | `storage.job_retention_hours` after the job ends (24) |
+| Zero-data-retention results | Until read to the end, or `storage.zdr_result_ttl_secs` (600) |
+| Artifacts | `storage.artifact_retention_hours` (24) |
+| URL history | `storage.past_url_retention_hours` (168) |
+| Settled webhooks | 24 hours |
+
+Job requests are stored until the job expires, including any request headers a caller supplied,
+because jobs must survive a restart. Protect the database file accordingly, or have callers use
+`zeroDataRetention`.
+
+## Webhooks
+
+Set `storage.webhook_secret` to sign deliveries with `X-Firecrawl-Signature`. Without it they are
+unsigned. Failed deliveries are retried after 1, 5 and 15 minutes. Destinations are subject to the
+same egress policy as scrapes, so internal receivers need `security.target_allowlist_cidrs` and
+`fetch.allowed_ports`.
+
+## Backup
+
+Stop the server, or use `sqlite3 ferrocrawl.db ".backup copy.db"`. Copying the file alone while
+the server runs can miss data in the WAL. Artifacts are in `storage.blob_dir`.
+
+## Not covered yet
+
+Container deployment, the upgrade policy and performance tuning (M21, M22).
