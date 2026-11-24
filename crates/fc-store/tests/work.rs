@@ -415,7 +415,25 @@ async fn zdr_content_is_sealed_at_rest_and_lost_with_the_process() {
             .unwrap();
         assert_eq!(page.items, [json!({"markdown": "page-secret-one"})]);
     }
-    // Advancing the cursor deletes what came before it, and only that.
+    // While the job runs, advancing the cursor deletes nothing.
+    for skip in [1, 0] {
+        let page = store
+            .read_results(&view, skip, 1, u64::MAX, t(120))
+            .await
+            .unwrap();
+        assert_eq!((page.items.len(), page.gone), (1, false));
+    }
+    let mut tx = store.work_tx(&fence).await.unwrap();
+    tx.finish(JobState::Succeeded, None, t(120), DAY)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let view = store
+        .job_view(j.id, &alice(), JobKind::Crawl, t(120))
+        .await
+        .unwrap()
+        .unwrap();
+    // Once it is finished, advancing deletes what came before the cursor, and only that.
     let page = store
         .read_results(&view, 1, 1, u64::MAX, t(120))
         .await

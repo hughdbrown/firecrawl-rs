@@ -16,7 +16,7 @@ pub use past_urls::KnownUrl;
 pub use source_cache::{CachedSource, ContentSnapshot};
 pub use work::{
     Aliased, Created, Delivery, Enqueued, Fence, Idempotency, JobCounts, JobError, JobLimits,
-    JobView, NewJob, NewWork, PageRead, StoredWebhook, WorkItem, WorkState, WorkTx,
+    JobView, NewJob, NewWork, PageRead, Stage, StoredWebhook, WorkItem, WorkState, WorkTx,
 };
 
 use std::path::Path;

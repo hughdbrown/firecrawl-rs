@@ -26,7 +26,7 @@ pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS job_extra (
     job_id      TEXT PRIMARY KEY NOT NULL,
     zdr         INTEGER NOT NULL,
-    seeded      INTEGER NOT NULL DEFAULT 0,
+    stage       INTEGER NOT NULL DEFAULT 0,
     rebase      TEXT,
     error_code  TEXT,
     error       TEXT,
@@ -250,6 +250,16 @@ impl WorkState {
             WorkState::Failed => "failed",
         }
     }
+}
+
+/// How far a job got. Ordered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    New,
+    /// The `started` event was queued.
+    Started,
+    /// Every work item known up front was added.
+    Seeded,
 }
 
 /// A leased work item.
@@ -687,7 +697,9 @@ impl Store {
     }
 
     /// Read results from sequence number `skip`, capped by items and bytes (at least one item
-    /// is returned when any exists). For a ZDR job, advancing `skip` deletes what came before.
+    /// is returned when any exists). For a finished ZDR job, advancing `skip` deletes what came
+    /// before. A running job keeps its results until their TTL, because the official SDKs page
+    /// from the start again on every poll.
     ///
     /// # Errors
     /// [`StoreError::KeyLost`] when a ZDR job's key is gone; database failures.
@@ -704,11 +716,16 @@ impl Store {
             if view.completed > skip && !self.keys.holds(id) {
                 return Err(StoreError::KeyLost);
             }
+            let acknowledged = if view.job.state.is_terminal() {
+                skip
+            } else {
+                0
+            };
             sqlx::query(
                 "DELETE FROM job_results WHERE job_id = ? AND (seq < ? OR expires_at <= ?)",
             )
             .bind(id.to_string())
-            .bind(int(skip))
+            .bind(int(acknowledged))
             .bind(now.unix_timestamp())
             .execute(&self.pool)
             .await?;
@@ -1302,27 +1319,36 @@ impl WorkTx {
         Ok(())
     }
 
-    /// Whether the frontier was seeded, and the URL the start page redirected to.
+    /// How far the job got (see [`Stage`]), and the URL the start page redirected to.
     ///
     /// # Errors
     /// Database failures.
-    pub async fn progress(&mut self) -> Result<(bool, Option<String>), StoreError> {
-        let row = sqlx::query("SELECT seeded, rebase FROM job_extra WHERE job_id = ?")
+    pub async fn progress(&mut self) -> Result<(Stage, Option<String>), StoreError> {
+        let row = sqlx::query("SELECT stage, rebase FROM job_extra WHERE job_id = ?")
             .bind(&self.id)
             .fetch_one(&mut *self.tx)
             .await?;
         Ok((
-            row.try_get::<i64, _>("seeded")? != 0,
+            match row.try_get::<i64, _>("stage")? {
+                0 => Stage::New,
+                1 => Stage::Started,
+                _ => Stage::Seeded,
+            },
             row.try_get("rebase")?,
         ))
     }
 
-    /// Record that seeding finished.
+    /// Record progress.
     ///
     /// # Errors
     /// Database failures.
-    pub async fn set_seeded(&mut self) -> Result<(), StoreError> {
-        sqlx::query("UPDATE job_extra SET seeded = 1 WHERE job_id = ?")
+    pub async fn set_stage(&mut self, stage: Stage) -> Result<(), StoreError> {
+        sqlx::query("UPDATE job_extra SET stage = ? WHERE job_id = ?")
+            .bind(match stage {
+                Stage::New => 0,
+                Stage::Started => 1,
+                Stage::Seeded => 2,
+            })
             .bind(&self.id)
             .execute(&mut *self.tx)
             .await?;
