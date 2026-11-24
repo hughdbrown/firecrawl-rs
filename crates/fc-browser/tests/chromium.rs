@@ -132,6 +132,7 @@ fn request(site: &Site, path: &str) -> RenderRequest {
         wait_for: Duration::ZERO,
         timeout: Duration::from_secs(45),
         actions: Vec::new(),
+        before_actions: None,
         screenshot: None,
         style_dump: false,
         max_screenshot_pixels: 50_000_000,

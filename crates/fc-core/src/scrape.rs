@@ -449,6 +449,19 @@ pub struct Document {
     pub blocks: Option<Value>,
     pub warnings: Vec<String>,
     pub metadata: Metadata,
+    /// What the page said about where to go next (crawl discovery). Never serialized.
+    pub discovery: Discovery,
+}
+
+/// Link discovery data of a fetched page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Discovery {
+    /// Every redirect target followed, in order.
+    pub redirects: Vec<Url>,
+    /// Document links (`<a href>`), absolute.
+    pub links: Vec<String>,
+    /// `<link rel=canonical>`.
+    pub canonical: Option<String>,
 }
 
 impl Document {

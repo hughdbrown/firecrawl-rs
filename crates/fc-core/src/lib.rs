@@ -6,6 +6,7 @@
 pub mod artifacts;
 pub mod clock;
 pub mod config;
+pub mod effects;
 pub mod error;
 pub mod ids;
 pub mod job;
@@ -14,6 +15,7 @@ pub mod scrape;
 
 pub use artifacts::{ArtifactSink, InlineArtifacts};
 pub use clock::{Clock, SystemClock};
+pub use effects::EffectMarker;
 pub use error::{ErrorCode, FcError, FcResult};
 pub use ids::{JobId, PrincipalId};
 pub use job::{ClaimedJob, Job, JobKind, JobState, JobStatus, Lease};

@@ -58,6 +58,8 @@ pub enum ErrorCode {
     ServiceUnavailable,
     /// 504: upstream timed out.
     GatewayTimeout,
+    /// 502 (ferrocrawl): browser actions may have run, but the outcome is unknown (§2.15.5).
+    ActionOutcomeUnknown,
     /// 503 (ferrocrawl): no enforced egress boundary is available for the browser (M0b).
     BrowserEgressUnavailable,
 }
@@ -85,7 +87,7 @@ impl ErrorCode {
             RateLimited | ConcurrencyLimited => 429,
             Internal => 500,
             FeatureNotImplemented => 501,
-            BadGateway => 502,
+            BadGateway | ActionOutcomeUnknown => 502,
             ServiceUnavailable | BrowserEgressUnavailable => 503,
             GatewayTimeout => 504,
         }
@@ -118,6 +120,7 @@ impl ErrorCode {
             Internal => "INTERNAL_SERVER_ERROR",
             FeatureNotImplemented => "FEATURE_NOT_IMPLEMENTED",
             BadGateway => "BAD_GATEWAY",
+            ActionOutcomeUnknown => "ACTION_OUTCOME_UNKNOWN",
             ServiceUnavailable => "SERVICE_UNAVAILABLE",
             GatewayTimeout => "GATEWAY_TIMEOUT",
             BrowserEgressUnavailable => "BROWSER_EGRESS_UNAVAILABLE",

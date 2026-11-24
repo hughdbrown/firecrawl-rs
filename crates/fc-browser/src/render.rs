@@ -1,9 +1,10 @@
 //! The browser scrape flow: open → navigate → wait → actions → collect.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use fc_core::scrape::{Action, ScreenshotSpec};
-use fc_core::{ErrorCode, FcError, FcResult};
+use fc_core::{EffectMarker, ErrorCode, FcError, FcResult};
 use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -26,6 +27,8 @@ pub struct RenderRequest {
     /// Overall deadline for the whole render (`timeout`).
     pub timeout: Duration,
     pub actions: Vec<Action>,
+    /// Told before the first action is dispatched (replay safety).
+    pub before_actions: Option<Arc<dyn EffectMarker>>,
     /// The `screenshot` format, taken after the actions.
     pub screenshot: Option<ScreenshotSpec>,
     /// Collect the computed-style dump for `branding`.
@@ -105,6 +108,11 @@ async fn run(page: &dyn Page, req: &RenderRequest, deadline: Instant) -> FcResul
         .await;
     if !req.wait_for.is_zero() {
         tokio::time::sleep(req.wait_for).await;
+    }
+    if !req.actions.is_empty()
+        && let Some(marker) = &req.before_actions
+    {
+        marker.mark().await?;
     }
     let mut outputs = ActionOutputs::default();
     for (index, action) in req.actions.iter().enumerate() {
@@ -201,6 +209,7 @@ mod tests {
             wait_for: Duration::ZERO,
             timeout: Duration::from_secs(30),
             actions,
+            before_actions: None,
             screenshot: None,
             style_dump: false,
             max_screenshot_pixels: 1_000_000,

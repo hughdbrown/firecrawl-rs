@@ -53,6 +53,7 @@ fn full_document() -> Document {
             json: None,
         }),
         warnings: vec!["Extraction was approximate.".into()],
+        discovery: fc_core::scrape::Discovery::default(),
         metadata: Metadata {
             title: Some("Title".into()),
             source_url: "https://example.com".into(),

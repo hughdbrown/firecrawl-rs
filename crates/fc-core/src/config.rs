@@ -425,6 +425,8 @@ pub struct StorageConfig {
     pub job_lease_secs: u64,
     /// Lease attempts a job gets before an exhausted, lapsed lease is marked timed out.
     pub job_max_attempts: u32,
+    /// Secret that signs webhook deliveries. Empty = unsigned.
+    pub webhook_secret: String,
     /// HMAC secret for signed URLs and cache fingerprints. Empty = generated at startup.
     pub signing_secret: String,
     /// Allow cache sharing across principals for credential-free requests.
@@ -447,6 +449,7 @@ impl Default for StorageConfig {
             change_history_max_entries: 256,
             job_lease_secs: 300,
             job_max_attempts: 3,
+            webhook_secret: String::new(),
             signing_secret: String::new(),
             shared_cache: false,
         }

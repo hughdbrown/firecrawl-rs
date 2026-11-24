@@ -22,10 +22,12 @@ use fc_core::Clock;
 use fc_core::config::Config;
 use fc_core::scrape::{
     Action, ActionResults, AttributeResult, ChangeTrackingMode, ChangeTrackingResult,
-    ChangeTrackingSpec, Document, EngineChoice, EngineUsed, Format, Metadata, RedactMode,
-    ScrapeOptions, ScrapeRequest,
+    ChangeTrackingSpec, Discovery, Document, EngineChoice, EngineUsed, Format, Metadata,
+    RedactMode, ScrapeOptions, ScrapeRequest,
 };
-use fc_core::{ArtifactSink, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId};
+use fc_core::{
+    ArtifactSink, EffectMarker, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId,
+};
 use fc_extract::ExtractOptions;
 use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
 use fc_pii::Entity;
@@ -48,6 +50,29 @@ const MOBILE_SUFFIX: &str = " Mobile";
 
 /// Client-rendered score above which the HTTP result is flagged as probably incomplete.
 const CLIENT_RENDERED_THRESHOLD: f32 = 0.6;
+
+/// How a scrape differs when a job runs it instead of a direct request.
+#[derive(Debug, Clone)]
+pub struct ScrapeContext {
+    /// Check robots.txt here. Crawls check it themselves, under the crawl's own robots options.
+    pub check_robots: bool,
+    /// Extra delay between request starts on one host (`delay`, robots `Crawl-delay`).
+    pub host_delay: Duration,
+    /// Told before browser actions start, so they are never replayed.
+    pub effects: Option<Arc<dyn EffectMarker>>,
+}
+
+impl ScrapeContext {
+    /// A direct, synchronous request.
+    #[must_use]
+    pub fn direct(config: &Config) -> Self {
+        Self {
+            check_robots: config.fetch.respect_robots_default,
+            host_delay: Duration::ZERO,
+            effects: None,
+        }
+    }
+}
 
 /// The scrape service.
 #[derive(Debug, Clone)]
@@ -164,12 +189,36 @@ impl Scraper {
         principal: &PrincipalId,
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
-        preflight(&req.options)?;
-        check_scrape_profile(&self.config.security, &req.options)?;
+        self.scrape_in(req, principal, &ScrapeContext::direct(&self.config), cancel)
+            .await
+    }
+
+    /// Reject options this build or the security profile doesn't allow, before any work (or any
+    /// job) is created.
+    ///
+    /// # Errors
+    /// `FEATURE_NOT_IMPLEMENTED`, `SECURITY_PROFILE_FORBIDDEN` or a validation error.
+    pub fn check_options(&self, options: &ScrapeOptions) -> FcResult<()> {
+        preflight(options)?;
+        check_scrape_profile(&self.config.security, options)
+    }
+
+    /// Scrape one URL in a given context (see [`ScrapeContext`]).
+    ///
+    /// # Errors
+    /// As [`Scraper::scrape_as`].
+    pub async fn scrape_in(
+        &self,
+        req: &ScrapeRequest,
+        principal: &PrincipalId,
+        context: &ScrapeContext,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
+        self.check_options(&req.options)?;
         self.fetcher.policy().check_url(&req.url)?;
 
         let ua = self.user_agent(&req.options);
-        if self.config.fetch.respect_robots_default {
+        if context.check_robots {
             let rules = self.robots.rules(&req.url, &ua).await;
             if rules.check(req.url.as_str()) == RobotsVerdict::Disallowed {
                 return Err(FcError::new(
@@ -222,7 +271,9 @@ impl Scraper {
         }
 
         if o.needs_browser() {
-            let mut doc = self.browser_scrape(req, principal, &ua, cancel).await?;
+            let mut doc = self
+                .browser_scrape(req, principal, &ua, context, cancel)
+                .await?;
             self.apply_change_tracking(principal, req, &mut doc).await?;
             redact(o, &mut doc);
             return Ok(doc);
@@ -236,6 +287,7 @@ impl Scraper {
         fetch.proxy = req.options.proxy;
         fetch.skip_tls_verification = req.options.skip_tls_verification;
         fetch.deadline = req.options.timeout;
+        fetch.host_delay = context.host_delay;
         let response = self.fetcher.fetch(&fetch, cancel).await?;
         // The cache stores the pre-transformation source: the bytes as fetched, before
         // extraction or redaction, so every hit re-applies the requested transformations.
@@ -272,7 +324,10 @@ impl Scraper {
         if needs_javascript && req.options.engine == EngineChoice::Auto {
             // Opportunistic escalation: the caller did not ask for a browser, so when none is
             // available the HTTP result is returned with an explicit warning, never silently.
-            doc = match self.browser_scrape(req, principal, &ua, cancel).await {
+            doc = match self
+                .browser_scrape(req, principal, &ua, context, cancel)
+                .await
+            {
                 Ok(rendered) => rendered,
                 Err(e) if e.code == ErrorCode::BrowserEgressUnavailable => {
                     doc.warn(
@@ -421,6 +476,7 @@ impl Scraper {
         req: &ScrapeRequest,
         principal: &PrincipalId,
         user_agent: &str,
+        context: &ScrapeContext,
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
         let o = &req.options;
@@ -452,6 +508,7 @@ impl Scraper {
             wait_for: o.wait_for,
             timeout: o.timeout,
             actions: o.actions.clone(),
+            before_actions: context.effects.clone(),
             screenshot,
             style_dump: o.wants("branding"),
             max_screenshot_pixels: self.config.budgets.max_screenshot_pixels,
@@ -552,6 +609,10 @@ impl Scraper {
                 ..Metadata::default()
             },
             warnings: resp.warnings.clone(),
+            discovery: Discovery {
+                redirects: resp.redirects.clone(),
+                ..Discovery::default()
+            },
             ..Document::default()
         };
         if options.wants("rawBase64") {
@@ -611,7 +672,9 @@ impl Scraper {
         doc: &mut Document,
     ) -> FcResult<bool> {
         let analysis = fc_extract::analyze(html, page_url);
+        doc.discovery.links.clone_from(&analysis.links);
         let meta = analysis.metadata;
+        doc.discovery.canonical = meta.canonical;
         doc.metadata.title = meta.title;
         doc.metadata.description = meta.description;
         doc.metadata.language = meta.language;
