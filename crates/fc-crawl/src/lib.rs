@@ -1,8 +1,8 @@
 //! Crawl and map logic for ferrocrawl: URL identity, scope rules, the frontier, sitemap
 //! discovery, link discovery and map (`PROMPT.md` §2.3, §2.4, §2.15.3).
 //!
-//! This crate holds no jobs, leases, persistence or HTTP routes. It gives the durable job
-//! runner a small, mostly pure API to drive:
+//! The logic is a small, mostly pure API; [`runner`] drives it over the durable work items in
+//! `fc-store`. Job claiming, heartbeats and HTTP routes live elsewhere.
 //!
 //! 1. [`plan::CrawlPlan::new`] compiles a `CrawlRequest` (scope, dedup policy, budgets,
 //!    pacing, robots policy). It fails with a 400 for bad patterns and with
@@ -26,6 +26,7 @@ pub mod identity;
 pub mod map;
 pub mod past_urls;
 pub mod plan;
+pub mod runner;
 pub mod scope;
 pub mod sitemap;
 pub mod step;
@@ -37,5 +38,6 @@ pub use frontier::{Frontier, FrontierEntry, InMemoryFrontier, NewEntry};
 pub use identity::{DedupPolicy, UrlIdentity};
 pub use map::{MapLink, MapSupplement, Mapper, PastUrlStore};
 pub use plan::{CrawlPlan, RobotsGate};
+pub use runner::{CrawlEngine, PageRequest, PageScraper, RunEnd, RunSettings, ScrapedPage};
 pub use scope::{CrawlScope, Decision, SkipReason};
 pub use sitemap::SitemapFetcher;

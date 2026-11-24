@@ -1341,6 +1341,7 @@ dependencies = [
  "proptest",
  "psl",
  "quick-xml",
+ "rand 0.10.4",
  "regex",
  "serde_json",
  "tempfile",
@@ -1425,6 +1426,21 @@ version = "0.1.0"
 [[package]]
 name = "fc-jobs"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "fc-core",
+ "fc-net",
+ "fc-store",
+ "fc-testkit",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "fc-llm"

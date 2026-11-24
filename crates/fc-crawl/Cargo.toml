@@ -19,6 +19,7 @@ fc-policy.workspace = true
 fc-net.workspace = true
 fc-extract.workspace = true
 async-trait.workspace = true
+rand.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
