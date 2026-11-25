@@ -21,6 +21,9 @@ pub const DRAIN: Duration = Duration::from_secs(10);
 /// How long cancelled calls get to clean up.
 const CLEANUP: Duration = Duration::from_secs(5);
 const OUTBOX: usize = 256;
+/// Requests being answered before more input is read. Above the number of calls a session may have
+/// open, so only a client that does not read its answers gets here.
+const MAX_TASKS: usize = 256;
 
 enum Line {
     Message(Vec<u8>),
@@ -109,21 +112,31 @@ where
             () = closed.cancelled() => break Ok(false),
             line = read_line(&mut input, limit) => line,
         };
-        while calls.try_join_next().is_some() {}
-        match line {
-            Ok(Line::Message(line)) => {
-                if line.iter().all(u8::is_ascii_whitespace) {
-                    continue;
+        let answered = async {
+            match line {
+                Ok(Line::Message(line)) => {
+                    if !line.iter().all(u8::is_ascii_whitespace) {
+                        accept(&session, &line, &out, &mut calls).await;
+                    }
                 }
-                accept(&session, &line, &out, &mut calls).await;
+                Ok(Line::TooLong) => {
+                    let message =
+                        format!("Invalid Request: a message may not exceed {limit} bytes");
+                    let reply = rpc::error(&Value::Null, rpc::INVALID_REQUEST, message);
+                    let _ = out.send(reply).await;
+                }
+                Ok(Line::End) => return Some(Ok(true)),
+                Err(e) => return Some(Err(e)),
             }
-            Ok(Line::TooLong) => {
-                let message = format!("Invalid Request: a message may not exceed {limit} bytes");
-                let reply = rpc::error(&Value::Null, rpc::INVALID_REQUEST, message);
-                let _ = out.send(reply).await;
-            }
-            Ok(Line::End) => break Ok(true),
-            Err(e) => break Err(e),
+            while calls.try_join_next().is_some() {}
+            while calls.len() >= MAX_TASKS && calls.join_next().await.is_some() {}
+            None
+        };
+        // A client that does not read its answers holds this up, and must not hold up the end.
+        tokio::select! {
+            () = shutdown.cancelled() => break Ok(false),
+            () = closed.cancelled() => break Ok(false),
+            end = answered => if let Some(end) = end { break end },
         }
     };
     // A client that closed its input may still be reading (`printf ... | ferrocrawl mcp`).

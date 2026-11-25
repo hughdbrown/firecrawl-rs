@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use common::{Client, Fake, settings};
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt as _;
 
 fn cancelled(id: i64) -> Value {
     json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}})
@@ -537,4 +538,33 @@ async fn a_cancellation_right_behind_its_call_is_not_lost() {
         .await;
     let reply = client.next().await;
     assert_eq!(reply["result"]["isError"], false, "{reply}");
+}
+
+/// A client that stopped reading, with the pipe to it full.
+#[tokio::test(start_paused = true)]
+async fn a_client_that_does_not_read_can_not_keep_the_server_alive_or_fill_its_memory() {
+    for line in ["nonsense", r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#] {
+        let server = fc_mcp::McpServer::new(Arc::new(Fake::default()), settings());
+        let (mut ours, theirs) = tokio::io::duplex(1024);
+        let (output, _unread) = tokio::io::duplex(64);
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let task = tokio::spawn(fc_mcp::stdio::serve(
+            server,
+            tokio::io::BufReader::new(theirs),
+            output,
+            shutdown.clone(),
+        ));
+        let flood = async {
+            for _ in 0..20_000 {
+                ours.write_all(format!("{line}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        };
+        let taken = tokio::time::timeout(Duration::from_secs(5), flood).await;
+        assert!(taken.is_err(), "the server took every `{line}`");
+        shutdown.cancel();
+        let stopped = tokio::time::timeout(Duration::from_secs(30), task).await;
+        stopped.unwrap().unwrap().unwrap();
+    }
 }
