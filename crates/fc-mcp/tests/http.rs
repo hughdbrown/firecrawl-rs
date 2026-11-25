@@ -329,3 +329,41 @@ async fn a_call_is_cancelled_by_a_later_request_of_its_session() {
         "a cancelled call has no response"
     );
 }
+
+#[tokio::test]
+async fn only_an_initialize_request_opens_a_session() {
+    let fake = Arc::new(Fake::default());
+    let app = app(&fake, settings(), open());
+    for bad in [
+        json!({"jsonrpc": "2.0", "method": "initialize"}),
+        json!({"id": 1, "method": "initialize"}),
+        json!({"jsonrpc": "2.0", "id": null, "method": "initialize"}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": []}),
+    ] {
+        let response = send(&app, request(&[], &bad)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{bad}");
+        assert!(!response.headers().contains_key("mcp-session-id"), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn abandoned_sessions_give_way_to_new_ones_of_the_same_principal() {
+    let fake = Arc::new(Fake::default());
+    let app = app(&fake, settings(), keyed());
+    let (alice, bob) = (
+        ("authorization", "Bearer alice-key"),
+        ("authorization", "Bearer bob-key"),
+    );
+    let bobs = session(&app, &[bob]).await;
+    let mut ids = Vec::new();
+    for _ in 0..257 {
+        ids.push(session(&app, &[alice]).await);
+    }
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    let mut status = Vec::new();
+    for (who, id) in [(alice, &ids[0]), (alice, &ids[256]), (bob, &bobs)] {
+        let response = send(&app, request(&[who, ("mcp-session-id", id)], &ping)).await;
+        status.push(response.status().as_u16());
+    }
+    assert_eq!(status, [404, 200, 200]);
+}

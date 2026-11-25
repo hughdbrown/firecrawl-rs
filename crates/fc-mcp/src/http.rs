@@ -25,6 +25,7 @@ use crate::server::{McpServer, PROTOCOL_VERSIONS, Session, Work};
 
 const SESSION_HEADER: &str = "mcp-session-id";
 const VERSION_HEADER: &str = "mcp-protocol-version";
+/// Sessions of one principal. Most clients never end theirs.
 const MAX_SESSIONS: usize = 256;
 const IDLE: Duration = Duration::from_secs(3600);
 
@@ -174,11 +175,17 @@ impl Shared {
     fn open_session(&self, principal: &str) -> Result<(String, Arc<Session>), Refusal> {
         let mut sessions = self.sessions();
         sessions.retain(|_, e| e.used.elapsed() < IDLE || e.session.is_busy());
-        if sessions.len() >= MAX_SESSIONS {
-            return Err(Refusal(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Service Unavailable: too many sessions",
-            ));
+        let own = || sessions.iter().filter(|(_, e)| e.principal == principal);
+        if own().count() >= MAX_SESSIONS {
+            // Its client, if there still is one, is told to open a new session.
+            let idle = own().filter(|(_, e)| !e.session.is_busy());
+            let Some(oldest) = idle.min_by_key(|(_, e)| e.used).map(|(id, _)| id.clone()) else {
+                return Err(Refusal(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Service Unavailable: too many sessions",
+                ));
+            };
+            sessions.remove(&oldest);
         }
         let id = uuid::Uuid::new_v4().to_string();
         let session = Arc::new(Session::new(self.server.clone()));
@@ -282,8 +289,10 @@ async fn post(shared: &Shared, request: Request<Body>, principal: &str) -> Respo
 }
 
 fn is_initialize(body: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(body)
-        .is_ok_and(|m| m.get("method").and_then(Value::as_str) == Some("initialize"))
+    serde_json::from_slice(body).is_ok_and(|message| {
+        matches!(rpc::classify(message),
+            rpc::Incoming::Request { method, .. } if method == "initialize")
+    })
 }
 
 async fn answer(
