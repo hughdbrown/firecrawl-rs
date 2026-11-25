@@ -22,6 +22,11 @@ use crate::engine::Engine;
 /// How much longer than the largest configured limit an in-process response may be.
 const MAX_RESPONSE: usize = 256 * 1024 * 1024;
 
+/// The extensions of saved artifacts.
+const EXTENSIONS: &[&str] = &[
+    "png", "jpg", "webp", "pdf", "mp3", "mp4", "webm", "json", "bin",
+];
+
 fn retry_after(value: Option<&HeaderValue>) -> Option<Duration> {
     let secs = value?.to_str().ok()?.trim().parse().ok()?;
     Some(Duration::from_secs(secs))
@@ -204,6 +209,10 @@ impl InProcessApi {
             .flatten()
             .flatten()
         {
+            // The directory is next to `blob_dir`, wherever that is: it may hold anything else.
+            if !is_saved_artifact(&entry.path()) {
+                continue;
+            }
             let old = entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -302,6 +311,13 @@ impl InProcessApi {
         }
         Url::from_file_path(&file).ok().map(String::from)
     }
+}
+
+/// Whether a file is named as `save_artifact` names them.
+fn is_saved_artifact(path: &Path) -> bool {
+    let name = |part: Option<&std::ffi::OsStr>| part.and_then(|p| p.to_str()).map(str::to_string);
+    name(path.file_stem()).is_some_and(|stem| uuid::Uuid::parse_str(&stem).is_ok())
+        && name(path.extension()).is_some_and(|e| EXTENSIONS.contains(&e.as_str()))
 }
 
 /// JSON pointers of the response fields that hold artifact URLs. Page content is never a match:

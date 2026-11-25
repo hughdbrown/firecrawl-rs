@@ -399,3 +399,25 @@ async fn commands_are_clients_of_a_server() {
         .await;
     assert_eq!(stdout(&output).trim(), "{\"success\":true}");
 }
+
+/// Saved copies of artifacts share their directory's parent with whatever the user keeps there.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_saved_artifacts_are_cleaned_up() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let files = home.0.path().join("files");
+    std::fs::create_dir(&files).unwrap();
+    let names = [
+        "thesis.pdf",
+        "0197a000-0000-7000-8000-000000000000.txt",
+        "0197a000-0000-7000-8000-000000000000.png",
+    ];
+    for name in names {
+        let file = std::fs::File::create(files.join(name)).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 3600))
+            .unwrap();
+    }
+    home.run(Some(&config), &["credit-usage"]).await;
+    let left = names.map(|name| files.join(name).exists());
+    assert_eq!(left, [true, true, false]);
+}
