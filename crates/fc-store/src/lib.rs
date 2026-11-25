@@ -287,6 +287,48 @@ impl Store {
         let id = JobId::new();
         tokio::fs::create_dir_all(blob_dir).await?;
         tokio::fs::write(blob_dir.join(id.to_string()), bytes).await?;
+        self.record_artifact(
+            id,
+            principal,
+            content_type,
+            bytes.len() as u64,
+            created_at,
+            expires_at,
+        )
+        .await?;
+        Ok(id)
+    }
+
+    /// [`Store::put_artifact`] for a file, which is copied without being loaded into memory.
+    ///
+    /// # Errors
+    /// Filesystem or database failures.
+    pub async fn put_artifact_file(
+        &self,
+        blob_dir: &Path,
+        principal: &PrincipalId,
+        content_type: &str,
+        path: &Path,
+        created_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> Result<JobId, StoreError> {
+        let id = JobId::new();
+        tokio::fs::create_dir_all(blob_dir).await?;
+        let size = tokio::fs::copy(path, blob_dir.join(id.to_string())).await?;
+        self.record_artifact(id, principal, content_type, size, created_at, expires_at)
+            .await?;
+        Ok(id)
+    }
+
+    async fn record_artifact(
+        &self,
+        id: JobId,
+        principal: &PrincipalId,
+        content_type: &str,
+        size: u64,
+        created_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO artifacts (id, principal, content_type, size, created_at, expires_at) \
              VALUES (?, ?, ?, ?, ?, ?)",
@@ -294,12 +336,12 @@ impl Store {
         .bind(id.to_string())
         .bind(principal.as_str())
         .bind(content_type)
-        .bind(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+        .bind(i64::try_from(size).unwrap_or(i64::MAX))
         .bind(created_at.unix_timestamp())
         .bind(expires_at.unix_timestamp())
         .execute(&self.pool)
         .await?;
-        Ok(id)
+        Ok(())
     }
 
     /// Metadata of an unexpired artifact, whoever owns it. Callers must authorize the request
@@ -331,12 +373,16 @@ impl Store {
         }))
     }
 
-    /// Read an artifact's bytes from `blob_dir`.
+    /// Open an artifact for streaming.
     ///
     /// # Errors
     /// Filesystem failures (including a missing blob).
-    pub async fn artifact_bytes(&self, blob_dir: &Path, id: JobId) -> Result<Vec<u8>, StoreError> {
-        Ok(tokio::fs::read(blob_dir.join(id.to_string())).await?)
+    pub async fn artifact_file(
+        &self,
+        blob_dir: &Path,
+        id: JobId,
+    ) -> Result<tokio::fs::File, StoreError> {
+        Ok(tokio::fs::File::open(blob_dir.join(id.to_string())).await?)
     }
 
     /// Delete artifacts that expired at or before `now`, rows and blobs. Returns how many.
@@ -440,10 +486,12 @@ mod tests {
         assert_eq!(meta.principal, alice);
         assert_eq!(meta.content_type, "image/png");
         assert_eq!(meta.size, 9);
-        assert_eq!(
-            store.artifact_bytes(dir.path(), id).await.unwrap(),
-            b"png-bytes"
-        );
+        let mut bytes = Vec::new();
+        let mut file = store.artifact_file(dir.path(), id).await.unwrap();
+        tokio::io::AsyncReadExt::read_to_end(&mut file, &mut bytes)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"png-bytes");
         // The blob's file name is the opaque ID, nothing caller-controlled.
         assert!(dir.path().join(id.to_string()).exists());
 

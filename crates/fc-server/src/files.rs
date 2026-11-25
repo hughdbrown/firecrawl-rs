@@ -80,6 +80,16 @@ impl Artifacts {
             })
     }
 
+    /// The expiring URL reported for an artifact stored at `now`.
+    fn signed_url(&self, id: JobId, now: time::OffsetDateTime) -> String {
+        let expires = (now + self.signed_ttl.min(self.retention)).unix_timestamp();
+        format!(
+            "{}/v2/files/{id}?expires={expires}&signature={}",
+            self.base_url,
+            self.signature(id, expires)
+        )
+    }
+
     /// Whether `signature` is valid for `id` until `expires` and not yet expired.
     fn verify(&self, id: JobId, expires: i64, signature: &str) -> bool {
         let expected = self.signature(id, expires);
@@ -124,12 +134,32 @@ impl ArtifactSink for Artifacts {
                 tracing::error!(error = %e, "storing an artifact failed");
                 FcError::internal("Internal Server Error")
             })?;
-        let expires = (now + self.signed_ttl.min(self.retention)).unix_timestamp();
-        Ok(format!(
-            "{}/v2/files/{id}?expires={expires}&signature={}",
-            self.base_url,
-            self.signature(id, expires)
-        ))
+        Ok(self.signed_url(id, now))
+    }
+
+    async fn store_file(
+        &self,
+        owner: &PrincipalId,
+        content_type: &str,
+        path: &std::path::Path,
+    ) -> FcResult<Option<String>> {
+        let now = self.clock.now_utc();
+        let id = self
+            .store
+            .put_artifact_file(
+                &self.blob_dir,
+                owner,
+                content_type,
+                path,
+                now,
+                now + self.retention,
+            )
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "storing an artifact failed");
+                FcError::internal("Internal Server Error")
+            })?;
+        Ok(Some(self.signed_url(id, now)))
     }
 }
 
@@ -185,14 +215,17 @@ pub async fn serve(
     if !signed && !owner {
         return Err(not_found());
     }
-    let bytes = state
+    let file = state
         .store
-        .artifact_bytes(&state.artifacts.blob_dir, id)
+        .artifact_file(&state.artifacts.blob_dir, id)
         .await
         .map_err(|_| not_found())?;
     let (content_type, inline) = safe_content_type(&meta.content_type);
-    let mut response = bytes.into_response();
+    // Streamed: media can be hundreds of megabytes.
+    let stream = tokio_util::io::ReaderStream::new(file);
+    let mut response = axum::body::Body::from_stream(stream).into_response();
     let h = response.headers_mut();
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(meta.size));
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
