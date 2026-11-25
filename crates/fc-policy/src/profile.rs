@@ -45,6 +45,18 @@ pub fn check_ignore_robots(
     Ok(())
 }
 
+/// Reject interact code execution when the profile forbids it (a sandbox is still required).
+///
+/// # Errors
+/// `SECURITY_PROFILE_FORBIDDEN`.
+pub fn check_code_execution(security: &SecurityConfig) -> Result<(), FcError> {
+    if security.code_execution_allowed() {
+        Ok(())
+    } else {
+        Err(forbidden("code", "allow_code_execution"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +80,11 @@ mod tests {
         assert!(err.message.contains("skipTlsVerification"));
         assert!(check_ignore_robots(&shared, true).is_err());
         assert!(check_ignore_robots(&shared, false).is_ok());
+        assert!(check_code_execution(&local).is_ok());
+        assert_eq!(
+            check_code_execution(&shared).unwrap_err().code,
+            ErrorCode::ProfileForbidden
+        );
         let enabled = SecurityConfig {
             allow_skip_tls_verification: Some(true),
             ..shared

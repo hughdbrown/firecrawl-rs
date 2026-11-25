@@ -286,12 +286,49 @@ impl Default for BrowserConfig {
 pub struct InteractConfig {
     /// Seconds a browser scrape's context stays warm for interact continuation (§2.7).
     pub resume_ttl_secs: u64,
+    /// Warm contexts kept at once, and per principal. 0 disables warm continuation.
+    pub max_warm_contexts: usize,
+    pub max_warm_per_principal: usize,
+    /// Active sessions allowed at once, and per principal.
+    pub max_sessions: usize,
+    pub max_sessions_per_principal: usize,
+    /// Total and inactivity lifetime of a scrape-bound session. Standalone sessions choose
+    /// their own; `activity_ttl_secs` is their default too.
+    pub session_ttl_secs: u64,
+    pub activity_ttl_secs: u64,
+    /// Open pages allowed per session.
+    pub max_pages_per_session: usize,
+    /// Container image for code execution (built by `just images-sandbox`).
+    pub sandbox_image: String,
+    /// Limits of one code sandbox.
+    pub sandbox_memory: String,
+    pub sandbox_cpus: f64,
+    pub sandbox_pids: u32,
+    /// Bytes kept of a snippet's stdout, stderr and result, each.
+    pub max_output_bytes: usize,
+    /// Model calls and tokens one prompt may use.
+    pub prompt_max_steps: usize,
+    pub prompt_max_tokens: u64,
 }
 
 impl Default for InteractConfig {
     fn default() -> Self {
         Self {
             resume_ttl_secs: 600,
+            max_warm_contexts: 4,
+            max_warm_per_principal: 2,
+            max_sessions: 6,
+            max_sessions_per_principal: 4,
+            session_ttl_secs: 600,
+            activity_ttl_secs: 300,
+            max_pages_per_session: 10,
+            sandbox_image: "ferrocrawl-sandbox:latest".into(),
+            sandbox_memory: "512m".into(),
+            sandbox_cpus: 1.0,
+            sandbox_pids: 256,
+            max_output_bytes: 1024 * 1024,
+            prompt_max_steps: 20,
+            prompt_max_tokens: 200_000,
         }
     }
 }
@@ -711,6 +748,41 @@ impl ConfigError {
     }
 }
 
+impl InteractConfig {
+    fn validate(&self) -> Vec<ConfigError> {
+        // For the container runtimes, zero means "no limit".
+        let memory = self.sandbox_memory.trim_end_matches(['b', 'k', 'm', 'g']);
+        let memory_ok = memory.parse::<u64>().is_ok_and(|n| n > 0)
+            && self.sandbox_memory.len() <= memory.len() + 1;
+        let cpus_ok = self.sandbox_cpus.is_finite() && self.sandbox_cpus > 0.0;
+        [
+            ("max_sessions", self.max_sessions > 0),
+            (
+                "max_sessions_per_principal",
+                self.max_sessions_per_principal > 0,
+            ),
+            ("session_ttl_secs", self.session_ttl_secs > 0),
+            ("activity_ttl_secs", self.activity_ttl_secs > 0),
+            ("max_pages_per_session", self.max_pages_per_session > 0),
+            ("sandbox_memory", memory_ok),
+            ("sandbox_cpus", cpus_ok),
+            ("sandbox_pids", self.sandbox_pids > 0),
+            ("max_output_bytes", self.max_output_bytes > 0),
+            ("prompt_max_steps", self.prompt_max_steps > 0),
+            ("prompt_max_tokens", self.prompt_max_tokens > 0),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(key, _)| {
+            ConfigError::new(
+                &format!("interact.{key}"),
+                "must be greater than zero (`sandbox_memory`: a size like `512m`)",
+            )
+        })
+        .collect()
+    }
+}
+
 impl Config {
     /// Validate cross-field invariants. Returns every problem found, not just the first.
     pub fn validate(&self) -> Result<(), Vec<ConfigError>> {
@@ -804,6 +876,7 @@ impl Config {
                 errors.push(ConfigError::new(key, "must be greater than zero"));
             }
         }
+        errors.extend(self.interact.validate());
         if !self.server.public_base_url.starts_with("http://")
             && !self.server.public_base_url.starts_with("https://")
         {
@@ -888,6 +961,33 @@ mod tests {
         assert!(!cfg.llm.zdr_safe, "zdr_safe must never default to true");
         assert_eq!(cfg.interact.resume_ttl_secs, 600);
         assert_eq!(cfg.storage.zdr_agent_result_ttl_secs, 86_400);
+    }
+
+    #[test]
+    fn interact_limits_can_not_be_lifted() {
+        for bad in [
+            "sandbox_memory = \"0\"",
+            "sandbox_memory = \"0m\"",
+            "sandbox_memory = \"512mm\"",
+            "sandbox_memory = \"\"",
+            "sandbox_cpus = 0.0",
+            "sandbox_cpus = nan",
+            "sandbox_pids = 0",
+            "max_output_bytes = 0",
+            "max_sessions = 0",
+            "prompt_max_steps = 0",
+        ] {
+            let cfg: Config = toml::from_str(&format!("[interact]\n{bad}\n")).unwrap();
+            let errors = cfg.validate().unwrap_err();
+            let key = bad.split(' ').next().unwrap();
+            assert_eq!(errors.len(), 1, "{bad}");
+            assert_eq!(errors[0].key, format!("interact.{key}"));
+        }
+        let cfg: Config = toml::from_str(
+            "[interact]\nsandbox_memory = \"1g\"\nsandbox_cpus = 0.5\nmax_warm_contexts = 0\n",
+        )
+        .unwrap();
+        assert!(cfg.validate().is_ok());
     }
 
     #[test]

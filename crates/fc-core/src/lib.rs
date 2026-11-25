@@ -15,6 +15,7 @@ pub mod ids;
 pub mod index;
 pub mod job;
 pub mod jobs;
+pub mod sandbox;
 pub mod scrape;
 pub mod search;
 pub mod tools;

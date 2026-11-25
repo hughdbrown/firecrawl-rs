@@ -64,6 +64,8 @@ pub enum ErrorCode {
     ActionOutcomeUnknown,
     /// 503 (ferrocrawl): no enforced egress boundary is available for the browser (M0b).
     BrowserEgressUnavailable,
+    /// 503 (ferrocrawl): no sandbox is available for interact code (§1.6, M12).
+    SandboxUnavailable,
 }
 
 impl ErrorCode {
@@ -90,7 +92,7 @@ impl ErrorCode {
             Internal => 500,
             FeatureNotImplemented => 501,
             BadGateway | ActionOutcomeUnknown => 502,
-            ServiceUnavailable | BrowserEgressUnavailable => 503,
+            ServiceUnavailable | BrowserEgressUnavailable | SandboxUnavailable => 503,
             GatewayTimeout => 504,
         }
     }
@@ -127,6 +129,7 @@ impl ErrorCode {
             ServiceUnavailable => "SERVICE_UNAVAILABLE",
             GatewayTimeout => "GATEWAY_TIMEOUT",
             BrowserEgressUnavailable => "BROWSER_EGRESS_UNAVAILABLE",
+            SandboxUnavailable => "SANDBOX_UNAVAILABLE",
         }
     }
 
