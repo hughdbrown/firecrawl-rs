@@ -315,7 +315,8 @@ fn request(command: &MonitorCommand) -> anyhow::Result<ApiRequest> {
 pub async fn run(ctx: &Ctx, args: MonitorArgs) -> (Outcome, bool) {
     let as_json = args.json;
     let outcome = async {
-        let response = ctx.call(request(&args.command)?).await?;
+        let request = ctx.blocking(move || request(&args.command)).await?;
+        let response = ctx.call(request).await?;
         let out = Output {
             output: args.output,
             pretty: args.pretty,

@@ -134,7 +134,7 @@ async fn run_inner(ctx: &Ctx, args: &DownloadArgs) -> Outcome {
     if total == 0 {
         return Err(anyhow!("no pages to download").into());
     }
-    if !args.yes && !confirm(total)? {
+    if !args.yes && !ctx.blocking(move || confirm(total)).await? {
         return Ok(ExitCode::FAILURE);
     }
     let (root, body) = (Path::new(DIRECTORY), &body);

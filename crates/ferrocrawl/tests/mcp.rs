@@ -14,7 +14,7 @@ use axum::response::Html;
 use axum::routing::get;
 use fc_testkit::{FixtureServer, write_test_config};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 const PAGE: &str = "<html><head><title>Ferrets</title></head><body><main><h1>Ferrets</h1>\
@@ -715,4 +715,101 @@ async fn giving_up_on_an_existing_job_does_not_claim_to_cancel_it() {
     let output = home.run(Some(&config), &["crawl", &id]).await;
     let status: Value = serde_json::from_str(&stdout(&output)).unwrap();
     assert_eq!(status["status"], "scraping", "{status}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_output_is_not_a_crash() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let mut child = home
+        .command(
+            Some(&config),
+            &["scrape", "http://169.254.169.254/", "--json"],
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().await.unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(!said.contains("panicked"), "{said}");
+}
+
+/// The interrupt handler replaces the default one, so the prompt has to listen for it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_ends_the_question_before_a_download() {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    let server = scripted(&[("https://x.test/a", "one")]).await;
+    let home = Home::new();
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let name = ptsname(&terminal, Vec::new()).unwrap();
+    let name = name.to_str().unwrap().to_string();
+    let end = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(name)
+        .unwrap();
+    let uri = server.uri();
+    let mut child = home
+        .command(None, &["--api-url", &uri, "download", "https://x.test"])
+        .stdin(Stdio::from(end))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut asked = Vec::new();
+    let mut stderr = child.stderr.take().unwrap();
+    let question = async {
+        while !asked.ends_with(b"[y/N] ") {
+            asked.push(stderr.read_u8().await.unwrap());
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), question)
+        .await
+        .unwrap();
+    interrupt(&child);
+    let status = tokio::time::timeout(Duration::from_secs(15), child.wait()).await;
+    assert_eq!(status.unwrap().unwrap().code(), Some(130));
+    assert!(!home.0.path().join(".firecrawl").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_ends_the_wait_for_a_monitor_on_stdin() {
+    let home = Home::new();
+    let mut code = None;
+    // It prints nothing before it reads. A signal that comes too early ends it without a code.
+    for secs in [1, 5, 20] {
+        let mut child = home
+            .command(
+                None,
+                &["--api-url", "http://127.0.0.1:9", "monitor", "create"],
+            )
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _open = child.stdin.take();
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        interrupt(&child);
+        let status = tokio::time::timeout(Duration::from_secs(15), child.wait()).await;
+        code = status.unwrap().unwrap().code();
+        if code.is_some() {
+            break;
+        }
+    }
+    assert_eq!(code, Some(130));
+}
+
+#[cfg(unix)]
+fn interrupt(child: &Child) {
+    let pid = child.id().unwrap().to_string();
+    let kill = std::process::Command::new("kill")
+        .args(["-INT", &pid])
+        .status();
+    assert!(kill.unwrap().success());
 }

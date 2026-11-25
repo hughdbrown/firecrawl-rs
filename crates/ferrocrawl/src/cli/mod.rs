@@ -107,6 +107,17 @@ impl Ctx {
         }
     }
 
+    /// Do blocking work (reading the terminal or stdin), giving up on Ctrl-C.
+    pub async fn blocking<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T> + Send + 'static,
+    ) -> std::result::Result<T, Failure> {
+        tokio::select! {
+            () = self.stop.cancelled() => Err(Failure::Interrupted),
+            done = tokio::task::spawn_blocking(work) => Ok(done.context("reading input")??),
+        }
+    }
+
     /// Finish running jobs' bookkeeping and stop the browser.
     pub async fn close(self) {
         if let Some(local) = self.local {
@@ -126,7 +137,9 @@ pub fn report(failure: Failure, as_json: bool) -> ExitCode {
                     json!({ "success": false, "error": e.message, "code": code })
                 }
             };
-            println!("{body}");
+            if let Err(e) = Output::default().json(&body) {
+                eprintln!("error: {e:#}");
+            }
         }
         Failure::Api(e) => match &e.code {
             Some(code) => eprintln!("error [{code}]: {}", e.message),
