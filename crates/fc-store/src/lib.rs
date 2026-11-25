@@ -12,12 +12,14 @@ mod past_urls;
 mod sealed;
 mod search;
 mod source_cache;
+mod tools;
 mod unfinished;
 mod work;
 
 pub use past_urls::KnownUrl;
 pub use search::{NewFeedback, RecordedFeedback, SearchRecord};
 pub use source_cache::{CachedSource, ContentSnapshot};
+pub use tools::ToolRequest;
 pub use unfinished::UnfinishedJobs;
 pub use work::{
     Aliased, Created, Delivery, Enqueued, Fence, Idempotency, JobCounts, JobError, JobLimits,
@@ -170,6 +172,7 @@ impl Store {
             jobs::SCHEMA,
             work::SCHEMA,
             search::SCHEMA,
+            tools::SCHEMA,
         ]
         .into_iter()
         .flat_map(|schema| schema.split(';'))

@@ -17,6 +17,7 @@ pub mod job;
 pub mod jobs;
 pub mod scrape;
 pub mod search;
+pub mod tools;
 pub mod web_search;
 
 pub use artifacts::{ArtifactSink, InlineArtifacts};

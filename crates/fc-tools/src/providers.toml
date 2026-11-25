@@ -1,0 +1,348 @@
+# The bundled providers: free public APIs. Operators add their own under `[[tools.providers]]`
+# in the same format. Base URLs come from configuration (`tools.base_urls`, and
+# `indexes.base_urls` for github and openalex), never from here or from callers.
+
+[[providers]]
+id = "wikipedia"
+name = "Wikipedia"
+description = "Encyclopedia articles: search and plain-language summaries."
+category = "knowledge"
+domains = ["wikipedia.org"]
+
+[[providers.capabilities]]
+id = "search"
+name = "Search articles"
+description = "Find Wikipedia articles by title or text."
+path = "w/rest.php/v1/search/page"
+key = "pages"
+response = "Matching pages with key, title, excerpt and description."
+options = [
+  { name = "query", param = "q", required = true, description = "Words to search for.", example = "Ada Lovelace" },
+  { name = "limit", type = "integer", description = "Results wanted, 1 to 100.", example = "5" },
+]
+
+[[providers.capabilities]]
+id = "summary"
+name = "Article summary"
+description = "The lead summary of one Wikipedia article, with its description and canonical URL."
+path = "api/rest_v1/page/summary/{title}"
+response = "title, description, extract and content_urls of the article."
+options = [
+  { name = "title", required = true, description = "Article title or key, e.g. Ada_Lovelace.", example = "Ada_Lovelace" },
+]
+
+[[providers]]
+id = "wikidata"
+name = "Wikidata"
+description = "Structured facts about entities (people, places, organisations, works)."
+category = "knowledge"
+domains = ["wikidata.org"]
+
+[[providers.capabilities]]
+id = "search"
+name = "Search entities"
+description = "Find Wikidata entities by label or alias; returns their Q identifiers."
+path = "w/api.php?action=wbsearchentities&format=json"
+key = "search"
+response = "Entities with id, label, description and concepturi."
+pagination = { limit = "limit", cursor = "offset", style = "offset" }
+options = [
+  { name = "query", param = "search", required = true, description = "Label or alias to look for.", example = "Douglas Adams" },
+  { name = "language", required = true, description = "Language code of the query, e.g. en.", example = "en" },
+  { name = "limit", type = "integer", description = "Results wanted, 1 to 50.", example = "5" },
+  { name = "offset", param = "continue", type = "integer", description = "Results to skip." },
+]
+
+[[providers.capabilities]]
+id = "entity"
+name = "Entity facts"
+description = "Labels, descriptions, claims and sitelinks of one Wikidata entity."
+path = "wiki/Special:EntityData/{id}.json"
+key = "entities"
+response = "The entity record keyed by its identifier."
+options = [
+  { name = "id", required = true, description = "Entity identifier, e.g. Q42.", example = "Q42" },
+]
+
+[[providers]]
+id = "openalex"
+name = "OpenAlex"
+description = "Scholarly works, authors and institutions with citation counts."
+category = "research"
+domains = ["openalex.org"]
+
+[[providers.capabilities]]
+id = "works/search"
+name = "Search works"
+description = "Find papers, books and datasets by title, abstract or full text."
+path = "works"
+key = "results"
+response = "Works with id, doi, title, publication_year, cited_by_count and authorships."
+pagination = { limit = "per_page", cursor = "page", style = "page" }
+options = [
+  { name = "query", param = "search", required = true, description = "Words to search for.", example = "protein folding" },
+  { name = "filter", description = "OpenAlex filter expression, e.g. publication_year:2024." },
+  { name = "per_page", param = "per-page", type = "integer", description = "Results per page, 1 to 200.", example = "5" },
+  { name = "page", type = "integer", description = "Page number, from 1." },
+]
+
+[[providers.capabilities]]
+id = "authors/search"
+name = "Search authors"
+description = "Find researchers by name, with their affiliations and citation metrics."
+path = "authors"
+key = "results"
+response = "Authors with id, display_name, works_count, cited_by_count and affiliations."
+pagination = { limit = "per_page", cursor = "page", style = "page" }
+options = [
+  { name = "query", param = "search", required = true, description = "Author name.", example = "Jennifer Doudna" },
+  { name = "per_page", param = "per-page", type = "integer", description = "Results per page, 1 to 200.", example = "5" },
+  { name = "page", type = "integer", description = "Page number, from 1." },
+]
+
+[[providers]]
+id = "crates-io"
+name = "crates.io"
+description = "The Rust package registry: crates, versions and download counts."
+category = "developer"
+domains = ["crates.io"]
+
+[[providers.capabilities]]
+id = "search"
+name = "Search crates"
+description = "Find Rust crates by name or keyword."
+path = "api/v1/crates"
+key = "crates"
+response = "Crates with name, description, max_version, downloads and repository."
+pagination = { limit = "per_page", cursor = "page", style = "page" }
+options = [
+  { name = "query", param = "q", required = true, description = "Words to search for.", example = "http client" },
+  { name = "per_page", type = "integer", description = "Results per page, 1 to 100.", example = "5" },
+  { name = "page", type = "integer", description = "Page number, from 1." },
+]
+
+[[providers.capabilities]]
+id = "crate"
+name = "Crate details"
+description = "One crate: description, latest versions, links and download counts."
+path = "api/v1/crates/{name}"
+response = "crate (metadata), versions and keywords."
+options = [
+  { name = "name", required = true, description = "Exact crate name.", example = "serde" },
+]
+
+[[providers]]
+id = "npm"
+name = "npm"
+description = "The JavaScript package registry: packages, versions and maintainers."
+category = "developer"
+domains = ["npmjs.com", "npmjs.org"]
+
+[[providers.capabilities]]
+id = "search"
+name = "Search packages"
+description = "Find npm packages by name or keyword."
+path = "-/v1/search"
+key = "objects"
+response = "Packages with name, version, description, links and score."
+pagination = { limit = "size", cursor = "from", style = "offset" }
+options = [
+  { name = "query", param = "text", required = true, description = "Words to search for.", example = "markdown parser" },
+  { name = "size", type = "integer", description = "Results wanted, 1 to 250.", example = "5" },
+  { name = "from", type = "integer", description = "Results to skip." },
+]
+
+[[providers.capabilities]]
+id = "package"
+name = "Package details"
+description = "The latest published version of one npm package: manifest, dependencies and links."
+path = "{name}/latest"
+response = "The package manifest: name, version, description, dependencies, repository, license."
+options = [
+  { name = "name", required = true, description = "Exact package name; scoped names as @scope/name.", example = "express" },
+]
+
+[[providers]]
+id = "pypi"
+name = "PyPI"
+description = "The Python package index: project metadata and releases."
+category = "developer"
+domains = ["pypi.org"]
+
+[[providers.capabilities]]
+id = "project"
+name = "Project details"
+description = "One Python project: summary, latest version, requirements, links and release files."
+path = "pypi/{name}/json"
+response = "info (metadata), releases and urls."
+options = [
+  { name = "name", required = true, description = "Exact project name.", example = "requests" },
+]
+
+[[providers]]
+id = "github"
+name = "GitHub"
+description = "Public repositories: search and repository metadata."
+category = "developer"
+key_header = "authorization"
+domains = ["github.com"]
+
+[[providers.capabilities]]
+id = "repos/search"
+name = "Search repositories"
+description = "Find public repositories by words and GitHub search qualifiers."
+path = "search/repositories"
+key = "items"
+response = "Repositories with full_name, description, stargazers_count, language and html_url."
+pagination = { limit = "per_page", cursor = "page", style = "page" }
+options = [
+  { name = "query", param = "q", required = true, description = "Search words and qualifiers, e.g. language:rust stars:>100.", example = "web crawler language:rust" },
+  { name = "sort", description = "stars, forks or updated." },
+  { name = "per_page", type = "integer", description = "Results per page, 1 to 100.", example = "5" },
+  { name = "page", type = "integer", description = "Page number, from 1." },
+]
+
+[[providers.capabilities]]
+id = "repo"
+name = "Repository details"
+description = "One public repository: description, stars, license, topics and default branch."
+path = "repos/{owner}/{repo}"
+response = "The repository record."
+options = [
+  { name = "owner", required = true, description = "Account that owns the repository.", example = "rust-lang" },
+  { name = "repo", required = true, description = "Repository name.", example = "rust" },
+]
+
+[[providers]]
+id = "sec-edgar"
+name = "SEC EDGAR"
+description = "US company filings and reported financial facts from the SEC."
+category = "finance"
+domains = ["sec.gov"]
+
+[[providers.capabilities]]
+id = "company/submissions"
+name = "Company filings"
+description = "A company's profile and recent SEC filings (10-K, 10-Q, 8-K and others)."
+path = "submissions/CIK{cik}.json"
+response = "name, tickers, sic, addresses and filings.recent (form, filingDate, accessionNumber)."
+options = [
+  { name = "cik", required = true, description = "The company's CIK as ten digits with leading zeros, e.g. 0000320193.", example = "0000320193" },
+]
+
+[[providers.capabilities]]
+id = "company/facts"
+name = "Company financial facts"
+description = "Every XBRL fact a company reported (revenue, assets, shares), by taxonomy and concept."
+path = "api/xbrl/companyfacts/CIK{cik}.json"
+key = "facts"
+response = "Facts keyed by taxonomy and concept, each with units and dated values."
+options = [
+  { name = "cik", required = true, description = "The company's CIK as ten digits with leading zeros, e.g. 0000320193.", example = "0000320193" },
+]
+
+[[providers]]
+id = "open-meteo"
+name = "Open-Meteo"
+description = "Weather forecasts and current conditions for any coordinates."
+category = "weather"
+domains = ["open-meteo.com"]
+
+[[providers.capabilities]]
+id = "forecast"
+name = "Weather forecast"
+description = "Current, hourly and daily weather for a latitude and longitude."
+path = "v1/forecast"
+response = "current, hourly and daily blocks holding the variables asked for, with their units."
+requires_one_of = [["current", "hourly", "daily"]]
+options = [
+  { name = "latitude", type = "number", required = true, description = "Latitude in degrees.", example = "52.52" },
+  { name = "longitude", type = "number", required = true, description = "Longitude in degrees.", example = "13.41" },
+  { name = "current", description = "Comma-separated current variables, e.g. temperature_2m,wind_speed_10m.", example = "temperature_2m" },
+  { name = "hourly", description = "Comma-separated hourly variables." },
+  { name = "daily", description = "Comma-separated daily variables, e.g. temperature_2m_max." },
+  { name = "forecast_days", type = "integer", description = "Days of forecast, 1 to 16." },
+  { name = "timezone", description = "IANA time zone, or auto." },
+]
+
+[[providers]]
+id = "open-meteo-geocoding"
+name = "Open-Meteo Geocoding"
+description = "Coordinates, country and population of places by name."
+category = "weather"
+
+[[providers.capabilities]]
+id = "search"
+name = "Find a place"
+description = "Look up a city or place by name to get its coordinates for a forecast."
+path = "v1/search"
+key = "results"
+response = "Places with name, latitude, longitude, country, admin1 and population."
+options = [
+  { name = "name", required = true, description = "Place name.", example = "Berlin" },
+  { name = "count", type = "integer", description = "Results wanted, 1 to 100.", example = "3" },
+  { name = "language", description = "Language code of the names returned." },
+]
+
+[[providers]]
+id = "fred"
+name = "FRED"
+description = "US and international economic time series from the Federal Reserve Bank of St. Louis. Needs the operator's free API key (tools.fred_key)."
+category = "finance"
+key_param = "api_key"
+key_required = true
+domains = ["fred.stlouisfed.org"]
+
+[[providers.capabilities]]
+id = "series/search"
+name = "Search series"
+description = "Find economic data series by words, e.g. unemployment rate."
+path = "fred/series/search?file_type=json"
+key = "seriess"
+response = "Series with id, title, frequency, units and observation range."
+pagination = { limit = "limit", cursor = "offset", style = "offset" }
+options = [
+  { name = "query", param = "search_text", required = true, description = "Words to search for.", example = "unemployment rate" },
+  { name = "limit", type = "integer", description = "Results wanted, 1 to 1000.", example = "5" },
+  { name = "offset", type = "integer", description = "Results to skip." },
+]
+
+[[providers.capabilities]]
+id = "series/observations"
+name = "Series observations"
+description = "The dated values of one economic series."
+path = "fred/series/observations?file_type=json"
+key = "observations"
+response = "Observations with date and value."
+pagination = { limit = "limit", cursor = "offset", style = "offset" }
+options = [
+  { name = "series_id", required = true, description = "Series identifier, e.g. UNRATE.", example = "UNRATE" },
+  { name = "observation_start", description = "First date, YYYY-MM-DD." },
+  { name = "observation_end", description = "Last date, YYYY-MM-DD." },
+  { name = "limit", type = "integer", description = "Observations wanted, 1 to 100000.", example = "12" },
+  { name = "offset", type = "integer", description = "Observations to skip." },
+  { name = "sort_order", description = "asc or desc." },
+]
+
+[[providers]]
+id = "world-bank"
+name = "World Bank"
+description = "Development indicators by country and year (GDP, population, health, education)."
+category = "finance"
+domains = ["worldbank.org"]
+
+[[providers.capabilities]]
+id = "indicator"
+name = "Indicator values"
+description = "Yearly values of one World Bank indicator for a country."
+path = "v2/country/{country}/indicator/{indicator}?format=json"
+key = "1"
+response = "Values with date, value, country and indicator."
+pagination = { limit = "per_page", cursor = "page", style = "page" }
+options = [
+  { name = "country", required = true, description = "ISO country code, or all.", example = "DE" },
+  { name = "indicator", required = true, description = "Indicator code, e.g. NY.GDP.MKTP.CD.", example = "NY.GDP.MKTP.CD" },
+  { name = "date", description = "Year or range, e.g. 2015:2024." },
+  { name = "per_page", type = "integer", description = "Results per page.", example = "10" },
+  { name = "page", type = "integer", description = "Page number, from 1." },
+]
