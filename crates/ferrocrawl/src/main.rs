@@ -157,6 +157,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         _ => DataHome::User,
     };
     let config = config::load(cli.config.as_deref(), home)?;
+    engine::private_parent(&config.storage.database_url);
     match cli.command {
         Command::Serve => serve(config).await,
         Command::Doctor => doctor::run(config).await,

@@ -150,7 +150,6 @@ impl Engine {
 /// Open the database, waiting out another process that is creating it at the same moment.
 async fn open_store(config: &Config) -> Result<fc_store::Store> {
     let url = &config.storage.database_url;
-    private_parent(url);
     let mut attempt = 0;
     loop {
         match fc_store::Store::open(url).await {
@@ -164,14 +163,14 @@ async fn open_store(config: &Config) -> Result<fc_store::Store> {
     }
 }
 
-/// Create the per-user data directory readable by its owner only: it holds scraped content.
-fn private_parent(database_url: &str) {
+/// Create the per-user data directory, if `location` is in it, readable by its owner only: it
+/// holds scraped content.
+pub fn private_parent(location: &str) {
     let env: Vec<(String, String)> = std::env::vars().collect();
     let Some(dir) = config::user_data_dir(&env) else {
         return;
     };
-    let encoded = dir.display().to_string();
-    if !database_url.contains(&encoded) || dir.exists() {
+    if !location.contains(&dir.display().to_string()) || dir.exists() {
         return;
     }
     let mut builder = std::fs::DirBuilder::new();

@@ -50,6 +50,7 @@ pub fn remember(scrape_id: &str, url: &str) {
     let Some(file) = session_file() else {
         return;
     };
+    crate::engine::private_parent(&file.display().to_string());
     let session = json!({ "scrapeId": scrape_id, "url": url });
     if let Err(e) = write_file(&file, session.to_string().as_bytes()) {
         tracing::debug!("remembering the scrape: {e:#}");

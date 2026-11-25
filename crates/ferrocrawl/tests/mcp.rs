@@ -421,3 +421,42 @@ async fn only_saved_artifacts_are_cleaned_up() {
     let left = names.map(|name| files.join(name).exists());
     assert_eq!(left, [true, true, false]);
 }
+
+/// The data directory holds scraped content and the database, whichever command made it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_data_directory_is_private_whichever_command_creates_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = Home::new();
+    let data =
+        json!({"markdown": "x", "metadata": {"scrapeId": "0197a000-0000-7000-8000-000000000000"}});
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path("/v2/scrape"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({"success": true, "data": data})),
+        )
+        .mount(&server)
+        .await;
+    let uri = server.uri();
+    let scrape = ["--api-url", &uri, "scrape", "https://x.test"];
+    let dir = home.0.path().join(".local/share/ferrocrawl");
+    // With the data elsewhere, only the last scrape is remembered there.
+    let config = home.0.path().join("elsewhere.toml");
+    std::fs::write(
+        &config,
+        "[storage]\ndatabase_url = \"sqlite://./mine.db\"\n",
+    )
+    .unwrap();
+    for (config, args) in [
+        (None, &scrape[..]),
+        (Some(config.as_path()), &scrape),
+        (None, &["doctor"]),
+        (None, &["approve-zdr"]),
+    ] {
+        home.run(config, args).await;
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{args:?}: {mode:o}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
