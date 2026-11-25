@@ -76,6 +76,9 @@ requests were observed and refused".
   forbids the namespace calls it needs. The container is the boundary instead: non-root user,
   `--cap-drop ALL`, `no-new-privileges`, pid and memory limits. Shipping a seccomp profile that
   re-enables the renderer sandbox is tracked for M22.
+- **Chromium is Debian's.** Its security updates arrive when `CHROMIUM_MIN` in
+  `deploy/browser/Dockerfile` is raised and the image is rebuilt. Debian's arm64 package can be
+  behind Google's stable release (156 against 158 on 2026-11-25).
 - **HTTPS refusals are not distinguishable from unreachable hosts** in the browser: both
   surface as a failed `CONNECT` tunnel (`BAD_GATEWAY`). Plain-HTTP refusals carry the
   `X-Ferrocrawl-Egress-Refusal` header and map to `URL_BLOCKED`. The scrape orchestrator

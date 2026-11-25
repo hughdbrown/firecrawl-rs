@@ -166,7 +166,7 @@ run *args:
 # Build the isolation images the browser engine needs (fc-egress gateway + headless Chromium).
 images: images-media
     docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
-    docker build -t ferrocrawl-browser:latest deploy/browser
+    docker build --pull -t ferrocrawl-browser:latest deploy/browser
 
 # Build the image the media formats need (yt-dlp + ffmpeg).
 images-media:
