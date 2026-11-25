@@ -31,7 +31,12 @@ struct Cli {
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     /// Use this server instead of running the API in this process.
-    #[arg(long, global = true, env = "FERROCRAWL_API_URL")]
+    #[arg(
+        long,
+        global = true,
+        env = "FERROCRAWL_API_URL",
+        hide_env_values = true
+    )]
     api_url: Option<String>,
     /// API key for --api-url.
     #[arg(

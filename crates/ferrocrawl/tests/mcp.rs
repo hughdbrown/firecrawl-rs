@@ -813,3 +813,18 @@ fn interrupt(child: &Child) {
         .status();
     assert!(kill.unwrap().success());
 }
+
+/// A URL with credentials is refused, and help is what people paste into a report.
+#[tokio::test(flavor = "multi_thread")]
+async fn help_does_not_show_the_environment() {
+    let home = Home::new();
+    let mut command = home.command(None, &["--help"]);
+    command
+        .env("FERROCRAWL_API_URL", "http://user:hunter2@x")
+        .env("FERROCRAWL_API_KEY", "hunter2");
+    let help = stdout(&command.output().await.unwrap());
+    assert!(
+        help.contains("FERROCRAWL_API_URL") && !help.contains("hunter2"),
+        "{help}"
+    );
+}

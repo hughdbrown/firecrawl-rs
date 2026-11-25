@@ -44,9 +44,10 @@ pub struct HttpApi {
 impl HttpApi {
     /// Talk to the server at `base`, with `key` when the caller has none of their own.
     pub fn new(base: &str, key: Option<String>, config: &Config) -> Result<Self> {
-        let url = Url::parse(base).with_context(|| format!("invalid API URL {base}"))?;
+        // Not shown: it may hold a password.
+        let url = Url::parse(base).context("invalid API URL")?;
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-            bail!("invalid API URL {base}: it must be an http(s) URL");
+            bail!("invalid API URL: it must be an http(s) URL");
         }
         if !url.username().is_empty() || url.password().is_some() {
             bail!("the API URL must not contain credentials; use --api-key");
@@ -462,6 +463,14 @@ mod tests {
         let config = Config::default();
         for bad in ["nope", "ftp://x", "http://user:pw@x", "file:///x"] {
             assert!(HttpApi::new(bad, None, &config).is_err(), "{bad}");
+        }
+        for secret in [
+            "ftp://user:hunter2@x",
+            "http://user:hunter2@x",
+            "http://user:hunter2@x y",
+        ] {
+            let said = format!("{:#}", HttpApi::new(secret, None, &config).unwrap_err());
+            assert!(!said.contains("hunter2"), "{said}");
         }
         let api = HttpApi::new("http://127.0.0.1:3002/", Some(" ".into()), &config).unwrap();
         assert_eq!(api.base, "http://127.0.0.1:3002");
