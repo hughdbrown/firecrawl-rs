@@ -417,6 +417,428 @@ status = "emulated"
 tests = ["fc-server::feedback_is_stored_once_per_search"]
 note = "nothing is billed, so nothing is refunded"
 
+# --- M7 and M17: documents (`parsers`, pages, blocks, /v2/parse) and the audio and video formats.
+
+[[item]]
+pattern = "op:POST /v2/parse"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "ferrocrawl::documents_are_parsed_by_the_command_and_by_the_tool"]
+
+[[item]]
+pattern = "req:POST /v2/parse#file"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-server::size_limits_apply_while_streaming", "fc-server::bad_requests_have_the_documented_error_shape"]
+
+[[item]]
+pattern = "req:POST /v2/parse#options"
+status = "implemented"
+tests = ["fc-server::parts_may_come_in_any_order_and_options_are_optional", "fc-wire::every_contract_option_is_read", "fc-wire::defaults_match_the_contract"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=markdown"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=html"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=rawHtml"
+status = "implemented"
+tests = ["fc-server::parts_may_come_in_any_order_and_options_are_optional", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=links"
+status = "implemented"
+tests = ["fc-server::parts_may_come_in_any_order_and_options_are_optional", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=images"
+status = "implemented"
+tests = ["fc-server::parts_may_come_in_any_order_and_options_are_optional", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=json"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.formats[].type=summary"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.parsers[].type=pdf"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-wire::parser_lists_keep_image_ocr_unless_parsing_is_off"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.parsers[].mode=fast"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.parsers[].mode=auto"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "ferrocrawl::pdf_options_and_budgets_cross_the_process_boundary"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.parsers[].mode=ocr"
+status = "implemented"
+tests = ["fc-wire::every_contract_option_is_read", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing", "ferrocrawl::ocrs_reads_scans_and_images"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.proxy=*"
+status = "emulated"
+tests = ["fc-wire::every_contract_option_is_read", "fc-wire::browser_options_and_formats_are_rejected"]
+note = "accepted and unused: an upload fetches nothing"
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.mode=fast"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.entities[]=EMAIL"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.entities[]=PHONE"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.entities[]=FINANCIAL"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.entities[]=SECRET"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII.replaceStyle=*"
+status = "implemented"
+tests = ["fc-server::redaction_applies_to_uploads", "fc-wire::every_contract_option_is_read"]
+
+[[item]]
+pattern = "enum:POST /v2/parse#options.redactPII*"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+note = "the model modes and entities take the same path as for pages (fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls)"
+
+[[item]]
+pattern = "resp:POST /v2/parse#success"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.markdown"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.html"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape", "fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.rawHtml"
+status = "implemented"
+tests = ["fc-server::parts_may_come_in_any_order_and_options_are_optional", "fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.links"
+status = "implemented"
+tests = ["fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.images"
+status = "implemented"
+tests = ["fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.metadata"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.pages"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.blocks"
+status = "implemented"
+tests = ["fc-server::an_uploaded_document_is_parsed_into_the_contract_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.attributes"
+status = "implemented"
+tests = ["fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.highlights"
+status = "implemented"
+tests = ["fc-server::uploaded_html_goes_through_the_page_pipeline"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.rawBase64"
+status = "implemented"
+tests = ["fc-server::parsers_off_returns_the_file"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.warning"
+status = "implemented"
+tests = ["fc-server::the_timeout_option_bounds_parsing"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.actions"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.screenshot"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.branding"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.changeTracking"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.audio"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.video"
+status = "implemented"
+tests = ["fc-wire::browser_options_and_formats_are_rejected"]
+note = "never present: an upload refuses the options that would produce it"
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.summary"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.answer"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.json"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.menu"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.product"
+status = "implemented"
+tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
+
+[[item]]
+pattern = "resp:POST /v2/parse#data.tools"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.parsers*"
+status = "implemented"
+tests = ["fc-server::extract_reads_documents_as_the_parsers_option_says"]
+
+[[item]]
+pattern = "*:GET /v2/parse/formats*"
+status = "implemented"
+tests = ["fc-server::formats_lists_what_can_be_parsed_right_now"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#parsers"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "fc-scrape::every_document_kind_is_routed_by_type_signature_or_name"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#parsers[]=pdf"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::every_document_kind_is_routed_by_type_signature_or_name"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#parsers[].type=pdf"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#parsers[]=image"
+status = "implemented"
+tests = ["fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "ferrocrawl::ocrs_reads_scans_and_images"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#parsers[].type=image"
+status = "implemented"
+tests = ["fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "ferrocrawl::ocrs_reads_scans_and_images"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#parsers[].mode=*"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing", "ferrocrawl::ocrs_reads_scans_and_images"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.pages"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.pages"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-server::document_pages_and_blocks_are_kept_with_the_scrape"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.pages"
+status = "implemented"
+tests = ["fc-server::a_batch_parses_documents_with_and_without_retention"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.pages"
+status = "implemented"
+tests = ["fc-server::a_crawl_parses_the_documents_it_finds"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.blocks"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::redaction_covers_markdown_pages_and_blocks"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.blocks"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-server::document_pages_and_blocks_are_kept_with_the_scrape"]
+
+[[item]]
+pattern = "resp:GET /v2/batch/scrape/{id}#data.blocks"
+status = "implemented"
+tests = ["fc-server::a_batch_parses_documents_with_and_without_retention"]
+
+[[item]]
+pattern = "resp:GET /v2/crawl/{id}#data.blocks"
+status = "implemented"
+tests = ["fc-server::a_crawl_parses_the_documents_it_finds"]
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#parsers"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-server::a_batch_parses_documents_with_and_without_retention"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#parsers*"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing", "fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "fc-server::a_batch_parses_documents_with_and_without_retention"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.parsers*"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing", "fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "fc-server::a_crawl_parses_the_documents_it_finds"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.parsers*"
+status = "implemented"
+tests = ["fc-scrape::pdf_parser_options_reach_the_document", "fc-scrape::pdf_modes_fail_explicitly_when_text_or_ocr_is_missing", "fc-scrape::parsers_turned_off_return_the_file_or_an_explicit_error", "fc-server::document_results_are_parsed_as_the_parsers_option_says"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=audio"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-media::fixture_media_is_downloaded_and_converted"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.audio"
+status = "emulated"
+tests = ["fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-media::fixture_media_is_downloaded_and_converted"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.audio"
+status = "emulated"
+tests = ["fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-server::media_links_are_kept_with_the_scrape"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=audio"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::a_batch_job_extracts_media_for_the_principal_that_started_it"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=audio"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::zero_data_retention_refuses_media_before_any_work"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=audio"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::media_formats_reach_search_results"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=video"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-media::fixture_media_is_downloaded_and_converted"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.video"
+status = "emulated"
+tests = ["fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-media::fixture_media_is_downloaded_and_converted"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.video"
+status = "emulated"
+tests = ["fc-server::media_is_stored_for_its_owner_and_served_through_urls_that_expire_in_an_hour", "fc-server::media_links_are_kept_with_the_scrape"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=video"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::a_batch_job_extracts_media_for_the_principal_that_started_it"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=video"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::zero_data_retention_refuses_media_before_any_work"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=video"
+status = "emulated"
+tests = ["fc-scrape::media_alone_skips_the_page_and_media_with_formats_keeps_it", "fc-server::media_formats_reach_search_results"]
+note = "yt-dlp and ffmpeg in containers behind fc-egress; the file is served from a locally signed /v2/files URL that expires in an hour"
+
 # --- M11: LLM-backed features (formats, privacy tiers, crawl prompts, extract).
 
 [[item]]
