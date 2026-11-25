@@ -150,6 +150,7 @@ impl PageScraper for Pages {
             check_robots: page.check_robots,
             host_delay: page.host_delay,
             effects: Some(page.effects.clone()),
+            retain: false,
         };
         let doc = self
             .scraper

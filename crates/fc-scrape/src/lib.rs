@@ -12,6 +12,7 @@ mod documents;
 mod llm;
 mod locale;
 mod media;
+mod retain;
 mod source_cache;
 
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use bytes::Bytes;
 use fc_adblock::AdBlocker;
-use fc_browser::{BrowserBackend, PageSpec, ProfileSpec, RenderRequest, UnavailableBackend};
+use fc_browser::{BrowserBackend, Page, RenderRequest, RetentionSink, UnavailableBackend};
 use fc_core::Clock;
 use fc_core::config::Config;
 use fc_core::scrape::{
@@ -44,6 +45,7 @@ use url::Url;
 
 pub use documents::Upload;
 pub use locale::accept_language;
+use retain::Left;
 pub use source_cache::{
     ChangeHistory, FLOW_CONTROL, PRIVACY_TRANSFORMS, SOURCE_AFFECTING, SourceCache,
     StoredSourceCache, content_hash, git_diff, normalized_url, source_cache_key,
@@ -66,6 +68,9 @@ pub struct ScrapeContext {
     pub host_delay: Duration,
     /// Told before browser actions start, so they are never replayed.
     pub effects: Option<Arc<dyn EffectMarker>>,
+    /// Leave the finished scrape with the retention sink, so interact can continue it (§2.7).
+    /// Only for scrapes a caller can name afterwards.
+    pub retain: bool,
 }
 
 impl ScrapeContext {
@@ -76,6 +81,7 @@ impl ScrapeContext {
             check_robots: config.fetch.respect_robots_default,
             host_delay: Duration::ZERO,
             effects: None,
+            retain: false,
         }
     }
 }
@@ -95,6 +101,7 @@ pub struct Scraper {
     documents: DocumentPool,
     media: Arc<dyn MediaExtractor>,
     llm: Option<LlmRuntime>,
+    retention: Option<Arc<dyn RetentionSink>>,
 }
 
 impl Scraper {
@@ -122,6 +129,7 @@ impl Scraper {
             source_cache: None,
             changes: None,
             llm: None,
+            retention: None,
         }
     }
 
@@ -268,9 +276,19 @@ impl Scraper {
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
         self.check_options(&req.options)?;
-        let doc = self
+        let (mut doc, mut left) = self
             .source_document(&llm::with_markdown(req), principal, context, cancel)
             .await?;
+        let media = left.media.take();
+        match self.retention_for(req, context) {
+            // The sink can give the page up at any time, so slow work below never holds one.
+            Some(sink) => self.retain(sink, req, principal, &doc, left).await,
+            None => left.close().await,
+        }
+        if let Some(deadline) = media {
+            self.apply_media(req, principal, &mut doc, deadline, cancel)
+                .await?;
+        }
         // Nothing is held here: no browser page, no fetch permit, no transaction.
         tokio::select! {
             biased;
@@ -290,7 +308,7 @@ impl Scraper {
         principal: &PrincipalId,
         context: &ScrapeContext,
         cancel: &CancellationToken,
-    ) -> FcResult<Document> {
+    ) -> FcResult<(Document, Left)> {
         self.fetcher.policy().check_url(&req.url)?;
         let deadline = tokio::time::Instant::now() + req.options.timeout;
 
@@ -330,7 +348,10 @@ impl Scraper {
         if o.lockdown {
             // Lockdown is cache-only and never fetches; a miss carries no URL.
             return match entry {
-                Some(source) => self.cached_document(req, source, deadline, cancel).await,
+                Some(source) => {
+                    let doc = self.cached_document(req, source, deadline, cancel).await?;
+                    Ok((doc, Left::default()))
+                }
                 None => Err(FcError::new(ErrorCode::LockdownCacheMiss, "No cached data")),
             };
         }
@@ -338,7 +359,10 @@ impl Scraper {
             // Cache-only lookup: the cached data must be at least this old, or there is none.
             let min_age = time::Duration::try_from(min_age).unwrap_or(time::Duration::ZERO);
             return match entry.filter(|e| e.created_at <= now.saturating_sub(min_age)) {
-                Some(source) => self.cached_document(req, source, deadline, cancel).await,
+                Some(source) => {
+                    let doc = self.cached_document(req, source, deadline, cancel).await?;
+                    Ok((doc, Left::default()))
+                }
                 None => Err(FcError::new(ErrorCode::NoCachedData, "No cached data")),
             };
         }
@@ -347,20 +371,22 @@ impl Scraper {
         if !o.max_age.is_zero()
             && let Some(source) = entry.filter(|e| e.created_at >= now.saturating_sub(max_age))
         {
-            return self.cached_document(req, source, deadline, cancel).await;
+            let doc = self.cached_document(req, source, deadline, cancel).await?;
+            return Ok((doc, Left::default()));
         }
 
         if media::only_media(o) && !needs_browser {
-            return self.media_document(req, principal, deadline, cancel).await;
+            let doc = self
+                .media_document(req, principal, deadline, cancel)
+                .await?;
+            return Ok((doc, Left::default()));
         }
 
         if needs_browser {
-            let mut doc = self
+            let (doc, page) = self
                 .browser_scrape(req, principal, &ua, context, cancel)
                 .await?;
-            self.apply_media(req, principal, &mut doc, deadline, cancel)
-                .await?;
-            return Ok(doc);
+            return Ok((doc, Left::page(page).with_media(deadline)));
         }
 
         let mut fetch = FetchRequest::get(req.url.clone());
@@ -405,6 +431,7 @@ impl Scraper {
                 .await?;
         }
         let (mut doc, needs_javascript) = self.build(req, &response, deadline, cancel).await?;
+        let mut left = Left::response(&response);
         if needs_javascript && req.options.engine == EngineChoice::Auto {
             // Opportunistic escalation: the caller did not ask for a browser, so when none is
             // available the HTTP result is returned with an explicit warning, never silently.
@@ -412,7 +439,10 @@ impl Scraper {
                 .browser_scrape(req, principal, &ua, context, cancel)
                 .await
             {
-                Ok(rendered) => rendered,
+                Ok((rendered, page)) => {
+                    left = Left::page(page);
+                    rendered
+                }
                 Err(e) if e.code == ErrorCode::BrowserEgressUnavailable => {
                     doc.warn(
                         "This page appears to require JavaScript rendering, but no isolated browser \
@@ -432,9 +462,7 @@ impl Scraper {
                 }
             };
         }
-        self.apply_media(req, principal, &mut doc, deadline, cancel)
-            .await?;
-        Ok(doc)
+        Ok((doc, left.with_media(deadline)))
     }
 
     /// The cache partition: the principal, or the operator's shared partition for
@@ -481,7 +509,8 @@ impl Scraper {
         Ok(doc)
     }
 
-    /// Render in the isolated browser and build the document from the rendered DOM.
+    /// Render in the isolated browser and build the document from the rendered DOM. The page is
+    /// returned open; the caller closes it or hands it on.
     async fn browser_scrape(
         &self,
         req: &ScrapeRequest,
@@ -489,7 +518,7 @@ impl Scraper {
         user_agent: &str,
         context: &ScrapeContext,
         cancel: &CancellationToken,
-    ) -> FcResult<Document> {
+    ) -> FcResult<(Document, Box<dyn Page>)> {
         let o = &req.options;
         self.fetcher.precheck(&req.url).await?;
         let screenshot = o.formats.iter().find_map(|f| match f {
@@ -498,24 +527,7 @@ impl Scraper {
         });
         let request = RenderRequest {
             url: req.url.clone(),
-            spec: PageSpec {
-                user_agent: Some(user_agent.to_string()),
-                accept_language: o.location.as_ref().map(accept_language),
-                mobile: o.mobile,
-                viewport: None,
-                location: o.location.clone(),
-                headers: o.headers.clone(),
-                block_ads: o.block_ads,
-                skip_tls_verification: o.skip_tls_verification,
-                profile: o.profile.as_ref().map(|p| ProfileSpec {
-                    dir: fc_browser::profile_path(
-                        std::path::Path::new(&self.config.browser.profiles_dir),
-                        principal.as_str(),
-                        &p.name,
-                    ),
-                    save_changes: p.save_changes,
-                }),
-            },
+            spec: self.page_spec(o, principal, user_agent),
             wait_for: o.wait_for,
             timeout: o.timeout,
             actions: o.actions.clone(),
@@ -524,7 +536,24 @@ impl Scraper {
             style_dump: o.wants("branding"),
             max_screenshot_pixels: self.config.budgets.max_screenshot_pixels,
         };
-        let rendered = fc_browser::render(self.browser.as_ref(), &request, cancel).await?;
+        let (rendered, page) =
+            fc_browser::render_open(self.browser.as_ref(), &request, cancel).await?;
+        match self.rendered_document(req, principal, rendered).await {
+            Ok(doc) => Ok((doc, page)),
+            Err(e) => {
+                page.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn rendered_document(
+        &self,
+        req: &ScrapeRequest,
+        principal: &PrincipalId,
+        rendered: fc_browser::Rendered,
+    ) -> FcResult<Document> {
+        let o = &req.options;
         let final_url = url::Url::parse(&rendered.final_url).unwrap_or_else(|_| req.url.clone());
         let status = rendered.navigation.status;
         let mut doc = Document {
