@@ -332,7 +332,10 @@ fn artifact_urls(value: &Value, at: &str, found: &mut Vec<String>) {
                     ("screenshots" | "pdfs", Value::Array(items)) => {
                         found.extend((0..items.len()).map(|i| format!("{here}/{i}")));
                     }
-                    ("data" | "actions", _) => artifact_urls(inner, &here, found),
+                    // Search results are grouped by source below `data`.
+                    ("data" | "actions" | "web" | "news" | "images", _) => {
+                        artifact_urls(inner, &here, found)
+                    }
                     _ => {}
                 }
             }
@@ -417,6 +420,19 @@ mod tests {
                 "/data/0/screenshot"
             ]
         );
+    }
+
+    #[test]
+    fn search_results_carry_artifacts_too() {
+        let mut found = Vec::new();
+        artifact_urls(
+            &json!({"success": true, "data": {
+                "web": [{"url": "u", "screenshot": "a"}], "news": [{"screenshot": "b"}]}}),
+            "",
+            &mut found,
+        );
+        found.sort();
+        assert_eq!(found, ["/data/news/0/screenshot", "/data/web/0/screenshot"]);
     }
 
     #[test]
