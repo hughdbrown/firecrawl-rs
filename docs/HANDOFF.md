@@ -28,7 +28,7 @@ no prior context.
 ## Unmerged branches
 
 Each is a worktree in `.claude/worktrees/` branched from `2e1e3c0`. They were stopped early, none
-was finished or reviewed, and the last commit on each may be WIP that does not compile or pass
+was reviewed and only wt-search was reported finished, and the last commit on each may be WIP that does not compile or pass
 tests. **Read `docs/handoff/<slice>.md` in that worktree first.** If it is missing, the agent did
 not get to write it: inspect `git log phase-4..` and `git status` there.
 
@@ -44,6 +44,25 @@ not get to write it: inspect `git log phase-4..` and `git status` there.
 | wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
 
 Older worktrees (phase-2, phase-3, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
+
+### wt-search: reported finished (head 5bb924b), not reviewed or merged
+
+Checked by the lead: clean tree, 6 commits, merges into phase-4 without conflicts. **Reported by
+its agent and not re-run:** 674 tests pass, clippy, deps, deny and doc tests clean, `just test-compat`
+2 of 2 with both SDKs, 22 injected defects all caught, parity 348 implemented and 26 emulated, and a
+live check through a local SearXNG. The real-Chromium and LLM gates were not run on it. Details are in
+`docs/features/search.md` on that branch (it has no `docs/handoff` file). Reported gaps:
+
+- `developer` and `gov` give 503 until an index is connected (wt-index); `domainTools`,
+  `toolDetail`, Alexandria sources and `threatProtection` give 501.
+- The DuckDuckGo fallback uses hand-written fixtures and was never checked live, and does not consult
+  robots.txt (C-031, needs the user's decision).
+- `location` and some `tbs` forms are emulated with warnings (C-036); PDF and image `parsers` through
+  search are untested.
+- Its report also raised a privacy default, but that part was cut off. Ask for or look for the default
+  that can send queries to an outside search engine before merging.
+
+Review and merge this one first: it is the only complete slice.
 
 ## Recommended order
 
