@@ -1684,6 +1684,19 @@ dependencies = [
 [[package]]
 name = "fc-media"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "fc-core",
+ "fc-testkit",
+ "rand 0.10.4",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
 
 [[package]]
 name = "fc-monitor"
