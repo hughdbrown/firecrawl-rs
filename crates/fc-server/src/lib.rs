@@ -106,8 +106,13 @@ impl AppState {
             .with_clock(clock.clone())
             .with_source_cache(source_cache.clone())
             .with_change_history(source_cache);
-        let indexes =
-            fc_index::Indexes::new(&config, scraper.fetcher(), scraper.robots(), clock.clone());
+        let indexes = fc_index::Indexes::new(
+            &config,
+            scraper.fetcher(),
+            scraper.robots(),
+            scraper.documents().clone(),
+            clock.clone(),
+        );
         let jobs = ServerJobs::new(
             &config,
             &scraper,

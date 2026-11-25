@@ -15,6 +15,7 @@ use fc_core::index::{
     PaperSort, ProteinMatch, ProteinOutcome, ResearchIndex, SimilarMode, SimilarQuery,
 };
 use fc_core::{ErrorCode, PrincipalId, SystemClock};
+use fc_docparse::DocumentPool;
 use fc_index::Indexes;
 use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
 use wiremock::matchers::{header, method, path, path_regex, query_param, query_param_contains};
@@ -66,9 +67,19 @@ impl Rig {
     }
 
     fn build(&self) -> Indexes {
+        self.build_with(DocumentPool::in_process(&self.config))
+    }
+
+    fn build_with(&self, documents: DocumentPool) -> Indexes {
         let fetcher = TargetFetcher::new(&self.config, Arc::new(SystemLookup)).unwrap();
         let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(60));
-        Indexes::new(&self.config, fetcher, robots, Arc::new(SystemClock))
+        Indexes::new(
+            &self.config,
+            fetcher,
+            robots,
+            documents,
+            Arc::new(SystemClock),
+        )
     }
 
     async fn on(&self, p: &str, response: ResponseTemplate) {
@@ -362,6 +373,42 @@ async fn passages_come_from_the_arxiv_pdf() {
     let passages = out.value.unwrap().passages.unwrap();
     assert!(!passages.is_empty(), "{:?}", out.issues);
     assert!(passages.len() <= 4);
+}
+
+#[tokio::test]
+async fn a_pdf_is_read_by_the_parser_process_and_never_here() {
+    let rig = Rig::new().await;
+    rig.on(
+        "/openalex/works/doi:10.48550%2Farxiv.2105.05233",
+        json("openalex_work.json"),
+    )
+    .await;
+    rig.on("/arxiv/api/query", xml("arxiv_id.xml")).await;
+    rig.on(
+        "/arxiv/pdf/2105.05233",
+        ResponseTemplate::new(200).set_body_raw(fixture("docs/report.pdf"), "application/pdf"),
+    )
+    .await;
+    // A parser process that dies on every document.
+    let broken = DocumentPool::with_worker(
+        &rig.config,
+        "/bin/sh".into(),
+        vec!["-c".into(), "exit 1".into()],
+    );
+    let out = rig
+        .build_with(broken)
+        .paper(&me(), "arxiv:2105.05233", Some(("quarterly report", 4)))
+        .await
+        .unwrap();
+    let paper = out.value.unwrap();
+    assert_eq!(paper.passages.unwrap(), vec![]);
+    assert!(
+        out.issues
+            .iter()
+            .any(|i| i.source == "arxiv PDF" && i.reason == "could not be read"),
+        "{:?}",
+        out.issues
+    );
 }
 
 #[tokio::test]

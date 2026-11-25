@@ -16,6 +16,7 @@ use fc_core::index::{
     Paper, PaperQuery, PaperSort, PaperView, Passage, SimilarPapers, SimilarQuery, Sourced,
 };
 use fc_core::{FcResult, PrincipalId};
+use fc_docparse::DocumentPool;
 use fc_net::{PoliteClient, RobotsCache, TargetFetcher, UpstreamError};
 use serde_json::Value;
 
@@ -47,11 +48,16 @@ pub struct Research {
     fetcher: TargetFetcher,
     robots: RobotsCache,
     check_robots: bool,
-    limits: fc_docparse::ParseLimits,
+    documents: DocumentPool,
 }
 
 impl Research {
-    pub(crate) fn new(config: &Config, fetcher: TargetFetcher, robots: RobotsCache) -> Self {
+    pub(crate) fn new(
+        config: &Config,
+        fetcher: TargetFetcher,
+        robots: RobotsCache,
+        documents: DocumentPool,
+    ) -> Self {
         let b = &config.indexes.base_urls;
         let ms = Duration::from_millis;
         Self {
@@ -70,7 +76,7 @@ impl Research {
             fetcher,
             robots,
             check_robots: config.fetch.respect_robots_default,
-            limits: fc_docparse::ParseLimits::from_budgets(&config.budgets),
+            documents,
         }
     }
 

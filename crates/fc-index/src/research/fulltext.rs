@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
+use fc_core::scrape::Parsers;
 use fc_core::{FcResult, PrincipalId};
-use fc_docparse::{CancelFlag, DocParser, ParseLimits, ParseOptions, SourceHint};
+use fc_docparse::{DocumentSource, ParseRequest};
 use fc_net::{FetchRequest, RobotsVerdict, UpstreamError};
-
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -14,6 +15,8 @@ use crate::upstream::Gather;
 use crate::xml::{self, Child, Node};
 
 const MAX_PDF_BYTES: u64 = 25 * 1024 * 1024;
+/// Fetching and parsing a PDF may take this long each.
+const PDF_DEADLINE: Duration = Duration::from_secs(20);
 
 impl Research {
     /// The first full text any source has. Each failed attempt is noted.
@@ -43,7 +46,7 @@ impl Research {
                 Err(e) => Err(e),
             };
             match result {
-                Ok(body) => match self.parse_pdf(body.body.to_vec()).await {
+                Ok(body) => match self.parse_pdf(DocumentSource::Bytes(body.body)).await {
                     Some(t) => return Some(t),
                     None => gather.note("arxiv PDF", "could not be read"),
                 },
@@ -74,7 +77,7 @@ impl Research {
             }
         }
         let mut request = FetchRequest::get(url);
-        request.deadline = Duration::from_secs(20);
+        request.deadline = PDF_DEADLINE;
         request.max_bytes = Some(MAX_PDF_BYTES);
         let response = self
             .fetcher
@@ -83,48 +86,32 @@ impl Research {
         if response.status != 200 {
             return Ok(None);
         }
-        Ok(self.parse_pdf(response.body.to_vec()).await)
+        Ok(self.parse_pdf(DocumentSource::Bytes(response.body)).await)
     }
 
-    async fn parse_pdf(&self, bytes: Vec<u8>) -> Option<String> {
-        if !bytes.starts_with(b"%PDF") {
-            return None;
-        }
-        let cancel = CancelFlag::new();
-        let _stop = StopOnDrop(cancel.clone());
-        let options = ParseOptions {
-            limits: ParseLimits {
-                max_input_bytes: MAX_PDF_BYTES,
-                ..self.limits.clone()
-            },
-            cancel,
-            ..ParseOptions::default()
+    /// The PDF is third-party content, so it goes to the parser process like any document.
+    async fn parse_pdf(&self, source: DocumentSource) -> Option<String> {
+        let request = ParseRequest {
+            source,
+            filename: None,
+            content_type: Some("application/pdf".into()),
+            parsers: Parsers::default(),
+            max_input_bytes: MAX_PDF_BYTES,
+            deadline: Instant::now() + PDF_DEADLINE,
         };
-        let parsed = tokio::task::spawn_blocking(move || {
-            DocParser::new().parse_bytes(
-                &bytes,
-                SourceHint::content_type("application/pdf"),
-                &options,
-            )
-        })
-        .await
-        .ok()?;
-        match parsed {
-            Ok(doc) => Some(doc.markdown).filter(|m| !m.trim().is_empty()),
+        // An abandoned request drops this future, which kills the parser.
+        match self
+            .documents
+            .parse(request, &CancellationToken::new())
+            .await
+        {
+            Ok(doc) if doc.format == "pdf" => Some(doc.markdown).filter(|m| !m.trim().is_empty()),
+            Ok(_) => None,
             Err(e) => {
-                tracing::debug!(error = %e, "full-text PDF");
+                tracing::debug!(kind = ?e.kind, "full-text PDF");
                 None
             }
         }
-    }
-}
-
-/// Stops a parse whose request went away.
-struct StopOnDrop(CancelFlag);
-
-impl Drop for StopOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
     }
 }
 

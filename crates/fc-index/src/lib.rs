@@ -6,7 +6,8 @@
 //!   time-bounded. Base URLs come only from configuration.
 //! - Sources are queried concurrently. One that fails is reported as a
 //!   [`fc_core::index::SourceIssue`]; a request fails only when every source failed.
-//! - Open-access PDFs (URLs from third parties) go through [`fc_net::TargetFetcher`].
+//! - Open-access PDFs (URLs from third parties) go through [`fc_net::TargetFetcher`], and every PDF
+//!   is read by the [`DocumentPool`].
 
 mod developer;
 mod github;
@@ -30,6 +31,7 @@ use fc_core::index::{
     SimilarQuery, SourceIssue, Sourced,
 };
 use fc_core::{Clock, ErrorCode, FcError, FcResult, PrincipalId};
+use fc_docparse::DocumentPool;
 use fc_net::{RobotsCache, TargetFetcher};
 
 pub use local::LocalIndex;
@@ -56,6 +58,7 @@ impl Indexes {
         config: &Config,
         fetcher: TargetFetcher,
         robots: RobotsCache,
+        documents: DocumentPool,
         clock: Arc<dyn Clock>,
     ) -> Self {
         let (local, local_failed) = match LocalIndex::open(&config.indexes.local, clock.clone()) {
@@ -66,7 +69,7 @@ impl Indexes {
             }
         };
         Self {
-            research: Arc::new(research::Research::new(config, fetcher, robots)),
+            research: Arc::new(research::Research::new(config, fetcher, robots, documents)),
             proteins: Arc::new(proteins::Proteins::new(config)),
             developer: Arc::new(developer::Developer::new(config, local.clone())),
             gov: Arc::new(gov::Gov::new(config, local.clone(), clock)),

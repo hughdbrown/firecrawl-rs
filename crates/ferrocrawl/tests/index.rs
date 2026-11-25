@@ -26,20 +26,37 @@ struct Home {
 async fn upstream() -> MockServer {
     let server = MockServer::start().await;
     let file = |name: &str| {
-        let path = format!(
-            "{}/../../fixtures/upstream/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        ResponseTemplate::new(200).set_body_raw(std::fs::read(path).unwrap(), "application/json")
+        let path = format!("{}/../../fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read(path).unwrap()
+    };
+    let json_file = |name: &str| {
+        ResponseTemplate::new(200)
+            .set_body_raw(file(&format!("upstream/{name}")), "application/json")
     };
     for (at, response) in [
-        ("/github/search/repositories", file("github_repos.json")),
-        ("/github/search/issues", file("github_issues.json")),
-        ("/ecfr/api/search/v1/results", file("ecfr.json")),
-        ("/openalex/works", file("openalex_search.json")),
+        (
+            "/github/search/repositories",
+            json_file("github_repos.json"),
+        ),
+        ("/github/search/issues", json_file("github_issues.json")),
+        ("/ecfr/api/search/v1/results", json_file("ecfr.json")),
+        ("/openalex/works", json_file("openalex_search.json")),
         (
             "/uniprot/uniprotkb/search",
-            file("uniprot_Q6P087.json").insert_header("x-uniprot-release", "2026_04"),
+            json_file("uniprot_Q6P087.json").insert_header("x-uniprot-release", "2026_04"),
+        ),
+        (
+            "/openalex/works/doi:10.48550%2Farxiv.2105.05233",
+            json_file("openalex_work.json"),
+        ),
+        (
+            "/arxiv/api/query",
+            ResponseTemplate::new(200)
+                .set_body_raw(file("upstream/arxiv_id.xml"), "application/atom+xml"),
+        ),
+        (
+            "/arxiv/pdf/2105.05233",
+            ResponseTemplate::new(200).set_body_raw(file("docs/report.pdf"), "application/pdf"),
         ),
         (
             "/npm/express/latest",
@@ -67,6 +84,7 @@ impl Home {
         b.github = format!("{uri}/github");
         b.ecfr = format!("{uri}/ecfr");
         b.openalex = format!("{uri}/openalex");
+        b.arxiv = format!("{uri}/arxiv");
         b.uniprot = format!("{uri}/uniprot");
         config.tools.base_urls.npm = format!("{uri}/npm");
         config.indexes.min_interval_ms = 0;
@@ -259,6 +277,14 @@ async fn an_agent_session_uses_the_indexes_and_the_library() {
     )
     .await;
     assert!(protein.to_string().contains("Q6P087"), "{protein}");
+
+    // The PDF is read by a `ferrocrawl parse-worker` process.
+    let read = tool(
+        "firecrawl_research_read_paper",
+        json!({"paperId": "arxiv:2105.05233", "question": "quarterly report revenue"}),
+    )
+    .await;
+    assert!(read.to_string().contains("Quarterly"), "{read}");
 
     let listing = tool(
         "alexandria_library_search",
