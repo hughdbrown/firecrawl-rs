@@ -37,6 +37,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct EgressProxy {
     policy: Arc<EgressPolicy>,
     resolver: GuardedResolver,
+    /// When set, only these hosts and their subdomains may be reached (the media downloader).
+    allowed_hosts: Option<Arc<Vec<String>>>,
 }
 
 /// Why a proxied request was refused.
@@ -46,6 +48,8 @@ enum Refusal {
     Malformed,
     #[error("{0}")]
     Policy(#[from] PolicyViolation),
+    #[error("host {0:?} is not in the host allowlist")]
+    Host(String),
     #[error("could not resolve or reach the target")]
     Unreachable,
 }
@@ -56,6 +60,7 @@ impl Refusal {
         match self {
             Refusal::Malformed => "malformed",
             Refusal::Policy(_) => "policy",
+            Refusal::Host(_) => "host",
             Refusal::Unreachable => "unreachable",
         }
     }
@@ -63,7 +68,7 @@ impl Refusal {
     fn status_line(&self) -> &'static str {
         match self {
             Refusal::Malformed => "400 Bad Request",
-            Refusal::Policy(_) => "403 Forbidden",
+            Refusal::Policy(_) | Refusal::Host(_) => "403 Forbidden",
             Refusal::Unreachable => "502 Bad Gateway",
         }
     }
@@ -74,7 +79,19 @@ impl EgressProxy {
     /// same policy).
     #[must_use]
     pub fn new(policy: Arc<EgressPolicy>, resolver: GuardedResolver) -> Self {
-        Self { policy, resolver }
+        Self {
+            policy,
+            resolver,
+            allowed_hosts: None,
+        }
+    }
+
+    /// Additionally refuse every host that isn't in `hosts` or below one of them. This narrows
+    /// the policy; it never exempts an address from it.
+    #[must_use]
+    pub fn with_allowed_hosts(mut self, hosts: Vec<String>) -> Self {
+        self.allowed_hosts = Some(Arc::new(hosts));
+        self
     }
 
     /// Accept connections on `listener` until `shutdown` is cancelled.
@@ -98,7 +115,7 @@ impl EgressProxy {
             None => return,
         };
         if let Err(refusal) = self.dispatch(&mut client, &head).await {
-            tracing::info!(reason = %refusal, "egress proxy refused a request");
+            tracing::info!(kind = refusal.kind(), reason = %refusal, "egress proxy refused a request");
             let body = refusal.to_string();
             let response = format!(
                 "HTTP/1.1 {}\r\nContent-Type: text/plain\r\n{REFUSAL_HEADER}: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -185,6 +202,12 @@ impl EgressProxy {
     /// Validate `url` and connect to an address that passed the policy.
     async fn connect(&self, url: &Url) -> Result<TcpStream, Refusal> {
         self.policy.check_url(url)?;
+        if let Some(allowed) = &self.allowed_hosts {
+            let host = url.host_str().ok_or(Refusal::Malformed)?;
+            if !fc_core::hosts::host_allowed(allowed, host) {
+                return Err(Refusal::Host(host.to_string()));
+            }
+        }
         let port = url.port_or_known_default().ok_or(Refusal::Malformed)?;
         let addrs: Vec<IpAddr> = match url.host().ok_or(Refusal::Malformed)? {
             Host::Ipv4(ip) => vec![IpAddr::V4(ip)],

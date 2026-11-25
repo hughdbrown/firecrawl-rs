@@ -38,6 +38,11 @@ struct Args {
     /// CIDRs exempt from the private-network block (comma-separated). Empty by default.
     #[arg(long, env = "FC_EGRESS_ALLOW_CIDRS", value_delimiter = ',')]
     allow_cidrs: Vec<IpNet>,
+    /// Only let these hosts and their subdomains through (comma-separated); unset = any host.
+    /// The media downloader passes this as an argument, so a gateway image too old to enforce
+    /// it fails to start instead of ignoring it.
+    #[arg(long, value_delimiter = ',')]
+    allow_hosts: Option<Vec<String>>,
     /// Disable the private-network block entirely (tests only; never the default).
     #[arg(long, env = "FC_EGRESS_ALLOW_PRIVATE")]
     allow_private_networks: bool,
@@ -53,6 +58,8 @@ fn main() -> ExitCode {
     let args = Args::parse();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
+        // The controller reads refusals out of the log.
+        .with_ansi(false)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("FERROCRAWL_LOG")
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
@@ -97,7 +104,11 @@ async fn run(args: Args) -> Result<()> {
         .await
         .with_context(|| format!("binding proxy {}", args.listen))?;
     tracing::info!(listen = %args.listen, "fc-egress proxy ready");
-    let proxy = tokio::spawn(EgressProxy::new(policy, resolver).serve(listener, shutdown.clone()));
+    let mut proxy = EgressProxy::new(policy, resolver);
+    if let Some(hosts) = args.allow_hosts {
+        proxy = proxy.with_allowed_hosts(hosts);
+    }
+    let proxy = tokio::spawn(proxy.serve(listener, shutdown.clone()));
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .context("installing the SIGTERM handler")?;
     tokio::select! {

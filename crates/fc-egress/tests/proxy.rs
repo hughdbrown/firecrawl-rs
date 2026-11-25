@@ -125,6 +125,50 @@ async fn rebinding_is_blocked_on_the_next_connection() {
 }
 
 #[tokio::test]
+async fn a_host_allowlist_narrows_the_policy_and_never_widens_it() {
+    let s = site().await;
+    let lookup = StaticLookup::new()
+        .with("media.test", &[loopback()])
+        .with("cdn.media.test", &[loopback()])
+        .with("other.test", &[loopback()])
+        .with("private.media.test", &["10.0.0.8".parse().unwrap()]);
+    let policy = Arc::new(EgressPolicy::new(
+        true,
+        vec!["127.0.0.1/32".parse().unwrap()],
+        vec![80, s.port()],
+    ));
+    let resolver = GuardedResolver::new(Arc::new(lookup), policy.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("http://{}", listener.local_addr().unwrap());
+    let stop = CancellationToken::new();
+    tokio::spawn(
+        EgressProxy::new(policy, resolver)
+            .with_allowed_hosts(vec!["media.test".into(), "169.254.169.254".into()])
+            .serve(listener, stop.clone()),
+    );
+    let c = client(&proxy_url);
+    for (url, status, kind) in [
+        (s.url_on("media.test", "/ok"), 200, None),
+        (s.url_on("cdn.media.test", "/ok"), 200, None),
+        (s.url_on("other.test", "/ok"), 403, Some("host")),
+        // An allowlisted host on a private address is still refused.
+        (s.url_on("private.media.test", "/ok"), 403, Some("policy")),
+        (
+            "http://169.254.169.254/".parse().unwrap(),
+            403,
+            Some("policy"),
+        ),
+    ] {
+        let response = c.get(url.clone()).send().await.unwrap();
+        assert_eq!(response.status(), status, "{url}");
+        let got = response.headers().get(fc_egress::REFUSAL_HEADER);
+        assert_eq!(got.map(|v| v.to_str().unwrap()), kind, "{url}");
+    }
+    assert_eq!(s.hits("/ok"), 2);
+    stop.cancel();
+}
+
+#[tokio::test]
 async fn connect_tunnels_obey_the_policy() {
     let s = site().await;
     let (proxy_url, _stop) = proxy(false, vec![443, s.port()], StaticLookup::new()).await;
