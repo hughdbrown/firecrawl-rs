@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Ferrocrawl</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<nav role="tablist" aria-label="Sections">
+  <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">Settings</button>
+  <button type="button" role="tab" id="tab-doctor" aria-controls="panel-doctor" aria-selected="false">Doctor</button>
+  <button type="button" role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false">Activity</button>
+</nav>
+
+<main>
+  <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
+    <p id="path"></p>
+    <div id="notice" role="status" hidden></div>
+    <form id="form" autocomplete="off" novalidate>
+      <div id="groups"></div>
+      <fieldset id="keys">
+        <legend>API keys</legend>
+        <p class="help">Only a hash of each key is stored, so a key can be copied only until you save. With no keys, any program on this machine can use the API.</p>
+        <ul id="key-list"></ul>
+        <div class="row">
+          <label for="principal">New key for</label>
+          <input id="principal" type="text" maxlength="100" placeholder="name, such as claude">
+          <button type="button" id="generate">Generate</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="unreadable" hidden></p>
+  </section>
+
+  <section id="panel-doctor" role="tabpanel" aria-labelledby="tab-doctor" hidden>
+    <p class="help">Doctor starts each dependency, including the isolated browser, so it can take a minute.</p>
+    <button type="button" id="run-doctor">Run Doctor</button>
+    <pre id="doctor" tabindex="0" aria-live="polite">Not run yet.</pre>
+  </section>
+
+  <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
+    <p class="help">What the last command from the menu said.</p>
+    <pre id="activity" tabindex="0" aria-live="polite">Nothing yet.</pre>
+  </section>
+</main>
+
+<footer>
+  <button type="button" id="open-config">Edit config file</button>
+  <span class="spacer"></span>
+  <button type="button" id="reload">Reload</button>
+  <button type="button" id="restart" hidden>Restart service</button>
+  <button type="button" id="save" class="primary">Save</button>
+</footer>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">This makes ferrocrawl less secure</h2>
+  <ul id="confirm-list"></ul>
+  <div class="actions">
+    <button type="button" id="confirm-no" autofocus>Cancel</button>
+    <button type="button" id="confirm-yes">Save anyway</button>
+  </div>
+</dialog>
+<script src="settings.js"></script>
+</body>
+</html>

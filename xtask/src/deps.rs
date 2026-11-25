@@ -90,6 +90,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ),
     ("fc-mcp", &["fc-core", "fc-wire"]),
     ("fc-service", &["fc-core"]),
+    ("ferrocrawl-menubar", &["fc-core", "fc-service"]),
     ("fc-testkit", &["fc-core"]),
 ];
 

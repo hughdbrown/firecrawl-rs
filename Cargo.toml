@@ -138,8 +138,12 @@ rand = "0.10"
 dashmap = "6.2"
 croner = "4.0"
 
-# service control
+# service control and the macOS menu bar app
 rustix = { version = "1.1", features = ["process", "stdio"] }
+toml_edit = "0.25"
+tray-icon = { version = "0.26", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57", default-features = false }
 
 # cli
 clap = { version = "4.6", features = ["derive", "env"] }

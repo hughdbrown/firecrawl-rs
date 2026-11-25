@@ -1,0 +1,36 @@
+[package]
+name = "ferrocrawl-menubar"
+description = "macOS menu bar app that controls the ferrocrawl service (a stub elsewhere)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fc-core.workspace = true
+fc-service.workspace = true
+clap.workspace = true
+ipnet.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+url.workspace = true
+
+# The GUI stack is linked on macOS only. The GTK and X11 features are off, so none of it is in
+# the lock file either.
+[target.'cfg(target_os = "macos")'.dependencies]
+image.workspace = true
+tray-icon.workspace = true
+winit.workspace = true
+wry.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+tempfile.workspace = true

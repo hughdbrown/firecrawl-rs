@@ -108,15 +108,15 @@ test-doc:
 # run explicitly with test-llm; each gate fails if it selects zero tests.
 test-gated: spec
     FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke) & not test(launchd_runs_the_enabled_service)'
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke) & not package(ferrocrawl-menubar) & not test(launchd_runs_the_enabled_service)'
 
-# The real-launchd test. Needs a macOS login session and takes about a minute. It uses a
-# temporary home and a launchd label of its own.
+# The menu bar app's GUI self-test and the real-launchd test. Needs a macOS login session;
+# the launchd test takes about a minute. Both use a temporary home and a launchd label of their own.
 [macos]
 test-mac:
-    FERROCRAWL_LAUNCHD_TESTS=1 cargo {{cargo_config}} nextest run \
-        -p ferrocrawl --locked --run-ignored only --no-tests=fail \
-        -E 'test(launchd_runs_the_enabled_service)'
+    FERROCRAWL_GUI_TESTS=1 FERROCRAWL_LAUNCHD_TESTS=1 cargo {{cargo_config}} nextest run \
+        -p ferrocrawl-menubar -p ferrocrawl --locked --run-ignored only --no-tests=fail \
+        -E 'package(ferrocrawl-menubar) | test(launchd_runs_the_enabled_service)'
 
 # Real local-model smoke test. Set FERROCRAWL_LLM_MODEL and optionally FERROCRAWL_LLM_BASE_URL.
 test-llm:
@@ -142,9 +142,12 @@ ci: fmt-check check clippy deps deny test test-contract test-doc parity-check
 # Run and deploy
 # ---------------------------------------------------------------------------------------------
 
-# Where `just deploy` installs, e.g. `just bin_dir=/opt/x deploy`.
+# Where `just deploy` installs, e.g. `just bin_dir=/opt/x deploy`. No launch_app: don't open the app.
 bin_dir := home_directory() / ".local/bin"
+app_dir := home_directory() / "Applications"
+launch_app := "yes"
 target_dir := env("CARGO_TARGET_DIR", justfile_directory() / "target")
+app_bundle := target_dir / "Ferrocrawl.app"
 
 # Run the server in the foreground with an optional config file.
 serve config="ferrocrawl.toml":
@@ -159,10 +162,10 @@ images:
     docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
     docker build -t ferrocrawl-browser:latest deploy/browser
 
-# Build, install and (re)start ferrocrawl on this machine.
-deploy: release _install _images-if-docker
+# Build, install and (re)start ferrocrawl on this machine (with its menu bar app on macOS).
+deploy: release _install _install-app _images-if-docker
     @"{{bin_dir}}/ferrocrawl" service restart
-    @just --justfile "{{justfile()}}" bin_dir="{{bin_dir}}" _after-deploy
+    @just --justfile "{{justfile()}}" bin_dir="{{bin_dir}}" app_dir="{{app_dir}}" launch_app="{{launch_app}}" _after-deploy
 
 # Stop the background service.
 stop: _require-installed
@@ -176,12 +179,54 @@ status: _require-installed
 logs: _require-installed
     @"{{bin_dir}}/ferrocrawl" service logs -f
 
+# Build Ferrocrawl.app, the macOS menu bar app, in the target directory (ad-hoc signed).
+[macos]
+menubar-app:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo {{cargo_config}} build --release --locked -p ferrocrawl-menubar
+    app="{{app_bundle}}"
+    icons=$(mktemp -d)
+    trap 'rm -rf "$icons"' EXIT
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "{{target_dir}}/release/ferrocrawl-menubar" "$app/Contents/MacOS/"
+    version=$(cargo pkgid -p ferrocrawl-menubar | sed 's/.*[#@]//')
+    sed "s/@VERSION@/$version/g" crates/ferrocrawl-menubar/macos/Info.plist > "$app/Contents/Info.plist"
+    plutil -lint -s "$app/Contents/Info.plist"
+    "{{target_dir}}/release/ferrocrawl-menubar" --export-iconset "$icons/Ferrocrawl.iconset"
+    iconutil -c icns -o "$app/Contents/Resources/Ferrocrawl.icns" "$icons/Ferrocrawl.iconset"
+    codesign --force --sign - --identifier dev.ferrocrawl.menubar "$app"
+    codesign --verify --strict "$app"
+    echo "built $app"
+
 # Install by renaming, so that a running ferrocrawl keeps its old file until it restarts.
 _install:
     @mkdir -p "{{bin_dir}}"
     @cp "{{target_dir}}/release/ferrocrawl" "{{bin_dir}}/.ferrocrawl.new"
     @mv -f "{{bin_dir}}/.ferrocrawl.new" "{{bin_dir}}/ferrocrawl"
     @echo "installed {{bin_dir}}/ferrocrawl"
+
+[macos]
+_install-app: menubar-app
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="{{app_dir}}/Ferrocrawl.app"
+    mkdir -p "{{app_dir}}"
+    # Quit the copy being replaced, and only that one. The service keeps running.
+    for pid in $(pgrep -x ferrocrawl-menubar || true); do
+        if [ "$(ps -p "$pid" -o comm=)" = "$target/Contents/MacOS/ferrocrawl-menubar" ]; then
+            kill "$pid" || true
+        fi
+    done
+    rm -rf "$target.new"
+    ditto "{{app_bundle}}" "$target.new"
+    rm -rf "$target"
+    mv "$target.new" "$target"
+    echo "installed $target"
+
+[linux]
+_install-app:
 
 _images-if-docker:
     #!/usr/bin/env bash
@@ -197,9 +242,14 @@ _after-deploy:
     #!/usr/bin/env bash
     set -euo pipefail
     "{{bin_dir}}/ferrocrawl" service status
+    if [ "{{os()}}" = macos ] && [ -n "{{launch_app}}" ]; then
+        open "{{app_dir}}/Ferrocrawl.app"
+        echo
+        echo "Ferrocrawl is in the menu bar: start, stop, settings, logs and agent setup."
+    fi
     echo
     echo "Try it:          {{bin_dir}}/ferrocrawl scrape https://example.com"
-    echo "Agents:          claude mcp add ferrocrawl -- {{bin_dir}}/ferrocrawl mcp --api-url <the API URL above>"
+    echo "Agents:          menu bar > Connect an AI Agent (or docs/features/menubar.md)"
     echo "Control:         just status, just stop, just logs; ferrocrawl service --help"
     echo "Start at login:  {{bin_dir}}/ferrocrawl service enable"
     case ":$PATH:" in *":{{bin_dir}}:"*) ;; *) echo "note: {{bin_dir}} is not on your PATH" ;; esac

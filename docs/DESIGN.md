@@ -41,6 +41,7 @@ fc-agent         ← fc-core, fc-llm, fc-store, fc-jobs
 fc-monitor       ← fc-core, fc-llm, fc-store, fc-jobs
 fc-mcp           ← fc-core, fc-wire
 fc-service       ← fc-core
+ferrocrawl-menubar (bin) ← fc-core, fc-service
 fc-server        ← all service crates
 ferrocrawl (bin) ← everything
 ```
