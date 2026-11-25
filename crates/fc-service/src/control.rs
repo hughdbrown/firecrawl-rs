@@ -430,7 +430,10 @@ impl Service {
                     .try_wait()
                     .map_err(|e| ServiceError::io("waiting for ferrocrawl", e))?;
                 if let Some(status) = exited {
-                    if record.is_some() {
+                    // A process that finds the lock held exits at once. Look for the holder now:
+                    // `record` was read before the exit, when the winner may not have had the
+                    // lock yet.
+                    if record.is_some() || is_locked(&self.paths)? {
                         // Another start won the race; wait for that one instead.
                         *child = None;
                         continue;

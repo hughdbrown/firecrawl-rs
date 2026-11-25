@@ -281,10 +281,20 @@ fn a_taken_port_is_explained_and_its_owner_is_left_alone() {
 #[test]
 fn concurrent_starts_make_one_instance() {
     let home = Home::new();
+    // macOS marks a new pipe close-on-exec in a second step. A command forked by another thread
+    // in between inherits the pipe and hands it to the service it starts, so the pipe never
+    // closes and its reader waits forever. Forking takes turns; the commands still run together.
+    let forking = std::sync::Mutex::new(());
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
-                let output = home.run(&["service", "start"]);
+                let mut command = home.command(&["service", "start"]);
+                command.stdout(Stdio::piped()).stderr(Stdio::piped());
+                let child = {
+                    let _turn = forking.lock().unwrap();
+                    command.spawn().unwrap()
+                };
+                let output = child.wait_with_output().unwrap();
                 let message = text_of(&output);
                 // A loser that checks the ports while the winner holds them may say so instead.
                 assert!(
