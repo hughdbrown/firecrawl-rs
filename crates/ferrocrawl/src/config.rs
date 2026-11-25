@@ -1,12 +1,11 @@
 //! Configuration loading: file → `FERROCRAWL_*` environment → validation.
 //!
 //! File lookup order: `--config <path>`, `$FERROCRAWL_CONFIG`, `./ferrocrawl.toml` (only for
-//! `serve`, `doctor`, `adblock-update` and `approve-zdr`),
-//! `$XDG_CONFIG_HOME/ferrocrawl/ferrocrawl.toml` (default `~/.config`), defaults.
+//! `serve`), `$XDG_CONFIG_HOME/ferrocrawl/ferrocrawl.toml` (default `~/.config`), defaults.
 //!
-//! Only these commands, which administer a server, read the current directory. `mcp` and the CLI are started by agents inside
-//! whatever project they work on, and a file from that project must not decide which programs
-//! ferrocrawl runs or which networks it may reach.
+//! Only `serve` reads the current directory. Every other command is started, by its user or an
+//! agent, inside whatever project they work on, and a file from that project must not decide which
+//! programs ferrocrawl runs or which networks it may reach. A file that is passed over is named.
 //!
 //! Every key can be overridden with `FERROCRAWL_<SECTION>__<KEY>` (double underscore between
 //! path segments), e.g. `FERROCRAWL_SERVER__BIND=127.0.0.1:4000` or
@@ -32,7 +31,10 @@ pub enum DataHome {
     /// neither trust a file they find there nor leave files behind. Data goes to the per-user
     /// directory.
     User,
-    /// `serve` and the commands that administer it are run from its own directory, recognizable by a configuration file or an existing
+    /// `doctor`, `adblock-update` and `approve-zdr` look after the data of a server, but run
+    /// anywhere: they use its directory only with a configuration that the user names.
+    Admin,
+    /// `serve` is run from its own directory, recognizable by a configuration file or an existing
     /// `./data`, and keeps its data there; otherwise it uses the per-user directory too.
     Server,
 }
@@ -98,12 +100,7 @@ pub fn load_with_env(
                 if home == DataHome::Server {
                     return Some(here).filter(|p| p.exists());
                 }
-                if here.exists() {
-                    eprintln!(
-                        "note: ./ferrocrawl.toml is not read here; pass --config ferrocrawl.toml \
-                         to use it"
-                    );
-                }
+                passed_over(&here, "pass --config ferrocrawl.toml to use it");
                 None
             })
             .or_else(|| user_config_file(&env).filter(|p| p.exists())),
@@ -133,11 +130,19 @@ pub fn load_with_env(
         set_path(&mut table, &segments, parse_value(value))
             .with_context(|| format!("applying environment override {key}"))?;
     }
-    let own_directory = path.is_some() && path != user_config_file(&env)
-        || Path::new("./data/ferrocrawl.db").exists();
-    if (home == DataHome::User || !own_directory)
-        && let Some(dir) = user_data_dir(&env)
-    {
+    let named = path.is_some() && path != user_config_file(&env);
+    let database = Path::new("data/ferrocrawl.db");
+    let own_directory = match home {
+        DataHome::User => false,
+        DataHome::Admin => {
+            if !named {
+                passed_over(database, "pass the --config of its server to use it");
+            }
+            named
+        }
+        DataHome::Server => named || database.exists(),
+    };
+    if !own_directory && let Some(dir) = user_data_dir(&env) {
         default_storage(&mut table, &dir)?;
     }
     let config: Config = toml::Value::Table(table)
@@ -148,6 +153,14 @@ pub fn load_with_env(
         bail!("configuration is invalid:\n  {}", list.join("\n  "));
     }
     Ok(config)
+}
+
+/// Say that a file in the working directory has no effect.
+fn passed_over(file: &Path, instead: &str) {
+    if file.exists() {
+        let shown = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        eprintln!("note: {} is not read here; {instead}", shown.display());
+    }
 }
 
 fn parse_value(raw: &str) -> toml::Value {
@@ -307,7 +320,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "[fetch]\nmax_redirects = 4\n").unwrap();
         let vars = env(&[("HOME", home.path().to_str().unwrap())]);
-        for mode in [DataHome::User, DataHome::Server] {
+        for mode in [DataHome::User, DataHome::Admin, DataHome::Server] {
             let cfg = load_with_env(None, mode, vars.clone()).unwrap();
             assert_eq!(cfg.fetch.max_redirects, 4);
             // It is not a directory of its own, so data still goes to the user directory.
@@ -325,7 +338,7 @@ mod tests {
         let path = dir.path().join("c.toml");
         std::fs::write(&path, "[storage]\ndatabase_url = \"sqlite://./mine.db\"\n").unwrap();
         let home = [("HOME", "/home/u")];
-        for mode in [DataHome::User, DataHome::Server] {
+        for mode in [DataHome::User, DataHome::Admin, DataHome::Server] {
             let cfg = load_with_env(Some(&path), mode, env(&home)).unwrap();
             assert_eq!(cfg.storage.database_url, "sqlite://./mine.db");
             assert_eq!(cfg.storage.blob_dir, "./data/blobs");
@@ -340,8 +353,10 @@ mod tests {
         assert_eq!(cfg.storage.database_url, "sqlite://./data/ferrocrawl.db");
         // A file that says nothing about storage: a server keeps ./data, the CLI does not use it.
         std::fs::write(&path, "[fetch]\nmax_redirects = 4\n").unwrap();
-        let server = load_with_env(Some(&path), DataHome::Server, env(&home)).unwrap();
-        assert_eq!(server.storage.blob_dir, "./data/blobs");
+        for mode in [DataHome::Admin, DataHome::Server] {
+            let server = load_with_env(Some(&path), mode, env(&home)).unwrap();
+            assert_eq!(server.storage.blob_dir, "./data/blobs");
+        }
         let cli = load_with_env(Some(&path), DataHome::User, env(&home)).unwrap();
         assert_eq!(
             cli.storage.blob_dir,

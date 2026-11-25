@@ -56,7 +56,8 @@ on extract status. `/metrics` (admin) has `ferrocrawl_llm_requests_total`,
 
 `zdr_safe = true` approves one exact `(base_url, model)` pair. The fingerprint is kept in the
 database (`operator_state`, hashes only). If either part changes, the approval is lost, across
-restarts, until the operator runs `ferrocrawl approve-zdr [endpoint]` and restarts the server. An
+restarts, until the operator runs `ferrocrawl approve-zdr [endpoint]` (with the server's `--config`, if
+it has one of its own) and restarts the server. An
 unreadable ledger is an error, never a fresh approval. ZDR requests that need a model are rejected
 with `details.code = "zdr_endpoint_not_approved"` before any fetch, and extract jobs are checked
 again when they run. `onlyCleanContent` is never available under ZDR (documented).

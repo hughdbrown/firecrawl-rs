@@ -173,8 +173,11 @@ Only the hash is stored. ferrocrawl serves plain HTTP, so put a TLS reverse prox
 Check your setup at any time:
 
 ```bash
-ferrocrawl doctor
+ferrocrawl doctor                             # the per-user setup
+ferrocrawl doctor --config ferrocrawl.toml    # that of a server with its own configuration
 ```
+
+`adblock-update` and `approve-zdr` take the same `--config`.
 
 ## Use it
 
@@ -487,8 +490,10 @@ def read_web_page(url: str) -> str:
 
 ## Configuration
 
-ferrocrawl looks for `--config <path>`, then `$FERROCRAWL_CONFIG`, then `./ferrocrawl.toml`, and
-otherwise uses built-in defaults, which are a working local setup. Unknown keys are rejected.
+ferrocrawl looks for `--config <path>`, then `$FERROCRAWL_CONFIG`, then (only `serve`)
+`./ferrocrawl.toml`, then `~/.config/ferrocrawl/ferrocrawl.toml`, and otherwise uses built-in
+defaults, which are a working local setup. Every other command passes over a `./ferrocrawl.toml` and
+says so: the directory it runs in may not be yours. Unknown keys are rejected.
 
 Override any key from the environment with `FERROCRAWL_<SECTION>__<KEY>` (two underscores):
 

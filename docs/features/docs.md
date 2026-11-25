@@ -11,7 +11,8 @@ and search, and the `audio` / `video` formats. Contract: `spec/raw/v2-openapi.js
 ferrocrawl parse report.pdf                 # the CLI; `--json` prints the API response
 just ocr-models                             # optional: the two OCR models (12 MB) into data/ocr-models
 just images                                 # optional: builds ferrocrawl-media (yt-dlp + ffmpeg) too
-ferrocrawl doctor                           # reports "document parser", "ocr" and "media"
+ferrocrawl doctor                           # reports "document parser", "ocr" and "media"; for a server
+                                            # with its own directory, add its --config
 ```
 
 The MCP tool is `firecrawl_parse` (`filePath`, plus the scrape options). Text documents work with

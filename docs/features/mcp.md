@@ -48,8 +48,9 @@ case is ignored, are numbered.
 `mcp` and the client commands run in whatever directory an agent is in, so they don't read
 `./ferrocrawl.toml` there. Put shared settings in `~/.config/ferrocrawl/ferrocrawl.toml`, or pass
 `--config`. Data that `storage` doesn't place goes to `~/.local/share/ferrocrawl`
-(`$XDG_DATA_HOME/ferrocrawl`). The commands that administer a server (`serve`, `doctor`,
-`adblock-update` and `approve-zdr`) still read `./ferrocrawl.toml`.
+(`$XDG_DATA_HOME/ferrocrawl`). Only `serve` reads `./ferrocrawl.toml`; every other command names the file
+it passes over. `doctor`, `adblock-update` and `approve-zdr` look after a server started in its own
+directory when given that server's `--config` (or `FERROCRAWL_CONFIG`).
 
 | Key | Default | Meaning |
 |---|---|---|

@@ -14,7 +14,7 @@ a single-instance lock and, on macOS, a login item and a menu bar app: see
 | `GET /livez` | The process is up |
 | `GET /readyz` | The database answers |
 | `GET /metrics` on `server.admin_bind` | Prometheus metrics; never on the public listener |
-| `ferrocrawl doctor` | Every dependency, including the browser boundary |
+| `ferrocrawl doctor --config <the server's file>` | Every dependency, including the browser boundary |
 
 ## Stopping and restarting
 
