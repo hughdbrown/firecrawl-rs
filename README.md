@@ -8,8 +8,8 @@ ferrocrawl is an independent, clean-room implementation of the public API contra
 affiliated with Firecrawl.
 
 > **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping and search work
-> today. LLM extraction and the rest of the API are not built yet, and calling them returns an
-> explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
+> today, and the LLM features work with a model of your own. The rest of the API is not built yet,
+> and calling it returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
 
 - [What it does](#what-it-does)
@@ -39,7 +39,8 @@ It also provides:
   Chromium only ever runs in a container behind an enforcing network gateway.
 - **A source cache** controlled by `maxAge`, `minAge`, `storeInCache` and `lockdown`.
 - **Zero data retention** for scrapes (`zeroDataRetention`).
-- **PII redaction** using patterns and checksums (`redactPII: {"mode": "fast"}`).
+- **PII redaction** using patterns and checksums (`redactPII: {"mode": "fast"}`), or your model
+  (`accurate`, `aggressive`).
 - **Signed webhooks** for crawl and batch progress, delivered at least once.
 - **Change tracking** with Git-style diffs between scrapes.
 - **Politeness by default:** robots.txt is obeyed, the user agent is honest, and requests per
@@ -55,8 +56,8 @@ It also provides:
 | Screenshots, actions, JavaScript rendering, branding, profiles | Works, needs Docker (see [Install](#3-add-the-browser-engine-optional)) |
 | `GET /v2/files/{id}` (signed artifact downloads) | Works |
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
-| `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works (crawl `prompt` needs the LLM) |
-| `json`, `summary`, `question`, `product`, `menu` formats; extract | Not yet |
+| `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works (crawl `prompt` and `/v2/crawl/params-preview` need the LLM) |
+| `json`, `summary`, `question`, `query`, `product`, `menu` formats; `changeTracking` by field; `onlyCleanContent`, `checkPromptInjection`; `/v2/extract` | Works with an OpenAI-compatible endpoint (`[llm]` in the configuration); 503 without one. See [docs/features/llm.md](docs/features/llm.md) |
 | PDF, Office and image parsing; audio and video | Not yet |
 | Interact, agent, monitors | Not yet |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
@@ -297,12 +298,13 @@ console.log(doc.markdown);
 
 | Your Firecrawl call | On ferrocrawl today |
 |---|---|
-| `scrape` | Works, apart from LLM and media formats, and PDF, Office and image URLs |
+| `scrape` | Works, apart from media formats, and PDF, Office and image URLs. LLM formats need `[llm]` |
 | `scrape` with `actions` or `screenshot` | Works with the browser engine |
 | `map` | Works |
-| `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from crawl `prompt` and the same scrape formats |
+| `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from the same scrape formats. Crawl `prompt` needs `[llm]` |
 | `search` | Works with SearXNG, apart from the `developer` and `gov` categories |
-| `extract`, `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
+| `extract`, the crawl params preview | Works with `[llm]` |
+| `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
 | Any `/v1` call | `501 FEATURE_NOT_IMPLEMENTED`; use a v2 client |
 
 A gradual move works well: create one client for ferrocrawl and one for Firecrawl, and route calls
@@ -320,7 +322,7 @@ you chose self-hosting to keep URLs private.
 | Anti-bot pages | Hosted anti-bot handling | No CAPTCHA solving or fingerprint spoofing, so expect lower success on protected sites |
 | Private and internal addresses | n/a | Blocked unless listed in `security.target_allowlist_cidrs` |
 | `skipTlsVerification` | Per request | Allowed under `local`; under `shared` the operator must enable it |
-| `redactPII` | Model-based | `fast` mode only for now |
+| `redactPII` | Model-based | `fast` uses patterns only; `accurate` and `aggressive` use your model and fail the request if it can't read all of the text |
 
 Other known differences are in [docs/CONFLICTS.md](docs/CONFLICTS.md).
 

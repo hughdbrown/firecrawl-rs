@@ -48,7 +48,6 @@ one list in `Store::init`.
 
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
-| wt-llmwire | M11 wiring: LLM formats, extract, crawl prompt, params-preview | C-040..049 |
 | wt-docs | M7 wiring, `/v2/parse`, M17 audio and video | C-050..059 |
 | wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
 | wt-index | M15 indexes, M16 tool registry | C-070..079 |
@@ -76,8 +75,8 @@ An earlier merge commit claimed otherwise. Its `feedback` table no longer clashe
 
 ## Recommended order
 
-1. wt-menubar and wt-mcp are merged.
-2. wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
+1. wt-menubar, wt-mcp and wt-llmwire (M11) are merged.
+2. wt-docs, wt-index, wt-interact, wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
 For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
@@ -100,13 +99,14 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
 - Search defines a `SpecializedSearch` trait that wt-index should implement.
 - Search uses the table `search_feedback` and wt-monitor uses `feedback`, so the tables don't clash.
   Both define `Store::put_feedback`: rename one.
-- Search + wt-llmwire (reported by the search agent, branches never run together): connect extract's
-  web search with a `WebSearch` adapter over
-  `state.search.engine().search(&EngineQuery::web(query, limit), &cancel)` that collects hit URLs, set
-  with `state.jobs.set_web_search(..)`. wt-llmwire also changes `ServiceClient` redirects, so
-  `searxng_redirects_to_another_site_are_refused` (fc-search/tests/providers.rs) will need its
-  expected message updated. The redirect must still be refused.
-- fc-scrape/src/lib.rs is edited by both wt-llmwire and wt-docs; Cargo.lock and parity.toml by all.
+- A slice that needs a model takes the shared runtime, `state.scraper.llm()` (an
+  `fc_llm::LlmRuntime`: one client, one concurrency limit, one usage meter, the ZDR approvals), and
+  tests with `LlmRuntime::with_client(.., ScriptedLlm)`. Never build a second client.
+- `ServiceClient` follows redirects only within the service's own origin; a redirect elsewhere comes
+  back as the 3xx response.
+- `AppState::with_search` also gives extract its web search (`state.jobs.set_web_search(..)`, first
+  call wins).
+- fc-scrape/src/lib.rs is also edited by wt-docs and wt-monitor; Cargo.lock and parity.toml by all.
 
 ## Environment notes
 

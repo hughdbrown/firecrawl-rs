@@ -8,7 +8,7 @@
 | 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | **complete** (2026-11-20) |
 | 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
-| 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); LLM library integrated, API wiring pending |
+| 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); M11 LLM features merged (2026-11-25), `/v1/extract` left to M19 |
 | 6. Documents, parse, media | M7, M17 | M7 library integrated (2026-11-23); API/CLI wiring next |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); the rest in unmerged branches |
@@ -517,3 +517,13 @@ their data in the per-user directory.
 shares a database with the CLI and `ferrocrawl mcp`. The Compose recipes are now `compose-*` (C-100).
 No contract items changed: parity is still 348 implemented, 26 emulated, 1451 missing. `just test-mac`
 (GUI self-test and real launchd) passed on macOS 27; notarization and Linux service units are not built.
+
+### Phase 5 checkpoint: LLM features (M11, 2026-11-25)
+
+LLM scrape formats (`json`, `summary`, `question`, `query`, `product`, `menu`), field-level change
+tracking, `onlyCleanContent`, `checkPromptInjection`, model-based `redactPII`, crawl `prompt`,
+`/v2/crawl/params-preview` and `/v2/extract` are merged; see `docs/features/llm.md` (C-040..049).
+Extract's `enableWebSearch` uses the configured search providers. Without `[llm]` each returns 503.
+Parity is now 410 implemented, 129 emulated, 1286 missing. The pinned-SDK tests and the real-model
+smoke test (`just test-llm`, `qwen3.8:27b-mlx`) passed. Not built here: `/v1/extract` (M19) and the
+agent (M13).

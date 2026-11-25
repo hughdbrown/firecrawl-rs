@@ -107,8 +107,8 @@ pinned SDK scrape/map smoke test.
 
 ## Crawl and batch scrape (Phase 4)
 
-All `POST /v2/crawl` fields work except `prompt`, which returns `FEATURE_NOT_IMPLEMENTED` (as does
-`/v2/crawl/params-preview`) until M11. Options that can't be honored are rejected before a job is
+All `POST /v2/crawl` fields work. `prompt` and `/v2/crawl/params-preview` need a configured model
+(503 without one; see `docs/features/llm.md`). Options that can't be honored are rejected before a job is
 created. `limit` is clamped to `budgets.max_crawl_limit`.
 
 - **Accounting:** `total` is completed plus in flight; failed pages are not counted and appear
