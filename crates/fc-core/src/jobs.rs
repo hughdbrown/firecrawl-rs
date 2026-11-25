@@ -90,6 +90,17 @@ pub enum SearchSource {
     Images,
 }
 
+/// Retention requested with the search `enterprise` field.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SearchRetention {
+    #[default]
+    Standard,
+    /// `anon`: nothing is kept here; the provider may keep the query but not who asked.
+    Anonymized,
+    /// `zdr`: nothing is kept anywhere.
+    Zero,
+}
+
 /// `POST /v2/search`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchRequest {
@@ -106,7 +117,9 @@ pub struct SearchRequest {
     pub timeout: Duration,
     pub ignore_invalid_urls: bool,
     pub highlights: bool,
+    /// `None` when no scraping was requested.
     pub scrape_options: Option<ScrapeOptions>,
+    pub retention: SearchRetention,
 }
 
 /// `POST /v2/extract`.

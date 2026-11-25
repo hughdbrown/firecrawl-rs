@@ -256,7 +256,7 @@ async fn unbuilt_endpoints_say_so_and_unknown_paths_are_404() {
     let (status, body) = call(
         &app,
         "POST",
-        "/v2/search",
+        "/v2/not-built-yet",
         None,
         Some(json!({"query": "rust"})),
     )

@@ -1,6 +1,6 @@
 //! axum REST server exposing the Firecrawl-compatible API.
 //!
-//! Served in this phase: scrape, map, crawl and batch scrape under `/v2`, `/livez`, `/readyz`,
+//! Served in this phase: scrape, map, search, crawl and batch scrape under `/v2`, `/livez`, `/readyz`,
 //! `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
 //! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
 
@@ -9,6 +9,7 @@ mod files;
 mod jobs;
 mod metrics;
 mod ratelimit;
+mod search;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +36,7 @@ pub use files::Artifacts;
 pub use jobs::ServerJobs;
 pub use metrics::Metrics;
 pub use ratelimit::RateLimiter;
+pub use search::{SearchMapSupplement, SearchOutcome, SearchService};
 
 /// Shared server state.
 #[derive(Debug, Clone)]
@@ -51,6 +53,8 @@ pub struct AppState {
     pub artifacts: Artifacts,
     /// Runs crawl and batch-scrape jobs.
     pub jobs: ServerJobs,
+    /// Web search; without providers until [`AppState::with_search`].
+    pub search: SearchService,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -87,11 +91,13 @@ impl AppState {
             .with_source_cache(source_cache.clone())
             .with_change_history(source_cache);
         let jobs = ServerJobs::new(&config, &scraper, &past_urls, &store, &clock);
+        let search = SearchService::new(&config, &scraper, &past_urls, &store, &clock);
         Self {
             mapper,
             past_urls,
             scraper,
             jobs,
+            search,
             artifacts,
             auth: Arc::new(Authenticator::from_config(&config)),
             limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
@@ -141,6 +147,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v2/map", post(map))
         .route("/v2/scrape/{job_id}", get(scrape_status))
         .merge(jobs::routes())
+        .merge(search::routes())
         .fallback(fallback)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -173,6 +180,8 @@ pub const SERVED_OPERATIONS: &[(&str, &str)] = &[
     ("POST", "/v2/scrape"),
     ("GET", "/v2/scrape/{jobId}"),
     ("POST", "/v2/map"),
+    ("POST", "/v2/search"),
+    ("POST", "/v2/search/{jobId}/feedback"),
     ("POST", "/v2/crawl"),
     ("GET", "/v2/crawl/active"),
     ("GET", "/v2/crawl/{id}"),
