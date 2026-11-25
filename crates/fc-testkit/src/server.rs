@@ -108,6 +108,22 @@ pub fn test_config(fixture_ports: &[u16]) -> Config {
     // Tests never search the live web; those that need search point it at a local mock.
     config.search.provider = "none".into();
     config.search.fallback = "none".into();
+    // Nor the public index and tool APIs: every source is off until a test points it at a mock.
+    let blank = |table: toml::Table| -> toml::Table {
+        let off = |(key, _)| (key, toml::Value::String(String::new()));
+        table.into_iter().map(off).collect()
+    };
+    let off = "turning the index and tool sources off";
+    config.indexes.base_urls = toml::Table::try_from(&config.indexes.base_urls)
+        .map(blank)
+        .unwrap_or_else(|e| panic!("{off}: {e}"))
+        .try_into()
+        .unwrap_or_else(|e| panic!("{off}: {e}"));
+    config.tools.base_urls = toml::Table::try_from(&config.tools.base_urls)
+        .map(blank)
+        .unwrap_or_else(|e| panic!("{off}: {e}"))
+        .try_into()
+        .unwrap_or_else(|e| panic!("{off}: {e}"));
     config
         .security
         .target_allowlist_cidrs

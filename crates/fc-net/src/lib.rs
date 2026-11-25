@@ -11,14 +11,18 @@
 pub mod block;
 pub mod fetch;
 pub mod limiter;
+pub mod polite;
 pub mod resolver;
 pub mod robots;
 pub mod service;
 pub mod webhook;
 
 pub use block::block_signal;
+pub use fc_policy::RobotsVerdict;
 pub use fetch::{FetchRequest, FetchedResponse, TargetFetcher};
+pub use http::Method;
 pub use limiter::HostLimiter;
+pub use polite::{PoliteClient, PoliteSettings, UpstreamBody, UpstreamError, UpstreamRequest};
 pub use resolver::{DnsLookup, GuardedResolver, StaticLookup, SystemLookup};
 pub use robots::RobotsCache;
 pub use service::ServiceClient;

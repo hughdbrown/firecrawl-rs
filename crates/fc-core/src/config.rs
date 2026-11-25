@@ -25,6 +25,7 @@ pub struct Config {
     pub media: MediaConfig,
     pub ocr: OcrConfig,
     pub indexes: IndexesConfig,
+    pub tools: ToolsConfig,
     pub mail: MailConfig,
     pub mcp: McpConfig,
     pub storage: StorageConfig,
@@ -548,14 +549,7 @@ impl Default for OcrConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-pub struct IndexesConfig {
-    pub github_token: String,
-    pub api_data_gov_key: String,
-    pub courtlistener_token: String,
-    pub semantic_scholar_key: String,
-}
+pub use crate::config_indexes::{IndexesConfig, ToolsConfig};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -776,6 +770,14 @@ impl Config {
                     "must not be empty",
                 ));
             }
+        }
+        for (key, message) in self
+            .indexes
+            .problems()
+            .into_iter()
+            .chain(self.tools.problems())
+        {
+            errors.push(ConfigError::new(&key, &message));
         }
         if self.llm.enabled && self.llm.model.trim().is_empty() {
             errors.push(ConfigError::new(

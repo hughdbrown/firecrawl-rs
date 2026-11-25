@@ -6,11 +6,13 @@
 pub mod artifacts;
 pub mod clock;
 pub mod config;
+pub mod config_indexes;
 pub mod dirs;
 pub mod effects;
 pub mod error;
 pub mod hosts;
 pub mod ids;
+pub mod index;
 pub mod job;
 pub mod jobs;
 pub mod scrape;
