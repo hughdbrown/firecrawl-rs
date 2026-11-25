@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 /// System-message markers that identify each operation.
 const SUMMARY: &str = "You write faithful summaries";
 const QUESTION: &str = "You answer questions about a web page";
+const QUOTE: &str = "You answer questions about a web page with a quotation";
 const CLASSIFIER: &str = "You are a security classifier";
 const CLEANER: &str = "You clean web pages";
 const PII: &str = "You find personally identifiable information";
@@ -196,6 +197,42 @@ async fn every_llm_format_is_produced_and_conforms() {
     assert_eq!(llm.requests().len(), before);
 }
 
+/// The `query` format (docs, CLI `--query`, MCP `queryOptions`) answers like `question`.
+#[tokio::test]
+async fn the_query_format_answers_freely_or_with_a_checked_quote() {
+    let llm = ScriptedLlm::new().when(QUESTION, "About twenty dollars.");
+    let h = Harness::new(&llm).await;
+    let doc = h
+        .scrape(
+            "/page",
+            json!({"formats": [{"type": "query", "prompt": "How much?"}]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(doc.answer.as_deref(), Some("About twenty dollars."));
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert!(calls(&llm, QUOTE).is_empty());
+    assert_conforms("POST", "/scrape", 200, &fc_wire::scrape_response(&doc));
+
+    let quote = |reply: &'static str| async move {
+        let llm = ScriptedLlm::new().when(QUOTE, reply);
+        let h = Harness::new(&llm).await;
+        let format = json!({"type": "query", "prompt": "How much?", "mode": "directQuote"});
+        let doc = h.scrape("/page", json!({"formats": [format]})).await;
+        assert_eq!(calls(&llm, QUOTE).len(), 1, "the quoting rules were used");
+        doc.unwrap()
+    };
+    let doc = quote("It costs $19.99 and is in stock.").await;
+    assert_eq!(
+        doc.answer.as_deref(),
+        Some("It costs $19.99 and is in stock.")
+    );
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    // A paraphrase is returned, but never passed off as a quote.
+    let doc = quote("About twenty dollars.").await;
+    assert!(doc.warnings[0].contains("not an exact quote"));
+}
+
 #[tokio::test]
 async fn without_a_model_each_feature_is_rejected_by_name_before_any_fetch() {
     let site = site().await;
@@ -211,6 +248,10 @@ async fn without_a_model_each_feature_is_rejected_by_name_before_any_fetch() {
         (
             json!({"formats": [{"type": "question", "question": "q"}]}),
             "formats.question",
+        ),
+        (
+            json!({"formats": [{"type": "query", "prompt": "q"}]}),
+            "formats.query",
         ),
         (
             json!({"formats": ["markdown", {"type": "changeTracking", "modes": ["json"],
@@ -263,6 +304,15 @@ async fn invalid_schemas_and_questions_are_rejected_before_any_fetch() {
         ),
         (
             json!({"formats": [{"type": "question", "question": " "}]}),
+            ErrorCode::BadRequest,
+        ),
+        (
+            json!({"formats": [{"type": "query", "prompt": " "}]}),
+            ErrorCode::BadRequest,
+        ),
+        (
+            json!({"formats": [{"type": "query", "prompt": "q"},
+                               {"type": "question", "question": "q"}]}),
             ErrorCode::BadRequest,
         ),
         (

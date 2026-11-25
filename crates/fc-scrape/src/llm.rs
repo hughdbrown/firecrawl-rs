@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use fc_core::scrape::{
     ChangeTrackingMode, ChangeTrackingResult, ChangeTrackingSpec, Document, Format, JsonSpec,
-    RedactMode, RedactPii, ScrapeOptions, ScrapeRequest,
+    QuerySpec, RedactMode, RedactPii, ScrapeOptions, ScrapeRequest,
 };
 use fc_core::{FcError, FcResult, PrincipalId};
 use fc_llm::{
@@ -94,6 +94,12 @@ pub(crate) fn check(llm: Option<&LlmRuntime>, o: &ScrapeOptions) -> FcResult<()>
     if o.zero_data_retention {
         llm.require_zdr(&llm.endpoint())?;
     }
+    if o.wants("question") && o.wants("query") {
+        // Both are returned as `answer`.
+        return Err(FcError::bad_request(
+            "formats question and query can't be combined: each is returned as `answer`",
+        ));
+    }
     let refs = llm.settings().ref_policy;
     for format in &o.formats {
         match format {
@@ -116,11 +122,15 @@ pub(crate) fn check(llm: Option<&LlmRuntime>, o: &ScrapeOptions) -> FcResult<()>
                     None => {}
                 }
             }
-            Format::Question(question) => {
+            Format::Question(question)
+            | Format::Query(QuerySpec {
+                prompt: question, ..
+            }) => {
                 let length = question.trim().chars().count();
                 if length == 0 || length > fc_llm::formats::MAX_QUESTION_CHARS {
                     return Err(FcError::bad_request(format!(
-                        "question must be 1 to {} characters",
+                        "{} must be 1 to {} characters",
+                        format.name(),
                         fc_llm::formats::MAX_QUESTION_CHARS
                     )));
                 }
@@ -227,6 +237,14 @@ async fn run_format(
         }
         Format::Question(question) => produced(
             fc_llm::answer_question(client, text, question, &settings).await?,
+            Produced::Answer,
+        ),
+        Format::Query(query) if query.direct_quote => produced(
+            fc_llm::quote_answer(client, text, &query.prompt, &settings).await?,
+            Produced::Answer,
+        ),
+        Format::Query(query) => produced(
+            fc_llm::answer_question(client, text, &query.prompt, &settings).await?,
             Produced::Answer,
         ),
         Format::Product => produced(
@@ -688,24 +706,6 @@ async fn run_formats(model: &Model, o: &ScrapeOptions, doc: &mut Document) -> Fc
 mod tests {
     use super::*;
 
-    #[test]
-    fn field_comparison_lists_every_field_once() {
-        let schema = json!({"type": "object", "properties": {"price": {}, "stock": {}}});
-        let out = field_comparison(
-            Some(&schema),
-            &json!({"price": "$1"}),
-            &json!({"price": "$2", "extra": true}),
-        );
-        assert_eq!(
-            out,
-            json!({
-                "price": {"previous": "$1", "current": "$2"},
-                "stock": {"previous": null, "current": null},
-                "extra": {"previous": null, "current": true},
-            })
-        );
-    }
-
     #[tokio::test]
     async fn accurate_redaction_reads_text_present_only_in_layout_blocks() {
         let llm = fc_llm::testing::ScriptedLlm::new()
@@ -741,6 +741,24 @@ mod tests {
         assert_eq!(
             doc.blocks.as_ref().unwrap()[0]["items"][0]["content"],
             "<PERSON>"
+        );
+    }
+
+    #[test]
+    fn field_comparison_lists_every_field_once() {
+        let schema = json!({"type": "object", "properties": {"price": {}, "stock": {}}});
+        let out = field_comparison(
+            Some(&schema),
+            &json!({"price": "$1"}),
+            &json!({"price": "$2", "extra": true}),
+        );
+        assert_eq!(
+            out,
+            json!({
+                "price": {"previous": "$1", "current": "$2"},
+                "stock": {"previous": null, "current": null},
+                "extra": {"previous": null, "current": true},
+            })
         );
     }
 

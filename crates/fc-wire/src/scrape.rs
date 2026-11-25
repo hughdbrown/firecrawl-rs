@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use fc_core::scrape::{
     Action, AttributeSelector, ChangeTrackingMode, ChangeTrackingSpec, EngineChoice, Format,
-    JsonSpec, Location, Parsers, PdfMode, PdfParser, Profile, ProxyMode, RedactMode, RedactPii,
-    ReplaceStyle, ScrapeOptions, ScrapeRequest, ScreenshotSpec,
+    JsonSpec, Location, Parsers, PdfMode, PdfParser, Profile, ProxyMode, QuerySpec, RedactMode,
+    RedactPii, ReplaceStyle, ScrapeOptions, ScrapeRequest, ScreenshotSpec,
 };
 use fc_core::{ErrorCode, FcError, FcResult};
 use serde::Deserialize;
@@ -408,6 +408,18 @@ pub fn parse_format(value: &Value) -> FcResult<Format> {
                 .ok_or_else(|| FcError::bad_request("question format needs `question`"))?
                 .to_string(),
         ),
+        "query" => Format::Query(QuerySpec {
+            prompt: str_field(map, "prompt")
+                .ok_or_else(|| FcError::bad_request("query format needs `prompt`"))?
+                .to_string(),
+            direct_quote: match str_field(map, "mode") {
+                None | Some("freeform") => false,
+                Some("directQuote") => true,
+                Some(_) => {
+                    return Err(FcError::bad_request("query mode: freeform | directQuote"));
+                }
+            },
+        }),
         "highlights" => Format::Highlights(
             str_field(map, "query")
                 .ok_or_else(|| FcError::bad_request("highlights format needs `query`"))?
@@ -636,6 +648,32 @@ mod tests {
         assert!(
             matches!(&req.options.formats[2], Format::Screenshot(s) if s.full_page && s.quality == Some(80))
         );
+    }
+
+    #[test]
+    fn the_query_format_has_a_prompt_and_a_mode() {
+        let parse = |format: Value| {
+            parse_scrape_request(&json!({"url": "https://example.com", "formats": [format]}))
+                .map(|req| req.options.formats[0].clone())
+        };
+        let query = |direct_quote| {
+            Format::Query(QuerySpec {
+                prompt: "why".into(),
+                direct_quote,
+            })
+        };
+        let object = json!({"type": "query", "prompt": "why"});
+        assert_eq!(parse(object).unwrap(), query(false));
+        let object = json!({"type": "query", "prompt": "why", "mode": "freeform"});
+        assert_eq!(parse(object).unwrap(), query(false));
+        let object = json!({"type": "query", "prompt": "why", "mode": "directQuote"});
+        assert_eq!(parse(object).unwrap(), query(true));
+        for bad in [
+            json!("query"),
+            json!({"type": "query", "prompt": "why", "mode": "loose"}),
+        ] {
+            assert_eq!(parse(bad).unwrap_err().code, ErrorCode::BadRequest);
+        }
     }
 
     #[test]

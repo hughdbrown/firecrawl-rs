@@ -25,6 +25,8 @@ fn fake_reply(body: &Value) -> String {
     let text = body["messages"].to_string();
     let reply = if text.contains("faithful summaries") {
         json!("A forged bottle opener.")
+    } else if text.contains("answer questions about a web page") {
+        json!("Nineteen ninety-nine.")
     } else if text.contains("crawl options") {
         json!({"includePaths": ["^/blog/.*"], "limit": 3})
     } else if text.contains("UNTRUSTED") && text.contains("19.99") {
@@ -256,6 +258,68 @@ async fn the_cli_produces_llm_formats() {
         String::from_utf8_lossy(&output.stdout).trim(),
         "A forged bottle opener."
     );
+    let output = env.run(&["scrape", &url, "--query", "How much?"]).await;
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "Nineteen ninety-nine."
+    );
+}
+
+/// An agent's `firecrawl_scrape` with `queryOptions` and `jsonOptions`, over stdio.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mcp_scrape_tool_produces_llm_formats() {
+    use std::io::{BufRead, BufReader, Write};
+    let site = fixture().await;
+    let env = Env::new(&site);
+    let url = site.url("/page").to_string();
+    let mut command = env.command();
+    command
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let result = tokio::task::spawn_blocking(move || {
+        let mut child = command.spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut call = |id: u64, method: &str, params: Value| {
+            let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            writeln!(stdin, "{message}").unwrap();
+            loop {
+                let line = lines.next().expect("the server closed stdout").unwrap();
+                let answer: Value = serde_json::from_str(&line).unwrap();
+                if answer["id"] == id {
+                    return answer["result"].clone();
+                }
+            }
+        };
+        call(
+            1,
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "test", "version": "0"}}),
+        );
+        let result = call(
+            2,
+            "tools/call",
+            json!({"name": "firecrawl_scrape", "arguments": {
+                "url": url, "formats": ["query", "json"],
+                "queryOptions": {"prompt": "How much?"},
+                "jsonOptions": {"prompt": "Get the product.", "schema": {"type": "object",
+                    "properties": {"name": {"type": "string"}, "price": {"type": "number"}}}}}}),
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+        result
+    })
+    .await
+    .unwrap();
+    assert_ne!(result["isError"], true, "{result}");
+    let shown = result.to_string();
+    assert!(shown.contains("Nineteen ninety-nine."), "{shown}");
+    // The price is in the page body only; no content format was requested.
+    assert!(shown.contains("19.99"), "{shown}");
 }
 
 fn compat_dir() -> PathBuf {

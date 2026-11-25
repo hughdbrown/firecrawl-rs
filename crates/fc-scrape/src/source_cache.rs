@@ -315,6 +315,11 @@ fn format_fingerprint(format: &Format) -> Value {
             "tag": spec.tag,
         }),
         Format::Question(q) => json!({"type": "question", "question": q}),
+        Format::Query(q) => json!({
+            "type": "query",
+            "prompt": q.prompt,
+            "mode": if q.direct_quote { "directQuote" } else { "freeform" },
+        }),
         Format::Highlights(q) => json!({"type": "highlights", "query": q}),
     }
 }

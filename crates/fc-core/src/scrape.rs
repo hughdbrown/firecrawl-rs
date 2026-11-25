@@ -29,6 +29,7 @@ pub enum Format {
     Json(JsonSpec),
     ChangeTracking(ChangeTrackingSpec),
     Question(String),
+    Query(QuerySpec),
     Highlights(String),
 }
 
@@ -54,6 +55,7 @@ impl Format {
             Format::Json(_) => "json",
             Format::ChangeTracking(_) => "changeTracking",
             Format::Question(_) => "question",
+            Format::Query(_) => "query",
             Format::Highlights(_) => "highlights",
         }
     }
@@ -66,6 +68,7 @@ impl Format {
             Format::Summary
                 | Format::Json(_)
                 | Format::Question(_)
+                | Format::Query(_)
                 | Format::Product
                 | Format::Menu
         ) || matches!(self, Format::ChangeTracking(spec) if spec.modes.contains(&ChangeTrackingMode::Json))
@@ -91,6 +94,14 @@ pub struct ScreenshotSpec {
     pub full_page: bool,
     pub quality: Option<u8>,
     pub viewport: Option<(u32, u32)>,
+}
+
+/// `query` format parameters: a question whose answer is returned as `answer`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QuerySpec {
+    pub prompt: String,
+    /// Answer with a passage quoted from the page (`mode: "directQuote"`) instead of free text.
+    pub direct_quote: bool,
 }
 
 /// `json` format parameters.

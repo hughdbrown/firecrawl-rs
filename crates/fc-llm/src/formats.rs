@@ -235,10 +235,54 @@ pub async fn answer_question(
     question: &str,
     settings: &LlmSettings,
 ) -> Result<Outcome<String>, LlmError> {
-    const RULES: &str = "You answer questions about a web page. Use only information found in the \
+    answer(client, content, question, false, settings).await
+}
+
+/// The `query` format's `directQuote` mode: as [`answer_question`], but the answer is a passage
+/// copied from the page. A reply that the page does not contain word for word is returned with
+/// a warning, never passed off as a quote.
+///
+/// # Errors
+/// As [`answer_question`].
+pub async fn quote_answer(
+    client: &dyn LlmClient,
+    content: &str,
+    question: &str,
+    settings: &LlmSettings,
+) -> Result<Outcome<String>, LlmError> {
+    answer(client, content, question, true, settings).await
+}
+
+/// Lower-case words between spaces, so that line breaks, Markdown markers and quotation marks
+/// don't matter.
+fn words(text: &str) -> String {
+    let mut out = String::from(" ");
+    for word in text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+    {
+        out.push_str(&word.to_lowercase());
+        out.push(' ');
+    }
+    out
+}
+
+async fn answer(
+    client: &dyn LlmClient,
+    content: &str,
+    question: &str,
+    quote: bool,
+    settings: &LlmSettings,
+) -> Result<Outcome<String>, LlmError> {
+    const FREEFORM: &str = "You answer questions about a web page. Use only information found in the \
         provided content. If the content does not contain the answer, say so briefly instead of \
         guessing. Answer directly, with no preamble.";
+    const QUOTE: &str = "You answer questions about a web page with a quotation. Reply with the \
+        one passage of the provided content that answers the question, copied word for word: no \
+        paraphrase, no preamble, no quotation marks. If the content does not contain the answer, \
+        reply with exactly NONE.";
     const NOT_FOUND: &str = "The page content does not contain an answer to the question.";
+    let rules = if quote { QUOTE } else { FREEFORM };
     let question = question.trim();
     if question.is_empty() {
         return Err(LlmError::InvalidRequest(
@@ -266,7 +310,7 @@ pub async fn answer_question(
         map_reduce(
             client,
             content,
-            RULES,
+            rules,
             &map_instructions,
             &final_instructions,
             &notes_instructions,
@@ -275,9 +319,24 @@ pub async fn answer_question(
         ),
     )
     .await?;
+    let mut warnings = outcome.warnings;
+    let value = match outcome.value {
+        Some(reply) if quote && reply.trim() == "NONE" => NOT_FOUND.to_string(),
+        Some(reply) => {
+            if quote && !words(content).contains(&words(&reply)) {
+                warnings.push(
+                    "the answer is not an exact quote: the model's reply was not found word for \
+                     word in the page"
+                        .to_string(),
+                );
+            }
+            reply
+        }
+        None => NOT_FOUND.to_string(),
+    };
     Ok(Outcome {
-        value: outcome.value.unwrap_or_else(|| NOT_FOUND.to_string()),
-        warnings: outcome.warnings,
+        value,
+        warnings,
         usage: outcome.usage,
     })
 }
@@ -783,6 +842,34 @@ mod tests {
             .unwrap();
         assert!(out.value.contains("does not contain an answer"));
         assert_eq!(llm.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_direct_quote_is_checked_against_the_page() {
+        let page = "# Hours\n\nThe shop *opens* at 9am\nand closes at 5pm.";
+        let ask = |reply: &'static str| async move {
+            let llm = ScriptedLlm::new().reply(reply);
+            let out = quote_answer(&llm, page, "When does it open?", &LlmSettings::default())
+                .await
+                .unwrap();
+            assert!(
+                llm.requests()[0].messages[0]
+                    .content
+                    .contains("word for word")
+            );
+            out
+        };
+        // Line breaks, emphasis markers and quotation marks are not part of the wording.
+        let out = ask("\"The shop opens at 9am and closes at 5pm.\"").await;
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        // Whole words only.
+        assert_eq!(ask("at 9").await.warnings.len(), 1);
+        let out = ask("It opens at nine.").await;
+        assert_eq!(out.value, "It opens at nine.");
+        assert!(out.warnings[0].contains("not an exact quote"));
+        let out = ask("NONE").await;
+        assert!(out.value.contains("does not contain an answer"));
+        assert!(out.warnings.is_empty());
     }
 
     #[tokio::test]

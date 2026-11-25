@@ -8,7 +8,7 @@
 //! | The shared client, limits and approvals | [`LlmRuntime`] |
 //! | Talk to an endpoint | [`OpenAiClient`], [`OpenAiEmbeddings`] (both over `fc_net::ServiceClient`) |
 //! | Cap concurrency, meter tokens | [`LlmLimiter`] + [`Limited`], [`UsageMeter`] + [`Metered`] |
-//! | Scrape formats | [`json_format`], [`summarize`], [`answer_question`], [`product_format`], [`menu_format`] |
+//! | Scrape formats | [`json_format`], [`summarize`], [`answer_question`], [`quote_answer`], [`product_format`], [`menu_format`] |
 //! | Scrape options | [`clean_content`] (`onlyCleanContent`), [`check_prompt_injection`], [`redact_pii`] |
 //! | Crawl `prompt` / params-preview | [`derive_crawl_params`] |
 //! | `/v2/extract` core | [`extract()`] |
@@ -77,7 +77,7 @@ pub use error::LlmError;
 pub use extract::{ExtractSpec, Extraction, SourceDoc, extract};
 pub use formats::{
     NO_MENU_WARNING, NO_PRODUCT_WARNING, answer_question, json_format, menu_format, menu_schema,
-    product_format, product_schema, summarize,
+    product_format, product_schema, quote_answer, summarize,
 };
 pub use injection::{
     Detector, InjectionFinding, InjectionReport, InjectionVerdict, check_prompt_injection,
