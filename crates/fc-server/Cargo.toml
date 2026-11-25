@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 fc-core.workspace = true
 fc-crawl.workspace = true
+fc-llm.workspace = true
 fc-wire.workspace = true
 fc-scrape.workspace = true
 fc-store.workspace = true
@@ -33,6 +34,7 @@ sha2.workspace = true
 hmac.workspace = true
 serde.workspace = true
 async-trait.workspace = true
+regex.workspace = true
 subtle.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -40,6 +42,7 @@ time.workspace = true
 http.workspace = true
 
 [dev-dependencies]
+reqwest.workspace = true
 fc-browser.workspace = true
 wiremock.workspace = true
 tempfile.workspace = true

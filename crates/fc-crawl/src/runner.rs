@@ -297,10 +297,10 @@ impl Frontier for TxFrontier<'_> {
 
 /// Records the side-effect marker of one work item.
 #[derive(Debug)]
-struct DurableMarker {
-    store: Store,
-    fence: Fence,
-    seq: u64,
+pub struct DurableMarker {
+    pub store: Store,
+    pub fence: Fence,
+    pub seq: u64,
 }
 
 #[async_trait::async_trait]

@@ -466,8 +466,8 @@ async fn requests_a_job_cannot_honor_are_rejected_before_creation() {
         (
             "/v2/crawl",
             json!({"url": url, "prompt": "only docs"}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
+            503,
+            "SERVICE_UNAVAILABLE",
         ),
         (
             "/v2/crawl",
@@ -520,8 +520,8 @@ async fn requests_a_job_cannot_honor_are_rejected_before_creation() {
         (
             "/v2/crawl/params-preview",
             json!({"url": url, "prompt": "p"}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
+            503,
+            "SERVICE_UNAVAILABLE",
         ),
     ] {
         let (got, response) = app.post(path, body.clone()).await;

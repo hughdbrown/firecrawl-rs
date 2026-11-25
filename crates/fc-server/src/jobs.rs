@@ -15,7 +15,7 @@ use fc_core::jobs::Webhook;
 use fc_core::scrape::{Format, ScrapeOptions};
 use fc_core::{
     ClaimedJob, Clock, ErrorCode, FcError, FcResult, Job, JobId, JobKind, JobState, JobStatus,
-    PrincipalId,
+    PrincipalId, WebSearch,
 };
 use fc_crawl::past_urls::StoredPastUrls;
 use fc_crawl::runner::{batch_work, to_work};
@@ -37,10 +37,11 @@ use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::extract::ExtractEngine;
 use crate::{ApiError, AppState, internal, parse_json};
 
 /// The documented page size.
-const PAGE_BYTES: u64 = 10 * 1024 * 1024 - 64 * 1024;
+pub(crate) const PAGE_BYTES: u64 = 10 * 1024 * 1024 - 64 * 1024;
 const PAGE_ITEMS: usize = 1000;
 const MAX_IDEMPOTENCY_KEY: usize = 256;
 
@@ -62,14 +63,16 @@ impl ServerJobs {
         store: &Store,
         clock: &Arc<dyn Clock>,
     ) -> Self {
+        let pages: Arc<dyn PageScraper> = Arc::new(Pages {
+            scraper: scraper.clone(),
+            past_urls: past_urls.clone(),
+        });
+        let extract = ExtractEngine::new(config, scraper, past_urls, store, clock, pages.clone());
         let engine = CrawlEngine::new(
             store.clone(),
             clock.clone(),
             config.clone(),
-            Arc::new(Pages {
-                scraper: scraper.clone(),
-                past_urls: past_urls.clone(),
-            }),
+            pages,
             scraper.fetcher(),
             scraper.robots(),
             RunSettings::default(),
@@ -82,12 +85,34 @@ impl ServerJobs {
             ),
             executor: Arc::new(Executor {
                 engine,
+                extract,
                 store: store.clone(),
             }),
             store: store.clone(),
             clock: clock.clone(),
             webhook_secret: config.storage.webhook_secret.clone(),
         }
+    }
+
+    /// Use `search` for extract's `enableWebSearch`. Only the first call has an effect.
+    pub fn set_web_search(&self, search: Arc<dyn WebSearch>) {
+        self.executor.extract.set_web_search(search);
+    }
+
+    pub(crate) fn extract(&self) -> &ExtractEngine {
+        &self.executor.extract
+    }
+
+    /// Cancel a job of any kind on behalf of its owner. Returns false when it is unknown,
+    /// foreign or already finished.
+    ///
+    /// # Errors
+    /// Storage failures.
+    pub async fn cancel(&self, id: JobId, principal: &PrincipalId) -> FcResult<bool> {
+        self.runner.cancel(id, principal).await.map_err(|e| {
+            tracing::error!(error = %e, "cancelling a job");
+            FcError::internal("Internal Server Error")
+        })
     }
 
     /// Run jobs and deliver webhooks until `shutdown` fires. Returns once running jobs have
@@ -157,6 +182,7 @@ impl PageScraper for Pages {
 #[derive(Debug)]
 struct Executor {
     engine: CrawlEngine,
+    extract: ExtractEngine,
     store: Store,
 }
 
@@ -183,7 +209,11 @@ impl JobExecutor for Executor {
                 let request = fc_wire::parse_batch_scrape_request(&body)?;
                 self.engine.run_batch(job, &request, cancel).await?
             }
-            JobKind::Extract | JobKind::Agent => {
+            JobKind::Extract => {
+                let request = fc_wire::parse_extract_request(&body)?;
+                return self.extract.run(job, &request, cancel).await;
+            }
+            JobKind::Agent => {
                 return Err(FcError::not_implemented(job.job.kind.as_str()));
             }
         };
@@ -199,7 +229,10 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/v2/crawl", post(start_crawl))
         .route("/v2/crawl/active", get(active_crawls))
-        .route("/v2/crawl/params-preview", post(params_preview))
+        .route(
+            "/v2/crawl/params-preview",
+            post(crate::crawl_prompt::preview),
+        )
         .route("/v2/crawl/{id}", get(crawl_status).delete(cancel_crawl))
         .route("/v2/crawl/{id}/errors", get(crawl_errors))
         .route("/v2/batch/scrape", post(start_batch))
@@ -210,14 +243,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/v2/batch/scrape/{id}/errors", get(batch_errors))
 }
 
-async fn params_preview() -> ApiError {
-    ApiError(FcError::not_implemented(
-        "crawl/params-preview (needs the model, M11)",
-    ))
-}
-
 /// Options a job can't honor are rejected before it is created.
-fn check_job_options(state: &AppState, options: &ScrapeOptions) -> FcResult<()> {
+pub(crate) fn check_job_options(state: &AppState, options: &ScrapeOptions) -> FcResult<()> {
     state.scraper.check_options(options)?;
     if options.zero_data_retention {
         let stores_artifacts = options
@@ -241,7 +268,10 @@ fn check_job_options(state: &AppState, options: &ScrapeOptions) -> FcResult<()> 
     Ok(())
 }
 
-fn check_webhook(state: &AppState, hook: Option<&Webhook>) -> FcResult<Option<StoredWebhook>> {
+pub(crate) fn check_webhook(
+    state: &AppState,
+    hook: Option<&Webhook>,
+) -> FcResult<Option<StoredWebhook>> {
     let Some(hook) = hook else { return Ok(None) };
     state.scraper.fetcher().policy().check_url(&hook.url)?;
     fc_policy::egress::check_request_headers(&hook.headers)?;
@@ -262,7 +292,11 @@ fn check_webhook(state: &AppState, hook: Option<&Webhook>) -> FcResult<Option<St
     }))
 }
 
-fn idempotency(operation: &str, headers: &HeaderMap, body: &[u8]) -> FcResult<Option<Idempotency>> {
+pub(crate) fn idempotency(
+    operation: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> FcResult<Option<Idempotency>> {
     // `x-idempotency-key` is what the SDKs send.
     let Some(value) = headers
         .get("idempotency-key")
@@ -293,17 +327,17 @@ fn idempotency(operation: &str, headers: &HeaderMap, body: &[u8]) -> FcResult<Op
     }))
 }
 
-struct Submission {
-    kind: JobKind,
-    body: Value,
-    zdr: bool,
-    webhook: Option<StoredWebhook>,
-    idempotency: Option<Idempotency>,
-    items: Vec<NewWork>,
+pub(crate) struct Submission {
+    pub kind: JobKind,
+    pub body: Value,
+    pub zdr: bool,
+    pub webhook: Option<StoredWebhook>,
+    pub idempotency: Option<Idempotency>,
+    pub items: Vec<NewWork>,
 }
 
 /// Commit the job, announce it and return its ID.
-async fn submit(
+pub(crate) async fn submit(
     state: &AppState,
     principal: &PrincipalId,
     new: Submission,
@@ -363,7 +397,7 @@ fn job_url(state: &AppState, path: &str, id: JobId) -> String {
     )
 }
 
-fn read_body(body: Result<Bytes, BytesRejection>) -> Result<(Value, Bytes), ApiError> {
+pub(crate) fn read_body(body: Result<Bytes, BytesRejection>) -> Result<(Value, Bytes), ApiError> {
     let raw = match &body {
         Ok(bytes) => bytes.clone(),
         Err(_) => Bytes::new(),
@@ -380,13 +414,8 @@ async fn start_crawl(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<axum::Json<Value>, ApiError> {
-    let (body, raw) = read_body(body)?;
-    let request = fc_wire::parse_crawl_request(&body)?;
-    if request.prompt.is_some() {
-        return Err(ApiError(FcError::not_implemented(
-            "prompt (needs the model, M11)",
-        )));
-    }
+    let (mut body, raw) = read_body(body)?;
+    let mut request = fc_wire::parse_crawl_request(&body)?;
     check_job_options(&state, &request.scrape_options)?;
     state
         .scraper
@@ -394,8 +423,13 @@ async fn start_crawl(
         .policy()
         .check_url(&request.url)
         .map_err(FcError::from)?;
-    let plan = CrawlPlan::new(&request, &state.config)?;
+    let mut plan = CrawlPlan::new(&request, &state.config)?;
     let webhook = check_webhook(&state, request.webhook.as_ref())?;
+    if request.prompt.is_some() {
+        // Everything else about the request is valid: now spend a model call on it. The derived
+        // options are stored with the job, so a restart crawls the same scope.
+        (body, request, plan) = crate::crawl_prompt::apply(&state, body, &request).await?;
+    }
     // Committed with the job, so a crawl is never acknowledged without its first work item. A
     // start URL outside the request's own patterns gives an empty crawl, as documented.
     let items = plan
@@ -468,7 +502,7 @@ struct Cursor {
     skip: u64,
 }
 
-fn rfc3339(at: OffsetDateTime) -> String {
+pub(crate) fn rfc3339(at: OffsetDateTime) -> String {
     at.format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
 }
@@ -476,11 +510,12 @@ fn rfc3339(at: OffsetDateTime) -> String {
 fn job_name(kind: JobKind) -> &'static str {
     match kind {
         JobKind::BatchScrape => "Batch scrape job",
+        JobKind::Extract => "Extract job",
         _ => "Crawl job",
     }
 }
 
-async fn find(
+pub(crate) async fn find(
     state: &AppState,
     principal: &PrincipalId,
     kind: JobKind,

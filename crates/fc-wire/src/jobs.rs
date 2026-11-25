@@ -11,6 +11,7 @@ use fc_core::scrape::{Location, ScrapeOptions};
 use fc_core::{ErrorCode, FcError, FcResult};
 use serde::Deserialize;
 use serde_json::Value;
+use url::Url;
 
 use crate::scrape::{WireLocation, WireScrapeOptions, parse_target_url};
 
@@ -518,13 +519,36 @@ struct WireExtract {
     scrape_options: Option<WireScrapeOptions>,
     #[serde(rename = "threatProtection")]
     threat_protection: Option<Value>,
+    webhook: Option<WireWebhook>,
+    #[serde(rename = "zeroDataRetention")]
+    zero_data_retention: Option<bool>,
+    // The pinned SDKs can send these; the pinned schema doesn't name them.
+    #[serde(rename = "systemPrompt")]
+    system_prompt: Option<String>,
+    #[serde(rename = "allowExternalLinks")]
+    allow_external_links: Option<bool>,
+    agent: Option<Value>,
 }
+
+/// Extract webhook events.
+pub const EXTRACT_EVENTS: &[&str] = &["started", "completed", "failed"];
 
 /// Parse `POST /v2/extract`.
 pub fn parse_extract_request(body: &Value) -> FcResult<ExtractRequest> {
     let w: WireExtract = decode(body)?;
-    reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
-    let prompt = w.prompt.filter(|p| !p.trim().is_empty());
+    reject_unbuilt(&[
+        ("threatProtection", w.threat_protection.is_some()),
+        ("allowExternalLinks", w.allow_external_links == Some(true)),
+        ("agent", w.agent.is_some()),
+    ])?;
+    let present = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
+    let prompt = present(w.prompt);
+    let prompt = match (present(w.system_prompt), prompt) {
+        (Some(system), Some(prompt)) => Some(format!("{system}\n\n{prompt}")),
+        (_, prompt) => prompt,
+    };
+    let mut scrape_options = w.scrape_options.unwrap_or_default().into_domain()?;
+    scrape_options.zero_data_retention |= w.zero_data_retention.unwrap_or(false);
     if w.urls.is_empty() && prompt.is_none() {
         return Err(FcError::bad_request("urls or prompt is required"));
     }
@@ -540,8 +564,26 @@ pub fn parse_extract_request(body: &Value) -> FcResult<ExtractRequest> {
         include_subdomains: w.include_subdomains.unwrap_or(true),
         show_sources: w.show_sources.unwrap_or(false),
         ignore_invalid_urls: w.ignore_invalid_urls.unwrap_or(true),
-        scrape_options: w.scrape_options.unwrap_or_default().into_domain()?,
+        scrape_options,
+        webhook: parse_webhook(w.webhook, EXTRACT_EVENTS)?,
     })
+}
+
+#[derive(Debug, Deserialize)]
+struct WireCrawlPreview {
+    url: Option<String>,
+    prompt: Option<String>,
+}
+
+/// Parse `POST /v2/crawl/params-preview`.
+pub fn parse_crawl_preview_request(body: &Value) -> FcResult<(Url, String)> {
+    let w: WireCrawlPreview = decode(body)?;
+    let url = parse_target_url(w.url.as_deref())?;
+    let prompt = w
+        .prompt
+        .filter(|p| !p.trim().is_empty())
+        .ok_or_else(|| FcError::bad_request("prompt is required"))?;
+    Ok((url, prompt))
 }
 
 #[cfg(test)]
@@ -752,6 +794,31 @@ mod tests {
         let e = parse_extract_request(&json!({"urls": ["https://a.example/*"], "prompt": "p"}))
             .unwrap();
         assert!(e.include_subdomains && e.ignore_invalid_urls && !e.show_sources);
+        assert!(e.webhook.is_none() && !e.scrape_options.zero_data_retention);
+        // SDK-only fields: honored, or rejected by name; never silently dropped.
+        let e = parse_extract_request(&json!({
+            "urls": ["https://a.example/"], "prompt": "p", "systemPrompt": "Be terse.",
+            "allowExternalLinks": false, "schema": null, "zeroDataRetention": true,
+            "webhook": {"url": "https://hook.example/", "events": ["completed"]}
+        }))
+        .unwrap();
+        assert_eq!(e.prompt.as_deref(), Some("Be terse.\n\np"));
+        assert!(e.schema.is_none() && e.scrape_options.zero_data_retention);
+        assert_eq!(e.webhook.unwrap().events, ["completed"]);
+        for (field, value) in [
+            ("agent", json!({"model": "FIRE-1"})),
+            ("allowExternalLinks", json!(true)),
+            ("threatProtection", json!({})),
+        ] {
+            let err = parse_extract_request(&json!({"urls": ["https://a.example/"], field: value}))
+                .unwrap_err();
+            assert_eq!(err.code, ErrorCode::FeatureNotImplemented, "{field}");
+        }
+        assert!(
+            parse_extract_request(&json!({"urls": ["https://a.example/"],
+                "webhook": {"url": "https://hook.example/", "events": ["page"]}}))
+            .is_err()
+        );
         // A blank prompt alongside URLs is treated as absent, like in crawl.
         let e = parse_extract_request(&json!({"urls": ["https://a.example/*"], "prompt": " "}))
             .unwrap();

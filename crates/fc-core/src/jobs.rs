@@ -134,4 +134,5 @@ pub struct ExtractRequest {
     pub show_sources: bool,
     pub ignore_invalid_urls: bool,
     pub scrape_options: ScrapeOptions,
+    pub webhook: Option<Webhook>,
 }

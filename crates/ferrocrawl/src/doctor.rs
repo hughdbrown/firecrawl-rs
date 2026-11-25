@@ -92,6 +92,71 @@ async fn search_checks(config: &Config) -> Vec<Check> {
     checks
 }
 
+/// Ask each configured LLM endpoint which models it serves, and report its ZDR status. Nothing
+/// is sent but the request for the model list, and no approval is recorded.
+async fn llm_checks(config: &Config) -> Vec<Check> {
+    if !config.llm.enabled {
+        return vec![check(
+            "llm",
+            Status::Disabled,
+            "set [llm] enabled = true and a model to use LLM formats",
+        )];
+    }
+    let reports = match fc_store::Store::open(&config.storage.database_url).await {
+        Ok(store) => fc_server::zdr_status(config, &store)
+            .await
+            .map(|load| load.approvals.reports().to_vec())
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let mut checks = Vec::new();
+    for endpoint in fc_llm::all_endpoints(&config.llm) {
+        let zdr = reports
+            .iter()
+            .find(|r| r.endpoint.role == endpoint.role)
+            .map_or_else(
+                || "ZDR status unknown (the database did not open)".to_string(),
+                fc_server::describe_zdr,
+            );
+        let name = match endpoint.role {
+            fc_llm::EndpointRole::Default => "llm",
+            fc_llm::EndpointRole::Agent(_) => "llm (agent model)",
+            fc_llm::EndpointRole::Embeddings => "llm (embeddings)",
+        };
+        let models =
+            fc_llm::list_models(&endpoint, &config.fetch.user_agent, Duration::from_secs(10)).await;
+        checks.push(match models {
+            // Ollama lists untagged names with their default tag.
+            Ok(models)
+                if models.iter().any(|m| {
+                    m.strip_suffix(":latest").unwrap_or(m)
+                        == endpoint
+                            .model
+                            .strip_suffix(":latest")
+                            .unwrap_or(&endpoint.model)
+                }) =>
+            {
+                check(name, Status::Ok, format!("serving. {zdr}"))
+            }
+            Ok(models) => check(
+                name,
+                Status::Failed,
+                format!(
+                    "model `{}` is not served; available: {}. {zdr}",
+                    endpoint.model,
+                    if models.is_empty() {
+                        "none".into()
+                    } else {
+                        models.join(", ")
+                    }
+                ),
+            ),
+            Err(e) => check(name, Status::Failed, format!("{e}. {zdr}")),
+        });
+    }
+    checks
+}
+
 /// Run every check, print a report and exit non-zero if a required component failed.
 pub async fn run(config: Config) -> Result<ExitCode> {
     let config = Arc::new(config);
@@ -164,22 +229,7 @@ pub async fn run(config: Config) -> Result<ExitCode> {
 
     checks.extend(search_checks(&config).await);
 
-    checks.push(if config.llm.enabled {
-        check(
-            "llm",
-            Status::Ok,
-            format!(
-                "{} at {} (configured; not probed)",
-                config.llm.model, config.llm.base_url
-            ),
-        )
-    } else {
-        check(
-            "llm",
-            Status::Disabled,
-            "set [llm] enabled = true and a model to use LLM formats",
-        )
-    });
+    checks.extend(llm_checks(&config).await);
     checks.push(if config.mail.smtp_url.is_empty() {
         check("smtp", Status::Disabled, "email notifications are off")
     } else {

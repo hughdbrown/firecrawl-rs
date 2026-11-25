@@ -97,6 +97,13 @@ enum Command {
     AdblockUpdate,
     /// Run the server in the background: start, stop, restart, status, logs, enable, disable.
     Service(service::ServiceArgs),
+    /// Re-assert zero-data-retention approval of the configured LLM endpoints after their
+    /// `base_url` or `model` changed. Restart a running server afterwards.
+    ApproveZdr {
+        /// Only this endpoint, e.g. `llm` or `llm.agent_models.spark-2` (default: every
+        /// endpoint with `zdr_safe = true`).
+        endpoint: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -135,7 +142,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         return service::run(cli.config.as_deref(), args).await;
     }
     let home = match cli.command {
-        Command::Serve | Command::Doctor | Command::AdblockUpdate => DataHome::Server,
+        Command::Serve | Command::Doctor | Command::AdblockUpdate | Command::ApproveZdr { .. } => {
+            DataHome::Server
+        }
         _ => DataHome::User,
     };
     let config = config::load(cli.config.as_deref(), home)?;
@@ -143,6 +152,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Serve => serve(config).await,
         Command::Doctor => doctor::run(config).await,
         Command::AdblockUpdate => adblock_update(&config).await,
+        Command::ApproveZdr { endpoint } => approve_zdr(&config, endpoint.as_deref()).await,
         Command::Mcp(args) => mcp::run(config, args, cli.api_url, cli.api_key).await,
         Command::Service(args) => service::run(cli.config.as_deref(), args).await,
         command => {
@@ -150,6 +160,24 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let (outcome, as_json) = client(&ctx, command).await;
             ctx.close().await;
             Ok(outcome.unwrap_or_else(|failure| cli::report(failure, as_json)))
+        }
+    }
+}
+
+async fn approve_zdr(config: &Config, endpoint: Option<&str>) -> Result<ExitCode> {
+    let store = fc_store::Store::open(&config.storage.database_url)
+        .await
+        .with_context(|| format!("opening database {}", config.storage.database_url))?;
+    match fc_server::reassert_zdr(config, &store, endpoint).await {
+        Ok(reports) => {
+            for report in &reports {
+                println!("{}", fc_server::describe_zdr(report));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(e) => {
+            eprintln!("error [{}]: {}", e.code.as_str(), e.message);
+            Ok(ExitCode::FAILURE)
         }
     }
 }
@@ -180,6 +208,7 @@ async fn client(ctx: &cli::Ctx, command: Command) -> (cli::Outcome, bool) {
         | Command::Serve
         | Command::Doctor
         | Command::AdblockUpdate
+        | Command::ApproveZdr { .. }
         | Command::Service(_) => (Ok(ExitCode::SUCCESS), false),
     }
 }

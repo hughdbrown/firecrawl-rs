@@ -63,6 +63,27 @@ pub async fn track(State(state): State<AppState>, request: Request, next: Next) 
 /// `GET /metrics` (admin listener).
 pub async fn render(State(state): State<AppState>) -> String {
     let mut out = state.metrics.render();
+    if let Some(llm) = state.scraper.llm() {
+        let usage = llm.usage().snapshot();
+        let limiter = llm.limiter();
+        let _ = write!(
+            out,
+            "# HELP ferrocrawl_llm_requests_total Completed model calls.\n\
+             # TYPE ferrocrawl_llm_requests_total counter\n\
+             ferrocrawl_llm_requests_total {}\n\
+             # HELP ferrocrawl_llm_tokens_total Model tokens by kind.\n\
+             # TYPE ferrocrawl_llm_tokens_total counter\n\
+             ferrocrawl_llm_tokens_total{{kind=\"prompt\"}} {}\n\
+             ferrocrawl_llm_tokens_total{{kind=\"completion\"}} {}\n\
+             # HELP ferrocrawl_llm_in_flight Model calls in flight.\n\
+             # TYPE ferrocrawl_llm_in_flight gauge\n\
+             ferrocrawl_llm_in_flight {}\n",
+            usage.calls,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            limiter.max() - limiter.available(),
+        );
+    }
     // Totals over all principals: counts only, and only on the admin listener.
     match state.store.unfinished_jobs(state.clock.now_utc()).await {
         Ok(jobs) => {

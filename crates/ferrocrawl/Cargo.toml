@@ -15,6 +15,7 @@ workspace = true
 fc-core.workspace = true
 fc-crawl.workspace = true
 fc-wire.workspace = true
+fc-llm.workspace = true
 fc-net.workspace = true
 fc-scrape.workspace = true
 fc-adblock.workspace = true
