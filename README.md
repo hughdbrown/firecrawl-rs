@@ -7,8 +7,9 @@ at it by changing the base URL.
 ferrocrawl is an independent, clean-room implementation of the public API contract. It is not
 affiliated with Firecrawl.
 
-> **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping and search work
-> today, and the LLM features work with a model of your own. The rest of the API is not built yet,
+> **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping, search and
+> document parsing work today, and the LLM features work with a model of your own. The rest of the
+> API is not built yet,
 > and calling it returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
 
@@ -58,7 +59,7 @@ It also provides:
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
 | `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works (crawl `prompt` and `/v2/crawl/params-preview` need the LLM) |
 | `json`, `summary`, `question`, `query`, `product`, `menu` formats; `changeTracking` by field; `onlyCleanContent`, `checkPromptInjection`; `/v2/extract` | Works with an OpenAI-compatible endpoint (`[llm]` in the configuration); 503 without one. See [docs/features/llm.md](docs/features/llm.md) |
-| PDF, Office and image parsing; audio and video | Not yet |
+| PDF, Office, EPUB and image parsing (`/v2/parse`, and document URLs anywhere); `audio` and `video` formats | Work. Images and scanned PDFs need OCR models (`just ocr-models`); audio and video need Docker and `just images`. See [docs/features/docs.md](docs/features/docs.md) |
 | Interact, agent, monitors | Not yet |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
 | Research, developer and government indexes; `/v1/*` | Not yet |
@@ -119,10 +120,14 @@ just images
 # or:
 docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
 docker build -t ferrocrawl-browser:latest deploy/browser
+docker build -t ferrocrawl-media:latest deploy/media       # audio and video formats
 ```
 
 ferrocrawl starts and stops the containers itself. Without them, requests that require a browser
 fail with `BROWSER_EGRESS_UNAVAILABLE`; everything else still works.
+
+PDFs, Office files and EPUBs are parsed with no setup. To read images and scanned PDFs, run
+`just ocr-models` once (two model files, 12 MB), or install tesseract and set `[ocr] engine`.
 
 ### 4. Serve more than one user
 
@@ -177,6 +182,7 @@ ferrocrawl scrape https://example.com --full-page              # keep nav, foote
 ferrocrawl scrape https://example.com --include-tag article --exclude-tag .ads
 ferrocrawl scrape https://example.com --engine browser         # needs the browser engine
 
+ferrocrawl parse report.pdf                                    # a local file as Markdown
 ferrocrawl map https://example.com --limit 100                 # one URL per line
 ferrocrawl map https://example.com --search docs --json
 ```
@@ -298,13 +304,14 @@ console.log(doc.markdown);
 
 | Your Firecrawl call | On ferrocrawl today |
 |---|---|
-| `scrape` | Works, apart from media formats, and PDF, Office and image URLs. LLM formats need `[llm]` |
+| `scrape` | Works, including PDF, Office and image URLs. LLM formats need `[llm]`; `audio` and `video` need Docker |
 | `scrape` with `actions` or `screenshot` | Works with the browser engine |
 | `map` | Works |
 | `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from the same scrape formats. Crawl `prompt` needs `[llm]` |
 | `search` | Works with SearXNG, apart from the `developer` and `gov` categories |
 | `extract`, the crawl params preview | Works with `[llm]` |
-| `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
+| `parse`, `get_parse_formats` | Works |
+| `agent`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
 | Any `/v1` call | `501 FEATURE_NOT_IMPLEMENTED`; use a v2 client |
 
 A gradual move works well: create one client for ferrocrawl and one for Firecrawl, and route calls

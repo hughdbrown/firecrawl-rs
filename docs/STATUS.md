@@ -9,7 +9,7 @@
 | 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
 | 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); M11 LLM features merged (2026-11-25), `/v1/extract` left to M19 |
-| 6. Documents, parse, media | M7, M17 | M7 library integrated (2026-11-23); API/CLI wiring next |
+| 6. Documents, parse, media | M7, M17 | merged (2026-11-25) |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); the rest in unmerged branches |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
@@ -527,3 +527,14 @@ Extract's `enableWebSearch` uses the configured search providers. Without `[llm]
 Parity is now 410 implemented, 129 emulated, 1286 missing. The pinned-SDK tests and the real-model
 smoke test (`just test-llm`, `qwen3.8:27b-mlx`) passed. Not built here: `/v1/extract` (M19) and the
 agent (M13).
+
+### Phase 6 checkpoint: documents and media (M7, M17, 2026-11-25)
+
+`/v2/parse`, `/v2/parse/formats`, document and image URLs in scrape, crawl, batch scrape, search
+and extract, and the `audio` and `video` formats are merged; see `docs/features/docs.md` (C-110,
+C-111). Each document is parsed in a killable `ferrocrawl parse-worker` process; yt-dlp runs in a
+container behind a per-extraction `fc-egress` gateway and ffmpeg with no network. Model formats and
+model redaction work on documents and uploads. Parity is now 508 implemented, 143 emulated, 1174
+missing. Passed: `just test-ocr` (ocrs and tesseract), the real-container media suite with the
+browser suite (`just test-gated`), and the pinned-SDK tests including parse.
+Not built here: v1 `parsePDF` (M19), `/v2/parse` `data.tools` (M16), feedback on parses (M18).

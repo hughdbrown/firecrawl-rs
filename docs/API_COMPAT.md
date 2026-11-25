@@ -132,3 +132,20 @@ created. `limit` is clamped to `budgets.max_crawl_limit`.
 
 Tests: `fc-server/tests/jobs.rs`, `fc-crawl/tests/runner.rs`, `fc-store/tests/work.rs`,
 `fc-crawl/tests/crawl_fixture.rs` and the pinned SDK test in `ferrocrawl/tests/serve.rs`.
+
+## Documents, parse and media (Phase 6)
+
+`POST /v2/parse` and `GET /v2/parse/formats` work, and scrape, crawl, batch scrape, search and
+extract parse document and image responses with the request's `parsers` (`docs/features/docs.md`).
+
+- **Uploads:** the options the pinned SDKs refuse for an upload (`actions`, `waitFor`, `mobile`,
+  `location`, `profile`, a `proxy` other than `basic` or `auto`, and the `screenshot`,
+  `changeTracking`, `branding`, `audio` and `video` formats) are refused with 400 in the SDKs' own
+  words. No upload content is stored; under `zeroDataRetention` it never touches the disk.
+- **OCR:** an image or scanned PDF without a usable OCR engine is 503 `SERVICE_UNAVAILABLE`, never
+  an empty document. `GET /v2/parse/formats` reports those formats as `available: false`.
+- **`parsers` without `pdf`:** the PDF comes back as `rawBase64`, as documented.
+- **Media:** `audio` and `video` are signed `/v2/files/{id}` URLs that expire in an hour and belong
+  to the caller. They need a container runtime (`BROWSER_EGRESS_UNAVAILABLE` without one), are
+  limited to `media.allowed_hosts`, and are refused with `zeroDataRetention`.
+- **Parser isolation** is a killable, resource-limited process (C-110).
