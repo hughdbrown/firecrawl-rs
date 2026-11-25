@@ -75,6 +75,8 @@ pub struct EgressPolicy {
     denied: Vec<IpNet>,
     /// Refuse this machine's own networks, as they are at each check.
     deny_own: bool,
+    /// Refuse IPv6 addresses the allowlist doesn't name.
+    v4_only: bool,
 }
 
 impl EgressPolicy {
@@ -87,6 +89,7 @@ impl EgressPolicy {
             allowed_ports,
             denied: Vec::new(),
             deny_own: false,
+            v4_only: false,
         }
     }
 
@@ -94,6 +97,14 @@ impl EgressPolicy {
     #[must_use]
     pub fn with_denied(mut self, networks: Vec<IpNet>) -> Self {
         self.denied = networks;
+        self
+    }
+
+    /// Also refuse IPv6, except what the allowlist names: for a gateway in a container, which
+    /// can't see the host's present IPv6 networks.
+    #[must_use]
+    pub fn without_ipv6(mut self) -> Self {
+        self.v4_only = true;
         self
     }
 
@@ -175,20 +186,24 @@ impl EgressPolicy {
     }
 
     fn own_range(&self, ip: IpAddr) -> Option<&'static str> {
-        let of = |networks: &[IpNet]| {
-            let hit = |ip: IpAddr| networks.iter().any(|net| net.contains(&ip));
-            hit(ip) || embedded_v4(ip).is_some_and(|v4| hit(IpAddr::V4(v4)))
-        };
-        if of(&self.denied) {
-            return Some("this machine's own network");
+        if within(ip, &self.denied) {
+            return Some(OWN);
         }
-        if !self.deny_own {
-            return None;
+        if self.v4_only && ip.is_ipv6() {
+            return Some("IPv6, which this gateway does not reach");
         }
-        match crate::own::own_networks() {
-            Ok(networks) => of(&networks).then_some("this machine's own network"),
-            Err(_) => Some("this machine's networks are unknown"),
+        self.deny_own
+            .then(|| own_range(ip, crate::own::own_networks()))?
+    }
+
+    /// The addresses of `addrs` a connection may use at all. A gateway without IPv6 leaves those
+    /// out, rather than refuse every site that has both kinds.
+    #[must_use]
+    pub fn usable(&self, mut addrs: Vec<IpAddr>) -> Vec<IpAddr> {
+        if self.v4_only && self.block_private {
+            addrs.retain(|ip| ip.is_ipv4() || self.check_ip(*ip).is_ok());
         }
+        addrs
     }
 
     /// Validate every address a name resolved to. A name with *any* blocked address is refused
@@ -275,6 +290,21 @@ fn blocked_v4(ip: Ipv4Addr) -> Option<&'static str> {
         .iter()
         .find(|(net, p, _)| v4_in(ip, *net, *p))
         .map(|(_, _, why)| *why)
+}
+
+const OWN: &str = "this machine's own network";
+
+fn within(ip: IpAddr, networks: &[IpNet]) -> bool {
+    let hit = |ip: IpAddr| networks.iter().any(|net| net.contains(&ip));
+    hit(ip) || embedded_v4(ip).is_some_and(|v4| hit(IpAddr::V4(v4)))
+}
+
+/// Why `ip` is refused on a machine with `own` networks. What can't be known is refused.
+fn own_range(ip: IpAddr, own: std::io::Result<Vec<IpNet>>) -> Option<&'static str> {
+    match own {
+        Ok(networks) => within(ip, &networks).then_some(OWN),
+        Err(_) => Some("unknown to be outside this machine's networks"),
+    }
 }
 
 /// The IPv4 address an IPv6 one stands for (mapped, NAT64, 6to4), which is where it leads.
@@ -481,6 +511,73 @@ mod tests {
         allowed.allowlist = vec!["2600:1:2:3::9/128".parse().unwrap()];
         assert!(allowed.check_url(&url("http://[2600:1:2:3::9]/")).is_ok());
         assert!(allowed.check_url(&url("http://[2600:1:2:3::8]/")).is_err());
+    }
+
+    #[test]
+    fn own_addresses_come_from_the_interfaces_and_fail_closed() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        // A home LAN, a VPN that carries everything, and a server's public IPv4 interface.
+        let interfaces = || {
+            let net = |address: &str, mask: &str| crate::own::network(ip(address), Some(ip(mask)));
+            vec![
+                net("2601:1:2:3::10", "ffff:ffff:ffff:ffff::"),
+                net("2a00:5::7", "e000::"),
+                net("2c0f:1::7", "ffff:ffff:ffff::"),
+                net("93.184.215.14", "255.255.255.0"),
+                net("81.2.69.142", "0.0.0.0"),
+            ]
+        };
+        for refused in [
+            "2601:1:2:3::10",
+            "2601:1:2:3:ffff::1",
+            "2a00:5::7",
+            "2c0f:1:0:ffff::1",
+            "93.184.215.200",
+            "81.2.69.142",
+            "::ffff:81.2.69.142",
+            "64:ff9b::5102:458e",
+        ] {
+            assert_eq!(
+                own_range(ip(refused), Ok(interfaces())),
+                Some(OWN),
+                "{refused}"
+            );
+        }
+        for allowed in [
+            "2601:1:2:4::10",
+            "2a00:5::8",
+            "2606:4700::1111",
+            "2c0f:1:1::1",
+            "93.184.216.14",
+            "81.2.69.143",
+            "1.1.1.1",
+        ] {
+            assert_eq!(own_range(ip(allowed), Ok(interfaces())), None, "{allowed}");
+        }
+        assert_eq!(own_range(ip("1.1.1.1"), Ok(Vec::new())), None);
+        let unknown = || Err(std::io::ErrorKind::Other.into());
+        for any in ["1.1.1.1", "2606:4700::1111"] {
+            assert!(own_range(ip(any), unknown()).is_some(), "{any}");
+        }
+    }
+
+    #[test]
+    fn a_gateway_without_ipv6_uses_the_ipv4_addresses_of_a_site() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let both = || vec![ip("2606:4700::1111"), ip("93.184.215.14")];
+        let mut p = policy().without_ipv6();
+        assert!(p.check_url(&url("http://[2606:4700::1111]/")).is_err());
+        assert_eq!(p.usable(both()), [ip("93.184.215.14")]);
+        assert!(p.usable(vec![ip("2606:4700::1111")]).is_empty());
+        // A private IPv4 address still condemns the whole answer.
+        let mixed = p.usable(vec![ip("93.184.215.14"), ip("10.0.0.5")]);
+        assert!(p.check_resolved("a.test", &mixed).is_err());
+        assert_eq!(policy().usable(both()), both());
+        // The operator opts in by naming a network.
+        p.allowlist = vec!["2606:4700::/32".parse().unwrap()];
+        assert_eq!(p.usable(both()), both());
+        assert!(p.check_url(&url("http://[2606:4700::1111]/")).is_ok());
+        assert!(p.check_url(&url("http://[2607::1]/")).is_err());
     }
 
     #[cfg(unix)]

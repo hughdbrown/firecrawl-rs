@@ -5,7 +5,9 @@
 //! have globally routable addresses, and whoever this machine fetches a page from sees one. A
 //! page that redirects there would otherwise read services nobody outside can reach.
 //!
-//! Attached networks are refused whole because their other hosts are the operator's neighbours.
+//! A short prefix says nothing about what is near: a VPN that carries all traffic has one. An
+//! interface with a prefix shorter than /48 (IPv6) or /16 (IPv4) counts with its address only.
+//! Attached networks with a longer one are refused whole because their other hosts are the operator's neighbours.
 //! On a server with a public IPv4 address those may be strangers' public sites; an operator who
 //! needs one lists it in `security.target_allowlist_cidrs`. Networks behind a router (another
 //! VLAN of the same delegated prefix) can't be recognized from here.
@@ -21,7 +23,7 @@ const WIDEST_V4: u8 = 16;
 const WIDEST_V6: u8 = 48;
 
 /// The network to refuse for an interface with `address` and `mask`.
-fn network(address: IpAddr, mask: Option<IpAddr>) -> IpNet {
+pub(crate) fn network(address: IpAddr, mask: Option<IpAddr>) -> IpNet {
     let alone = IpNet::from(address);
     let widest = if address.is_ipv4() {
         WIDEST_V4
@@ -68,23 +70,29 @@ pub fn own_networks() -> io::Result<Vec<IpNet>> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-/// The networks of [`own_networks`] that no fixed rule of the policy refuses already, for a
-/// gateway that runs in a container and can't see them itself.
+/// The public IPv4 networks of [`own_networks`], for a gateway in a container, which can't see
+/// them itself and refuses IPv6 anyway ([`crate::EgressPolicy::without_ipv6`]).
 ///
 /// # Errors
 /// As [`own_networks`].
-pub fn own_public_networks() -> io::Result<Vec<IpNet>> {
+pub fn own_public_ipv4() -> io::Result<Vec<IpNet>> {
     let mut networks = own_networks()?;
-    networks.retain(|net| crate::egress::blocked_range(net.addr()).is_none());
+    networks
+        .retain(|net| net.addr().is_ipv4() && crate::egress::blocked_range(net.addr()).is_none());
     Ok(networks)
 }
 
-/// The gateway argument that refuses `networks`, if there are any. It is an argument, so a gateway
-/// image that doesn't know it fails to start.
+/// The arguments that keep a gateway away from the host's own networks, of which `public_ipv4`
+/// are the ones it must be told. They are arguments, so a gateway image that doesn't know them
+/// fails to start.
 #[must_use]
-pub fn deny_argument(networks: &[IpNet]) -> Option<String> {
-    let list: Vec<String> = networks.iter().map(ToString::to_string).collect();
-    (!list.is_empty()).then(|| format!("--deny-cidrs={}", list.join(",")))
+pub fn gateway_arguments(public_ipv4: &[IpNet]) -> Vec<String> {
+    let list: Vec<String> = public_ipv4.iter().map(ToString::to_string).collect();
+    let mut args = vec!["--without-ipv6".to_owned()];
+    if !list.is_empty() {
+        args.push(format!("--deny-cidrs={}", list.join(",")));
+    }
+    args
 }
 
 #[cfg(test)]
@@ -128,8 +136,8 @@ mod tests {
             networks.iter().any(|n| n.contains(&loopback)),
             "{networks:?}"
         );
-        for public in own_public_networks().unwrap() {
-            assert!(networks.contains(&public));
+        for public in own_public_ipv4().unwrap() {
+            assert!(networks.contains(&public) && public.addr().is_ipv4());
             assert!(!public.contains(&loopback));
         }
     }

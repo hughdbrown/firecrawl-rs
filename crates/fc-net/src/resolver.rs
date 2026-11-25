@@ -110,6 +110,7 @@ impl GuardedResolver {
     /// DNS failure, or any blocked address.
     pub async fn resolve_checked(&self, host: &str) -> Result<Vec<IpAddr>, ResolveError> {
         let addrs = self.lookup.lookup(host).await.map_err(ResolveError::Dns)?;
+        let addrs = self.policy.usable(addrs);
         self.policy
             .check_resolved(host, &addrs)
             .map_err(ResolveError::Denied)?;

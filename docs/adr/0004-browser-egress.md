@@ -82,11 +82,13 @@ requests were observed and refused".
   `deploy/browser/Dockerfile`. `doctor` reports the version and warns when the image is more than
   two weeks old. Debian's arm64 package can be behind Google's stable release (156 against 158 on
   2026-11-25).
-- **The host's own networks.** The gateway can't see the host's interfaces, so it is told the
-  host's public addresses and directly attached public networks when it starts
-  (`fc-policy/src/own.rs`). When the host joins another network, the gateway is replaced before
-  the next page opens with no other page open; until then only the in-process page policy knows
-  the new network, and it sees literal addresses, not names.
+- **The host's own networks, and IPv6.** The gateway can't see the host's interfaces. It refuses
+  IPv6 altogether, because a host's IPv6 networks are public and change; sites with both kinds of
+  address are reached over IPv4, and IPv6-only sites by plain fetches only. An operator opts in by
+  naming IPv6 networks in `security.target_allowlist_cidrs`, which then also exempts them from the
+  private-network block (`2000::/3` is all public IPv6, the host's own networks included). The
+  host's public IPv4 networks, if any, are passed when it starts; when the host joins another, the
+  gateway is replaced before the next page opens with no other page open.
 - **HTTPS refusals are not distinguishable from unreachable hosts** in the browser: both
   surface as a failed `CONNECT` tunnel (`BAD_GATEWAY`). Plain-HTTP refusals carry the
   `X-Ferrocrawl-Egress-Refusal` header and map to `URL_BLOCKED`. The scrape orchestrator

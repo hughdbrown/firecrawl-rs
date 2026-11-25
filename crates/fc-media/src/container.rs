@@ -16,7 +16,7 @@ use std::time::Duration;
 use fc_core::config::Config;
 use fc_core::hosts::host_allowed;
 use fc_core::{ErrorCode, FcError, FcResult};
-use fc_net::own::{deny_argument, own_public_networks};
+use fc_net::own::{gateway_arguments, own_public_ipv4};
 use ipnet::IpNet;
 use serde_json::{Value, json};
 use tempfile::{NamedTempFile, TempPath};
@@ -277,7 +277,7 @@ fn gateway_policy(s: &MediaSettings, denied: &[IpNet]) -> Vec<String> {
         format!("--allowed-ports={}", ports.join(",")),
         format!("--allow-hosts={}", s.allowed_hosts.join(",")),
     ];
-    args.extend(deny_argument(denied));
+    args.extend(gateway_arguments(denied));
     if !s.allow_cidrs.is_empty() {
         args.push(format!("--allow-cidrs={}", s.allow_cidrs.join(",")));
     }
@@ -418,7 +418,7 @@ impl Job {
             args.extend(["--add-host".into(), format!("{name}:{ip}")]);
         }
         args.push(s.egress_image.clone());
-        let denied = own_public_networks()
+        let denied = own_public_ipv4()
             .map_err(|e| media_unavailable(&format!("listing this machine's networks: {e}")))?;
         args.extend(gateway_policy(s, &denied));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1088,10 +1088,10 @@ mod tests {
     #[test]
     fn the_gateway_is_told_the_whole_policy() {
         let mut s = MediaSettings::from_config(&Config::default());
-        let own = ["2600:1:2:3::/64".parse().unwrap()];
+        let own = ["93.184.215.0/24".parse().unwrap()];
         let args = gateway_policy(&s, &own);
         assert!(
-            args.contains(&"--deny-cidrs=2600:1:2:3::/64".to_owned()),
+            args.contains(&"--deny-cidrs=93.184.215.0/24".to_owned()),
             "{args:?}"
         );
         assert!(
@@ -1109,6 +1109,7 @@ mod tests {
         assert!(args.contains(&"--allow-cidrs=10.0.0.1/32".to_owned()));
         assert!(args.contains(&"--allow-private-networks".to_owned()));
         assert!(!args.iter().any(|a| a.contains("deny")));
+        assert!(args.contains(&"--without-ipv6".to_owned()));
     }
 
     #[test]

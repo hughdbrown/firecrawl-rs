@@ -275,9 +275,10 @@ async fn other_containers_cannot_reach_devtools() {
         "{{.NetworkSettings.Networks.bridge.IPAddress}}",
         &gateway,
     ]);
-    // It refuses this machine's own networks, which it can't see.
+    // It refuses IPv6, and this machine's own public IPv4 networks, which it can't see.
     let started = docker(&["inspect", "--format", "{{json .Args}}", &gateway]);
-    for net in fc_policy::own::own_public_networks().unwrap() {
+    assert!(started.contains("\"--without-ipv6\""), "{started}");
+    for net in fc_policy::own::own_public_ipv4().unwrap() {
         assert!(started.contains(&net.to_string()), "{net}: {started}");
     }
     // An ordinary container on the default bridge, by the gateway's address there and by the

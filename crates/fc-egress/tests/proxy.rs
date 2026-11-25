@@ -240,3 +240,27 @@ async fn networks_the_gateway_is_told_about_are_refused_by_address_and_by_name()
     assert!(c.get("https://own.test/").send().await.is_err(), "CONNECT");
     stop.cancel();
 }
+
+#[tokio::test]
+async fn a_gateway_without_ipv6_reaches_dual_stack_sites_by_ipv4_only() {
+    let s = site().await;
+    let six: IpAddr = "2606:4700::1111".parse().unwrap();
+    let lookup = StaticLookup::new()
+        .with("both.test", &[six, loopback()])
+        .with("six.test", &[six]);
+    let allow = vec!["127.0.0.1/32".parse().unwrap()];
+    let policy = EgressPolicy::new(true, allow, vec![80, 443, s.port()]).without_ipv6();
+    let policy = Arc::new(policy);
+    let resolver = GuardedResolver::new(Arc::new(lookup), policy.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("http://{}", listener.local_addr().unwrap());
+    let stop = CancellationToken::new();
+    tokio::spawn(EgressProxy::new(policy, resolver).serve(listener, stop.clone()));
+    let c = client(&proxy_url);
+    let ok = c.get(s.url_on("both.test", "/ok")).send().await.unwrap();
+    assert_eq!(ok.status(), 200);
+    for url in ["http://six.test/", "http://[2606:4700::1111]/"] {
+        assert_eq!(c.get(url).send().await.unwrap().status(), 403, "{url}");
+    }
+    stop.cancel();
+}

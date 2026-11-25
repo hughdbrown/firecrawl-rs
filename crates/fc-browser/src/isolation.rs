@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use fc_core::config::Config;
 use fc_core::{ErrorCode, FcError, FcResult};
-use fc_policy::own::{deny_argument, own_public_networks};
+use fc_policy::own::{gateway_arguments, own_public_ipv4};
 use ipnet::IpNet;
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -218,6 +218,11 @@ impl std::fmt::Debug for ForwardSecret {
 
 const FORWARD_SECRET_ENV: &str = "FC_EGRESS_FORWARD_SECRET";
 
+/// Whether a gateway that refuses `denied` misses one of `now`.
+fn outdated(denied: &[IpNet], now: std::io::Result<Vec<IpNet>>) -> bool {
+    now.map_or(true, |now| now.iter().any(|net| !denied.contains(net)))
+}
+
 /// A lazily started isolated stack: one network, one gateway and up to `slots` browsers.
 #[derive(Debug)]
 pub struct ContainerIsolation {
@@ -292,7 +297,7 @@ impl ContainerIsolation {
             }
         }
         let base = base.ok_or_else(|| egress_unavailable(&last_error))?;
-        let denied = own_public_networks()
+        let denied = own_public_ipv4()
             .map_err(|e| egress_unavailable(&format!("listing this machine's networks: {e}")))?;
         let mut stack = Stack {
             denied,
@@ -356,7 +361,7 @@ impl ContainerIsolation {
         }
         args.push(s.egress_image.clone());
         args.push("--require-forward-secret".into());
-        args.extend(deny_argument(&stack.denied));
+        args.extend(gateway_arguments(&stack.denied));
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
         let started: FcResult<()> = async {
@@ -545,9 +550,7 @@ impl ContainerIsolation {
     pub async fn is_outdated(&self) -> bool {
         match self.stack.lock().await.as_ref() {
             None => false,
-            Some(stack) => own_public_networks().map_or(true, |now| {
-                now.iter().any(|net| !stack.denied.contains(net))
-            }),
+            Some(stack) => outdated(&stack.denied, own_public_ipv4()),
         }
     }
 
@@ -621,27 +624,16 @@ mod tests {
         assert_eq!(err.code.as_str(), "BROWSER_EGRESS_UNAVAILABLE");
     }
 
-    #[tokio::test]
-    async fn a_gateway_that_misses_a_network_is_outdated() {
-        let settings =
-            IsolationSettings::from_config(&Config::default(), "definitely-not-a-runtime");
-        let own = own_public_networks().unwrap();
-        let iso = ContainerIsolation::new(settings);
-        assert!(!iso.is_outdated().await, "nothing runs");
+    #[test]
+    fn a_gateway_that_misses_a_network_is_outdated() {
+        let net = |s: &str| s.parse::<IpNet>().unwrap();
+        let (old, new) = (net("93.184.215.0/24"), net("81.2.69.0/24"));
         // What a Wi-Fi left behind does not matter; what was joined does.
-        let mut known = own.clone();
-        known.push("2600:1:2:3::/64".parse().unwrap());
-        for (denied, outdated) in [(known, false), (Vec::new(), !own.is_empty())] {
-            *iso.stack.lock().await = Some(Stack {
-                network: "none".into(),
-                gateway: "none".into(),
-                base: Ipv4Addr::new(10, 213, 0, 0),
-                host_ports: Vec::new(),
-                browsers: HashMap::new(),
-                denied,
-            });
-            assert_eq!(iso.is_outdated().await, outdated);
-        }
+        assert!(!outdated(&[old, new], Ok(vec![new])));
+        assert!(!outdated(&[old], Ok(Vec::new())));
+        assert!(outdated(&[old], Ok(vec![old, new])));
+        assert!(outdated(&[], Ok(vec![new])));
+        assert!(outdated(&[old], Err(std::io::ErrorKind::Other.into())));
     }
 
     #[test]

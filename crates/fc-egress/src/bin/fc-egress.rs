@@ -38,8 +38,12 @@ struct Args {
     /// CIDRs exempt from the private-network block (comma-separated). Empty by default.
     #[arg(long, env = "FC_EGRESS_ALLOW_CIDRS", value_delimiter = ',')]
     allow_cidrs: Vec<IpNet>,
-    /// CIDRs refused besides the fixed ranges (comma-separated): the host's own networks, which
-    /// can't be seen from in here.
+    /// Refuse IPv6, except what `--allow-cidrs` names: the host's IPv6 networks, which must be
+    /// refused, change and can't be seen from in here.
+    #[arg(long)]
+    without_ipv6: bool,
+    /// CIDRs refused besides the fixed ranges (comma-separated): the host's own public IPv4
+    /// networks.
     #[arg(long, value_delimiter = ',')]
     deny_cidrs: Vec<IpNet>,
     /// Only let these hosts and their subdomains through (comma-separated); unset = any host.
@@ -103,7 +107,11 @@ async fn run(args: Args) -> Result<()> {
         args.allow_cidrs,
         args.allowed_ports,
     );
-    let policy = Arc::new(policy.with_denied(args.deny_cidrs));
+    let mut policy = policy.with_denied(args.deny_cidrs);
+    if args.without_ipv6 {
+        policy = policy.without_ipv6();
+    }
+    let policy = Arc::new(policy);
     let resolver = GuardedResolver::new(Arc::new(SystemLookup), policy.clone());
     let shutdown = CancellationToken::new();
     let secret: Option<Arc<str>> = args.forward_secret.filter(|s| !s.is_empty()).map(Arc::from);
