@@ -133,23 +133,27 @@ tests = ["fc-server::web_categories_filter_and_label_results"]
 
 [[item]]
 pattern = "enum:POST /v2/search#categories[].type=developer"
-status = "missing"
-note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+status = "emulated"
+note = "the developer index (docs/features/index.md)"
+tests = ["fc-server::search_categories_come_from_the_indexes"]
 
 [[item]]
 pattern = "enum:POST /v2/search#categories[]=developer"
-status = "missing"
-note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+status = "emulated"
+note = "the developer index (docs/features/index.md)"
+tests = ["fc-server::search_categories_come_from_the_indexes"]
 
 [[item]]
 pattern = "enum:POST /v2/search#categories[].type=gov"
-status = "missing"
-note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+status = "emulated"
+note = "the gov index (docs/features/index.md)"
+tests = ["fc-server::search_categories_come_from_the_indexes"]
 
 [[item]]
 pattern = "enum:POST /v2/search#categories[]=gov"
-status = "missing"
-note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+status = "emulated"
+note = "the gov index (docs/features/index.md)"
+tests = ["fc-server::search_categories_come_from_the_indexes"]
 
 [[item]]
 pattern = "resp:POST /v2/search#success"
@@ -193,28 +197,33 @@ tests = ["fc-server::a_failing_source_is_a_warning_and_only_total_failure_is_an_
 
 [[item]]
 pattern = "req:POST /v2/search#domainTools"
-status = "missing"
-note = "target M16"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::search_returns_tools_for_the_query_and_the_result_websites"]
 
 [[item]]
 pattern = "req:POST /v2/search#toolDetail"
-status = "missing"
-note = "target M16"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::search_returns_tools_for_the_query_and_the_result_websites"]
 
 [[item]]
 pattern = "enum:POST /v2/search#toolDetail=*"
-status = "missing"
-note = "target M16"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::search_returns_tools_for_the_query_and_the_result_websites"]
 
 [[item]]
 pattern = "enum:POST /v2/search#sources[].type=alexandria"
-status = "missing"
-note = "target M16"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::search_returns_tools_for_the_query_and_the_result_websites"]
 
 [[item]]
 pattern = "resp:POST /v2/search#data.tools"
-status = "missing"
-note = "target M16"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::search_returns_tools_for_the_query_and_the_result_websites"]
 
 [[item]]
 pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=markdown"
@@ -1287,6 +1296,80 @@ pattern = "enum:POST /v2/extract#scrapeOptions.formats[].modes[]=*"
 status = "emulated"
 tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
 note = "accepted; pages are always read as Markdown"
+
+# --- M15 and M16: specialized indexes and the tool registry.
+
+[[item]]
+pattern = "*:* /v2/search/research/papers/{id}/similar*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::related_papers_are_ranked_from_the_seed"]
+
+[[item]]
+pattern = "*:* /v2/search/research/papers/{id}*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::papers_are_searched_inspected_and_read", "fc-server::an_unknown_paper_is_404_and_a_failed_lookup_is_not"]
+
+[[item]]
+pattern = "*:* /v2/search/research/papers*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::papers_are_searched_inspected_and_read", "fc-server::invalid_parameters_are_refused_before_any_upstream_is_asked"]
+
+[[item]]
+pattern = "*:* /v2/search/research/proteins*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::a_protein_is_found_ambiguous_or_not_found"]
+
+[[item]]
+pattern = "*:* /v2/search/developer*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::developer_search_answers_both_verbs_alike", "fc-server::a_developer_search_without_its_source_is_partial_and_says_why"]
+
+[[item]]
+pattern = "*:* /v2/search/gov*"
+status = "emulated"
+note = "free public sources (docs/features/index.md)"
+tests = ["fc-server::gov_search_returns_the_groups_asked_for"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#alexandria"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::calls_run_in_order_and_each_fails_on_its_own", "fc-server::a_request_id_replays_a_finished_request_and_never_runs_twice"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#alexandria.options.level=*"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::find_tools_browses_the_catalogue"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#domainTools"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
+
+[[item]]
+pattern = "req:POST /v2/scrape#toolDetail"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#toolDetail=*"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.tools"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
 
 # --- Phase 4 (M9): durable crawl and batch-scrape jobs.
 

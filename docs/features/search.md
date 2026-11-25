@@ -50,7 +50,7 @@ queries are merged, ranked by reciprocal rank fusion.
 |---|---|
 | `query` | 1 to 500 characters |
 | `limit` | Per source, 1 to 100, default 10. At most `search.max_pages` provider pages are read |
-| `sources` | `web` (with its own `tbs`, `location`), `news`, `images`; names or objects. A repeated source is a 400. `alexandria` and `exchange`: `FEATURE_NOT_IMPLEMENTED` until M16 |
+| `sources` | `web` (with its own `tbs`, `location`), `news`, `images`; names or objects. A repeated source is a 400. `alexandria` (or `exchange`) returns tools in `data.tools` instead of results (docs/features/index.md) |
 | `categories` | `research` and `pdf` filter web results and label them; `developer` and `gov` come from the specialized index. `github`: 400 `CATEGORY_REMOVED` |
 | `includeDomains`, `excludeDomains` | Sent as `site:` / `-site:` and enforced on the results. Bare hostnames only, at most 100, so no entry can inject query operators |
 | `tbs` | `qdr:h\|d\|w\|m\|y`, `cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY` (either bound may be missing), `sbd:1`, combined with commas. Anything else is a 400. Web only |
@@ -62,7 +62,8 @@ queries are merged, ranked by reciprocal rank fusion.
 | `timeout` | Whole operation, default 60 s. 408 if the search phase outlasts it. Pages not scraped in time are per-result errors |
 | `scrapeOptions` | Every scrape option except `changeTracking` and `lockdown` (400, as documented) |
 | `enterprise` | `zdr`, `anon` (and `default`, which changes nothing) |
-| `domainTools: true`, `toolDetail`, `threatProtection` | `FEATURE_NOT_IMPLEMENTED` |
+| `domainTools`, `toolDetail` | tool discovery (docs/features/index.md) |
+| `threatProtection` | `FEATURE_NOT_IMPLEMENTED` |
 
 **Images.** `imagesize:WxH` and `larger:WxH` are taken out of the query and applied to the results.
 An image of unknown size never matches.
@@ -136,14 +137,11 @@ is off unless `search.map_supplement = true`.
 
 ## Hooks for other slices
 
-- **Developer and gov categories:** implement `fc_core::search::SpecializedSearch` and call
-  `AppState::with_specialized_search(Arc::new(index))` where the binary builds its state. Until then
-  these categories return 503 `SERVICE_UNAVAILABLE`. `research` is a web filter in the contract, so
-  it needs no index.
-- **Tool discovery (M16):** `domainTools`, `toolDetail` and the `alexandria` source are rejected in
-  `fc_wire::parse_search_request`. `data.tools` belongs next to the groups built at the end of
-  `SearchService::run` (`crates/fc-server/src/search.rs`), which is where the result URLs for domain
-  matching are known. It must be refused under `enterprise` retention.
+- **Developer and gov categories** come from `fc_index::Indexes`, which implements
+  `fc_core::search::SpecializedSearch`; `AppState::with_specialized_search` replaces it in tests.
+- **Tool discovery** (`domainTools`, `toolDetail`, the `alexandria` source) is added to the
+  outcome in the `search` handler (`crate::tools::search_tools`); it is refused under zero data
+  retention.
 - **Other surfaces** (v1, MCP, agents, monitors): `state.search.run(&principal, &request, &cancel)`
   for the full operation, `state.search.engine()` for bare results. `AppState::new` has no provider
   until `with_search`, so a test never reaches the network by accident.
