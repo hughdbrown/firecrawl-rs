@@ -45,13 +45,13 @@ not get to write it: inspect `git log phase-4..` and `git status` there.
 
 Older worktrees (phase-2, phase-3, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
 
-### wt-search: reported finished (head 5bb924b), not reviewed or merged
+### wt-search: reported finished (code head 5bb924b, docs head 0653975), not reviewed or merged
 
 Checked by the lead: clean tree, 6 commits, merges into phase-4 without conflicts. **Reported by
 its agent and not re-run:** 674 tests pass, clippy, deps, deny and doc tests clean, `just test-compat`
 2 of 2 with both SDKs, 22 injected defects all caught, parity 348 implemented and 26 emulated, and a
 live check through a local SearXNG. The real-Chromium and LLM gates were not run on it. Details are in
-`docs/features/search.md` on that branch (it has no `docs/handoff` file). Reported gaps:
+`docs/features/search.md` and `docs/handoff/search.md` on that branch. Reported gaps:
 
 - `developer` and `gov` give 503 until an index is connected (wt-index); `domainTools`,
   `toolDetail`, Alexandria sources and `threatProtection` give 501.
@@ -83,6 +83,9 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
   process, and two monitor schedulers must never run a check twice.
 - wt-mcp and wt-menubar must agree on one macOS data directory.
 - wt-search defines a `SpecializedSearch` trait that wt-index should implement.
+- wt-search creates a `feedback` table and its agent warned that wt-monitor may create one too;
+  `CREATE TABLE IF NOT EXISTS` would hide the clash. Compare both schemas before merging the second.
+- wt-search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
 - fc-scrape/src/lib.rs is edited by both wt-llmwire and wt-docs; Cargo.lock and parity.toml by all.
 
 ## Environment notes
