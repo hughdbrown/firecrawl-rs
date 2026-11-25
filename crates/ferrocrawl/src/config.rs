@@ -11,8 +11,8 @@
 //! path segments), e.g. `FERROCRAWL_SERVER__BIND=127.0.0.1:4000` or
 //! `FERROCRAWL_LLM__ENABLED=true`. Values are parsed as TOML when possible (numbers, booleans,
 //! arrays, quoted strings) and otherwise taken as plain strings. `FERROCRAWL_CONFIG`,
-//! `FERROCRAWL_LOG`, `FERROCRAWL_API_URL`, `FERROCRAWL_API_KEY` and the `FERROCRAWL_*_TESTS` test
-//! gates are control variables, not keys.
+//! `FERROCRAWL_LOG`, `FERROCRAWL_API_URL`, `FERROCRAWL_API_KEY`, the `FERROCRAWL_*_TESTS` test
+//! gates and their `FERROCRAWL_TEST_*` settings are control variables, not keys.
 //!
 //! Data goes where `storage` says. When it says nothing, see [`DataHome`].
 
@@ -68,12 +68,13 @@ fn default_storage(table: &mut toml::Table, dir: &Path) -> Result<()> {
             text(dir.join("blobs")),
         )?;
     }
-    if !set(table, "browser", "profiles_dir") {
-        set_path(
-            table,
-            &["browser".into(), "profiles_dir".into()],
-            text(dir.join("profiles")),
-        )?;
+    for (section, key, name) in [
+        ("browser", "profiles_dir", "profiles"),
+        ("ocr", "model_dir", "ocr-models"),
+    ] {
+        if !set(table, section, key) {
+            set_path(table, &[section.into(), key.into()], text(dir.join(name)))?;
+        }
     }
     Ok(())
 }
@@ -123,6 +124,7 @@ pub fn load_with_env(
         if rest.is_empty()
             || matches!(rest, "CONFIG" | "LOG" | "API_URL" | "API_KEY")
             || rest.ends_with("_TESTS")
+            || rest.starts_with("TEST_")
         {
             continue;
         }
@@ -233,6 +235,7 @@ mod tests {
                 ("FERROCRAWL_LOG", "debug"),
                 ("FERROCRAWL_BROWSER_TESTS", "1"),
                 ("FERROCRAWL_LLM_TESTS", "1"),
+                ("FERROCRAWL_TEST_MEDIA_IMAGE", "ferrocrawl-media:dev"),
                 ("FERROCRAWL_API_URL", "http://127.0.0.1:3002"),
                 ("FERROCRAWL_API_KEY", "fc-x"),
             ]),
@@ -279,6 +282,7 @@ mod tests {
             );
             assert_eq!(cfg.storage.blob_dir, "/x d%/ferrocrawl/blobs");
             assert_eq!(cfg.browser.profiles_dir, "/x d%/ferrocrawl/profiles");
+            assert_eq!(cfg.ocr.model_dir, "/x d%/ferrocrawl/ocr-models");
         }
         // A relative XDG directory is invalid, and no home at all leaves the old default.
         let cfg = load_with_env(

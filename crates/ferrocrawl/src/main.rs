@@ -6,6 +6,7 @@ mod config;
 mod doctor;
 mod engine;
 mod mcp;
+mod media_docs;
 mod service;
 
 use std::path::PathBuf;
@@ -104,6 +105,9 @@ enum Command {
         /// endpoint with `zdr_safe = true`).
         endpoint: Option<String>,
     },
+    /// Parse one document from stdin (internal; run by the server in a resource-limited process).
+    #[command(hide = true)]
+    ParseWorker,
 }
 
 #[derive(Debug, Subcommand)]
@@ -114,6 +118,10 @@ enum Experimental {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if matches!(cli.command, Command::ParseWorker) {
+        // Before the runtime and logging: the worker starts without the runtime's open descriptors.
+        return media_docs::parse_worker();
+    }
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(service::log_filter(&cli))
@@ -209,7 +217,8 @@ async fn client(ctx: &cli::Ctx, command: Command) -> (cli::Outcome, bool) {
         | Command::Doctor
         | Command::AdblockUpdate
         | Command::ApproveZdr { .. }
-        | Command::Service(_) => (Ok(ExitCode::SUCCESS), false),
+        | Command::Service(_)
+        | Command::ParseWorker => (Ok(ExitCode::SUCCESS), false),
     }
 }
 

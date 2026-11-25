@@ -11,43 +11,25 @@ use fc_search::SearchEngine;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
+pub enum Status {
     Ok,
     /// Optional and not configured: reported, never a failure.
     Disabled,
     Failed,
 }
 
-struct Check {
+pub struct Check {
     name: &'static str,
     status: Status,
     detail: String,
 }
 
-fn check(name: &'static str, status: Status, detail: impl Into<String>) -> Check {
+pub fn check(name: &'static str, status: Status, detail: impl Into<String>) -> Check {
     Check {
         name,
         status,
         detail: detail.into(),
     }
-}
-
-async fn tool_version(bin: &str, arg: &str) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::process::Command::new(bin).arg(arg).output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    output.status.success().then(|| {
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    })
 }
 
 /// Each configured search provider, in order of preference.
@@ -213,19 +195,7 @@ pub async fn run(config: Config) -> Result<ExitCode> {
     });
     browser.shutdown().await;
 
-    for (name, bin, arg) in [
-        ("yt-dlp", config.media.yt_dlp.as_str(), "--version"),
-        ("ffmpeg", config.media.ffmpeg.as_str(), "-version"),
-    ] {
-        checks.push(match tool_version(bin, arg).await {
-            Some(version) => check(name, Status::Ok, version),
-            None => check(
-                name,
-                Status::Failed,
-                format!("`{bin}` did not run; install it or set [media]"),
-            ),
-        });
-    }
+    checks.extend(crate::media_docs::checks(&config).await);
 
     checks.extend(search_checks(&config).await);
 

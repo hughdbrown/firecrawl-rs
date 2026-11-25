@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["tesseract"]
+# Lets `[ocr] engine = "tesseract"` run a locally installed `tesseract` binary.
+tesseract = ["fc-docparse/tesseract"]
+
 [dependencies]
 fc-core.workspace = true
 fc-crawl.workspace = true
@@ -32,6 +37,8 @@ time.workspace = true
 tower.workspace = true
 url.workspace = true
 uuid.workspace = true
+fc-docparse.workspace = true
+fc-media.workspace = true
 axum.workspace = true
 clap.workspace = true
 tokio.workspace = true
@@ -46,5 +53,6 @@ reqwest.workspace = true
 [dev-dependencies]
 fc-testkit.workspace = true
 assert_cmd.workspace = true
+bytes.workspace = true
 tempfile.workspace = true
 wiremock.workspace = true

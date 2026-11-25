@@ -174,3 +174,31 @@ async fn pinned_sdks_scrape_map_crawl_and_batch_through_ferrocrawl() {
     .await
     .unwrap();
 }
+
+/// The pinned official SDKs upload documents to `/v2/parse` with only the base URL changed.
+/// Gated like the test above.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires uv/node and pinned SDKs; run with `just test-compat`"]
+async fn pinned_sdks_parse_through_ferrocrawl() {
+    let server = start(free_port()).await;
+    let base = server.base.clone();
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/docs");
+    tokio::task::spawn_blocking(move || {
+        let docs = docs.to_string_lossy();
+        let mut py = Command::new("uv");
+        py.current_dir(compat_dir().join("python")).args([
+            "run",
+            "--locked",
+            "python",
+            "-I",
+            "compat_parse.py",
+        ]);
+        run_sdk(py, &base, &docs);
+        let mut js = Command::new("node");
+        js.current_dir(compat_dir().join("node"))
+            .arg("compat_parse.mjs");
+        run_sdk(js, &base, &docs);
+    })
+    .await
+    .unwrap();
+}

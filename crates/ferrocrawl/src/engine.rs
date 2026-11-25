@@ -35,8 +35,10 @@ impl Engine {
         let store = open_store(&config).await?;
         let config = Arc::new(config);
         let browser = Arc::new(AutoBackend::new(config.clone(), adblock.clone()));
-        let mut scraper =
-            Scraper::new(config.clone(), fetcher, robots, adblock).with_browser(browser.clone());
+        let mut scraper = crate::media_docs::wire(
+            Scraper::new(config.clone(), fetcher, robots, adblock).with_browser(browser.clone()),
+            &config,
+        )?;
         if let Some(llm) = fc_server::load_llm(&config, &store).await? {
             scraper = scraper.with_llm(llm);
         }

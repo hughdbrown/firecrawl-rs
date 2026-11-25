@@ -9,7 +9,9 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderValue, Request, header};
 use fc_core::config::Config;
 use fc_mcp::api::{ApiBackend, ApiFailure, ApiRequest, ApiResponse};
+use futures::StreamExt as _;
 use serde_json::Value;
+use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{Mutex, OnceCell};
 use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
@@ -279,11 +281,24 @@ impl InProcessApi {
             "application/json" => "json",
             _ => "bin",
         };
-        let bytes = to_bytes(response.into_body(), MAX_RESPONSE).await.ok()?;
         let dir = std::path::absolute(self.files_dir()).ok()?;
         tokio::fs::create_dir_all(&dir).await.ok()?;
         let file = dir.join(format!("{id}.{extension}"));
-        tokio::fs::write(&file, bytes).await.ok()?;
+        // Streamed: audio and video can be larger than any response held in memory.
+        let copied: std::io::Result<()> = async {
+            let mut out = tokio::fs::File::create(&file).await?;
+            let mut body = response.into_body().into_data_stream();
+            while let Some(chunk) = body.next().await {
+                out.write_all(&chunk.map_err(std::io::Error::other)?)
+                    .await?;
+            }
+            out.flush().await
+        }
+        .await;
+        if copied.is_err() {
+            let _ = tokio::fs::remove_file(&file).await;
+            return None;
+        }
         Url::from_file_path(&file).ok().map(String::from)
     }
 }

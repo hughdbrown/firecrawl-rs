@@ -107,8 +107,8 @@ test-doc:
 # Real-browser and pinned-SDK suites (Rust tests marked #[ignore]). Optional model tests
 # run explicitly with test-llm; each gate fails if it selects zero tests.
 test-gated: spec
-    FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not test(real_endpoint) & not package(ferrocrawl-menubar) & not test(launchd_runs_the_enabled_service)'
+    FERROCRAWL_BROWSER_TESTS=1 FERROCRAWL_MEDIA_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not test(real_endpoint) & not binary(ocr_models) & not package(ferrocrawl-menubar) & not test(launchd_runs_the_enabled_service)'
 
 # The menu bar app's GUI self-test and the real-launchd test. Needs a macOS login session;
 # the launchd test takes about a minute. Both use a temporary home and a launchd label of their own.
@@ -122,6 +122,12 @@ test-mac:
 test-llm:
     FERROCRAWL_LLM_TESTS=1 cargo {{cargo_config}} nextest run -p fc-llm -p ferrocrawl --locked \
         --run-ignored only --no-tests=fail --no-capture -E 'test(real_endpoint)'
+
+# Real OCR through the parser worker process, with the models from `just ocr-models` (or
+# FERROCRAWL_TEST_OCR_DIR) and, if it is installed, tesseract.
+test-ocr dir="data/ocr-models":
+    FERROCRAWL_OCR_TESTS=1 FERROCRAWL_TEST_OCR_DIR="$(cd {{dir}} && pwd)" cargo {{cargo_config}} nextest run \
+        -p ferrocrawl --locked --run-ignored only --no-tests=fail -E 'binary(ocr_models)'
 
 # Pinned official SDKs against a running ferrocrawl (needs uv and node; installs the locked SDKs).
 test-compat: spec
@@ -158,9 +164,23 @@ run *args:
     cargo {{cargo_config}} run --locked -p ferrocrawl -- {{args}}
 
 # Build the isolation images the browser engine needs (fc-egress gateway + headless Chromium).
-images:
+images: images-media
     docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
     docker build -t ferrocrawl-browser:latest deploy/browser
+
+# Build the image the media formats need (yt-dlp + ffmpeg).
+images-media:
+    docker build -t ferrocrawl-media:latest deploy/media
+
+# Download the two OCR models (about 12 MB) for `[ocr] engine = "ocrs"`. Nothing else ever does.
+ocr-models dir="data/ocr-models":
+    mkdir -p {{dir}}
+    curl -fsSL -o {{dir}}/text-detection.onnx https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx
+    curl -fsSL -o {{dir}}/text-recognition.onnx https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx
+    printf '%s  %s\n' \
+        a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe {{dir}}/text-detection.onnx \
+        86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5 {{dir}}/text-recognition.onnx \
+        | shasum -a 256 -c -
 
 # Build, install and (re)start ferrocrawl on this machine (with its menu bar app on macOS).
 deploy: release _install _install-app _images-if-docker

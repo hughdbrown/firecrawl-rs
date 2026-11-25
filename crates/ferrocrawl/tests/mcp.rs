@@ -206,6 +206,70 @@ async fn an_agent_session_lists_tools_scrapes_maps_and_crawls() {
     assert!(status.unwrap().unwrap().success());
 }
 
+fn document(name: &str) -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/docs")
+        .join(name)
+        .display()
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn documents_are_parsed_by_the_command_and_by_the_tool() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    for (name, expected) in [
+        ("report.pdf", "Revenue grew by 12 percent"),
+        ("report.docx", "Revenue grew by **12%**"),
+        ("sales.xlsx", "| North | 1200 |"),
+        ("page.html", "Revenue grew by **12%**"),
+    ] {
+        let output = home.run(Some(&config), &["parse", &document(name)]).await;
+        assert!(stdout(&output).contains(expected), "{name}");
+    }
+    let output = home
+        .run(
+            Some(&config),
+            &[
+                "parse",
+                &document("report.pdf"),
+                "--max-pages",
+                "1",
+                "--json",
+            ],
+        )
+        .await;
+    let body: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    fc_testkit::assert_conforms("POST", "/parse", 200, &body);
+    assert_eq!(body["data"]["metadata"]["numPages"], 1, "{body}");
+    // A parser failure is the endpoint's documented error, not a crash.
+    let scan = home
+        .run(Some(&config), &["parse", &document("text.png"), "--json"])
+        .await;
+    assert_eq!(scan.status.code(), Some(1));
+    let body: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    assert_eq!(body["code"], "SERVICE_UNAVAILABLE", "{body}");
+
+    let mut mcp = Mcp::start(&home, &config, &[]).await;
+    let listed = names(&mcp.call(2, "tools/list", json!({})).await);
+    assert!(listed.iter().any(|n| n == "firecrawl_parse"), "{listed:?}");
+    let parsed = mcp
+        .tool(
+            3,
+            "firecrawl_parse",
+            json!({"filePath": document("report.docx"), "formats": ["markdown"]}),
+        )
+        .await;
+    assert_ne!(parsed["result"]["isError"], true, "{parsed}");
+    assert!(parsed.to_string().contains("Quarterly Report"), "{parsed}");
+    let junk = home.0.path().join("junk.bin");
+    std::fs::write(&junk, b"\x7fELF nonsense").unwrap();
+    let refused = mcp
+        .tool(4, "firecrawl_parse", json!({"filePath": junk}))
+        .await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tool_names_can_have_a_prefix() {
     let (home, site) = (Home::new(), site().await);
