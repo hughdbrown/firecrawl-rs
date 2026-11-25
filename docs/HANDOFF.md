@@ -24,7 +24,9 @@ no prior context.
 - Parity: 348 implemented, 26 emulated, 1451 missing of 1825 (`docs/PARITY.md`).
 - v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9) and a
   real-browser submit-once test (assigned to wt-interact).
-- `just deploy` still fails by design (no `compose.yaml`). Use `just serve`.
+- `just deploy` builds, installs and starts the per-user background service and, on macOS, the
+  menu bar app (`docs/features/menubar.md`). The Compose recipes are `compose-*` and still fail by
+  design (no `compose.yaml`).
 
 ## Unmerged branches
 
@@ -46,7 +48,6 @@ one list in `Store::init`.
 
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
-| wt-menubar | `ferrocrawl service`, native `just deploy`, macOS menu bar app | C-100..104 |
 | wt-llmwire | M11 wiring: LLM formats, extract, crawl prompt, params-preview | C-040..049 |
 | wt-docs | M7 wiring, `/v2/parse`, M17 audio and video | C-050..059 |
 | wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
@@ -75,7 +76,7 @@ An earlier merge commit claimed otherwise. Its `feedback` table no longer clashe
 
 ## Recommended order
 
-1. **wt-menubar.** wt-mcp is merged.
+1. wt-menubar and wt-mcp are merged.
 2. wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
@@ -91,7 +92,11 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
   the CLI won't have it.
 - `mcp` may run beside a server on one database: container sweeping must never touch another live
   process, and two monitor schedulers must never run a check twice.
-- wt-menubar must use the data directory of `config::user_data_dir`.
+- The background service, the CLI and `ferrocrawl mcp` share the data directory of
+  `fc_core::dirs::user_data_dir`. New per-user files belong there.
+- Tests that load a launchd job or open a window are gated behind `just test-mac`; they use a
+  temporary home and their own launchd label. A login item carries `HOME`, or the job would use the
+  real home.
 - Search defines a `SpecializedSearch` trait that wt-index should implement.
 - Search uses the table `search_feedback` and wt-monitor uses `feedback`, so the tables don't clash.
   Both define `Store::put_feedback`: rename one.

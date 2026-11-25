@@ -61,7 +61,8 @@ It also provides:
 | Interact, agent, monitors | Not yet |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
 | Research, developer and government indexes; `/v1/*` | Not yet |
-| Docker Compose deployment (`just deploy`, `just up`) | Not yet |
+| Background service (`ferrocrawl service`, `just deploy`) and the macOS menu bar app | Work; see [docs/features/menubar.md](docs/features/menubar.md) |
+| Docker Compose deployment (`just compose-deploy`) | Not yet |
 
 [docs/PARITY.md](docs/PARITY.md) has the status of every endpoint, field and enum value.
 [docs/API_COMPAT.md](docs/API_COMPAT.md) covers behavior, and
@@ -79,6 +80,7 @@ Pick what you need:
 |---|---|
 | Try it from a checkout | [1](#1-run-from-source) |
 | Have a `ferrocrawl` command on your `PATH` | [2](#2-install-the-command) |
+| Keep it running in the background, with a menu bar icon on macOS | [Background service](#background-service-and-menu-bar-app) |
 | Take screenshots, run actions, render JavaScript | 1 or 2, then [3](#3-add-the-browser-engine-optional) |
 | Serve other people or machines | 1 or 2, then [4](#4-serve-more-than-one-user) |
 | Run it with Docker Compose | Not available yet |
@@ -183,10 +185,23 @@ ferrocrawl map https://example.com --search docs --json
 The exit code is 0 on success and 1 on failure. Errors go to stderr as `error [CODE]: message`,
 or to stdout as JSON with `--json`.
 
+### Background service and menu bar app
+
+```bash
+just deploy               # build, install, start; on macOS also opens the menu bar app
+ferrocrawl service status # also: start, stop, restart, logs, enable (start at login), disable
+```
+
+`just deploy` installs `ferrocrawl` into `~/.local/bin` and, on macOS, `Ferrocrawl.app` into
+`~/Applications`. The menu bar icon starts and stops the service, edits its settings, shows its
+logs, and under **Connect an AI Agent** adds it to Claude Code in one click. The service reads
+`~/.config/ferrocrawl/ferrocrawl.toml` (created on the first start) and shares its database with
+the CLI and `ferrocrawl mcp`. Details: [docs/features/menubar.md](docs/features/menubar.md).
+
 ### REST server
 
 ```bash
-ferrocrawl serve          # or: just serve
+ferrocrawl serve          # foreground, reads ./ferrocrawl.toml; or: just serve
 ```
 
 The API listens on `http://127.0.0.1:3002`, and metrics on `http://127.0.0.1:3003/metrics`.
@@ -359,6 +374,10 @@ Claude Code:
 claude mcp add ferrocrawl -- ferrocrawl mcp
 ```
 
+With the background service running, the menu bar app's **Connect an AI Agent > Add to Claude
+Code** does this for every project, pointing the tools at the service
+(`ferrocrawl mcp --api-url http://127.0.0.1:3002`) so that all sessions share its browser and cache.
+
 Clients configured with JSON (Claude Desktop, Cursor and others):
 
 ```json
@@ -496,7 +515,7 @@ Known limit: Chromium's own sandbox is off, and the container is the boundary. S
 
 | Symptom | Cause and fix |
 |---|---|
-| `compose.yaml does not exist yet` from `just deploy` or `just up` | Compose deployment isn't built. Use `just serve` |
+| `compose.yaml does not exist yet` from `just compose-deploy` or `just compose-up` | Compose deployment isn't built. Use `just deploy` or `just serve` |
 | `BROWSER_EGRESS_UNAVAILABLE` | Start Docker and run `just images` |
 | `URL_BLOCKED` for an internal site | Add its network to `security.target_allowlist_cidrs`, and its port to `fetch.allowed_ports` |
 | `ROBOTS_BLOCKED` | The site disallows it; see `fetch.respect_robots_default` |

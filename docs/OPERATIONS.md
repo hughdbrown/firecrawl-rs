@@ -5,6 +5,10 @@
 `ferrocrawl serve` runs the API, the job runner and webhook delivery in one process on one SQLite
 database. Run one server per database.
 
+`ferrocrawl service start` runs the same server in the background for one user, with a log file,
+a single-instance lock and, on macOS, a login item and a menu bar app: see
+`docs/features/menubar.md`.
+
 | Probe | Use |
 |---|---|
 | `GET /livez` | The process is up |
@@ -14,7 +18,7 @@ database. Run one server per database.
 
 ## Stopping and restarting
 
-On Ctrl-C the server stops accepting requests, stops running jobs within
+On Ctrl-C, SIGTERM or `ferrocrawl service stop` the server stops accepting requests, stops running jobs within
 `fetch.timeouts_ms.shutdown_grace`, and returns them to the queue. They resume on the next start.
 
 After a crash, a job is picked up again once its lease lapses (`storage.job_lease_secs`, 300 s by

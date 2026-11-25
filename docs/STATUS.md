@@ -509,3 +509,11 @@ the defect. The counts in earlier checkpoints are those measured at the time.
 `ferrocrawl mcp` (stdio and streamable HTTP) and the CLI are merged; see `docs/features/mcp.md`. Service
 assembly moved from `serve()` to `Engine`. Client commands no longer read `./ferrocrawl.toml` and keep
 their data in the per-user directory.
+
+### Background service and menu bar app (2026-11-25)
+
+`ferrocrawl service`, the native `just deploy` and the macOS menu bar app are merged; see
+`docs/features/menubar.md`. The service uses the per-user configuration and data directory, so it
+shares a database with the CLI and `ferrocrawl mcp`. The Compose recipes are now `compose-*` (C-100).
+No contract items changed: parity is still 348 implemented, 26 emulated, 1451 missing. `just test-mac`
+(GUI self-test and real launchd) passed on macOS 27; notarization and Linux service units are not built.
