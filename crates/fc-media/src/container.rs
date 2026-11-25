@@ -26,16 +26,14 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::runtime::{self, Finished};
-use crate::{MediaExtractor, MediaFile, MediaInfo, MediaOutput, MediaRequest, media_unavailable};
+use crate::{
+    MediaExtractor, MediaFile, MediaInfo, MediaOutput, MediaRequest, Ownership, media_unavailable,
+};
 
 const PROXY_PORT: u16 = 3128;
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const REFUSED: &str = "egress proxy refused a request";
 const NAME_PREFIX: &str = "ferrocrawl-media-";
-/// What one extraction creates: containers, then its network and volume.
-const PARTS: [&str; 7] = ["dl", "ls", "ff", "cp", "gw", "net", "work"];
-/// How long after its deadline an extraction may still be removing what it created.
-const REMOVAL_GRACE: Duration = Duration::from_secs(300);
 /// Demuxers ffmpeg may use. Playlist and device formats (hls, concat, dash, lavfi, ...) are out:
 /// they would let a downloaded file name other inputs.
 const DEMUXERS: &str = "aac,ac3,aiff,asf,avi,eac3,flac,flv,m4v,matroska,webm,\
@@ -56,8 +54,8 @@ pub struct MediaSettings {
     pub max_bytes: u64,
     pub max_duration: Duration,
     pub queue: Duration,
-    /// Labels every container, network and volume (`ferrocrawl.instance`), as the browser's.
-    pub instance: String,
+    /// Labels (`name=value`) of every container, network and volume.
+    pub labels: Vec<String>,
     /// Extra `/etc/hosts` entries for the gateway (tests model DNS answers with these).
     pub gateway_hosts: Vec<(String, String)>,
 }
@@ -78,10 +76,14 @@ impl MediaSettings {
             max_bytes: config.media.max_bytes,
             max_duration: Duration::from_secs(config.media.max_duration_secs),
             queue: Duration::from_millis(config.fetch.timeouts_ms.queue),
-            instance: format!("{:08x}", rand::random::<u32>()),
+            labels: vec![instance_label()],
             gateway_hosts: Vec::new(),
         }
     }
+}
+
+fn instance_label() -> String {
+    format!("ferrocrawl.instance={:08x}", rand::random::<u32>())
 }
 
 /// How the container CLI is found.
@@ -97,6 +99,7 @@ enum Runtime {
 pub struct ContainerMedia {
     settings: MediaSettings,
     runtime: Runtime,
+    owner: Option<Arc<dyn Ownership>>,
     permits: Arc<Semaphore>,
     max_concurrent: usize,
 }
@@ -108,6 +111,7 @@ impl ContainerMedia {
         Self {
             settings: MediaSettings::from_config(config),
             runtime: Runtime::Detect(config.security.sandbox.clone()),
+            owner: None,
             permits: Arc::new(Semaphore::new(config.media.max_concurrent.max(1))),
             max_concurrent: config.media.max_concurrent.max(1),
         }
@@ -119,9 +123,18 @@ impl ContainerMedia {
         Self {
             settings,
             runtime: Runtime::Fixed(runtime.to_owned()),
+            owner: None,
             permits: Arc::new(Semaphore::new(max_concurrent.max(1))),
             max_concurrent: max_concurrent.max(1),
         }
+    }
+
+    /// Mark what extractions create as `owner`'s, and let it remove what dead processes left.
+    #[must_use]
+    pub fn with_owner(mut self, owner: Arc<dyn Ownership>) -> Self {
+        self.settings.labels.extend(owner.labels());
+        self.owner = Some(owner);
+        self
     }
 
     async fn runtime(&self) -> Result<String, String> {
@@ -186,9 +199,11 @@ impl MediaExtractor for ContainerMedia {
                 self.check_images(&bin)
                     .await
                     .map_err(|e| media_unavailable(&e))?;
-                remove_expired(&bin).await;
+                if let Some(owner) = &self.owner {
+                    owner.sweep(&bin).await;
+                }
                 let _slot = self.slot(deadline).await?;
-                job.insert(Job::new(bin, self.settings.clone(), deadline))
+                job.insert(Job::new(bin, self.settings.clone()))
                     .run(request, deadline)
                     .await
             }) => result.unwrap_or_else(|_| Err(timed_out())),
@@ -280,70 +295,12 @@ struct Job {
     removed: bool,
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-/// When the extraction that created `name` is certainly over, if `name` is one of ours.
-fn expires_at(name: &str) -> Option<u64> {
-    let mut fields = name.strip_prefix(NAME_PREFIX)?.split('-');
-    let (part, expires, id) = (fields.next()?, fields.next()?, fields.next()?);
-    let ours = fields.next().is_none()
-        && PARTS.contains(&part)
-        && id.len() == 16
-        && id.bytes().all(|b| b.is_ascii_hexdigit());
-    ours.then(|| expires.parse().ok())?
-}
-
-/// Remove what extractions left behind when their process was killed. A name carries the time
-/// after which its extraction can no longer be running, so nothing that another live process
-/// (an `mcp` beside a `serve`) is using is ever touched.
-async fn remove_expired(bin: &str) {
-    let filter = format!("name={NAME_PREFIX}");
-    let now = unix_now();
-    for (list, remove) in [
-        (
-            &["ps", "-a", "--format", "{{.Names}}"][..],
-            &["rm", "-f"][..],
-        ),
-        (
-            &["network", "ls", "--format", "{{.Name}}"],
-            &["network", "rm"],
-        ),
-        (
-            &["volume", "ls", "--format", "{{.Name}}"],
-            &["volume", "rm", "-f"],
-        ),
-    ] {
-        let list: Vec<&str> = list.iter().copied().chain(["--filter", &filter]).collect();
-        let Ok(names) = runtime::cli(bin, &list).await else {
-            continue;
-        };
-        let expired: Vec<&str> = names
-            .lines()
-            .map(str::trim)
-            .filter(|name| expires_at(name).is_some_and(|at| at < now))
-            .collect();
-        if expired.is_empty() {
-            continue;
-        }
-        let remove: Vec<&str> = remove.iter().copied().chain(expired).collect();
-        if let Err(e) = runtime::cli(bin, &remove).await {
-            tracing::debug!(error = %e, "removing expired media containers");
-        }
-    }
-}
-
 impl Job {
-    fn new(bin: String, settings: MediaSettings, deadline: Instant) -> Self {
-        let expires = unix_now()
-            + (deadline.saturating_duration_since(Instant::now()) + REMOVAL_GRACE).as_secs();
+    fn new(bin: String, settings: MediaSettings) -> Self {
         Self {
             bin,
             settings,
-            id: format!("{expires}-{:016x}", rand::random::<u64>()),
+            id: format!("{:016x}", rand::random::<u64>()),
             removed: false,
         }
     }
@@ -352,11 +309,16 @@ impl Job {
         format!("{NAME_PREFIX}{part}-{}", self.id)
     }
 
-    fn label(&self) -> String {
-        format!("ferrocrawl.instance={}", self.settings.instance)
+    /// The arguments that mark everything this extraction creates as its process's.
+    fn labels(&self) -> Vec<String> {
+        self.settings
+            .labels
+            .iter()
+            .flat_map(|label| ["--label".to_owned(), label.clone()])
+            .collect()
     }
 
-    async fn cli(&self, args: &[&str]) -> FcResult<String> {
+    async fn cli<S: AsRef<str>>(&self, args: &[S]) -> FcResult<String> {
         runtime::cli(&self.bin, args)
             .await
             .map_err(|e| media_unavailable(&e))
@@ -364,14 +326,10 @@ impl Job {
 
     async fn run(&self, request: &MediaRequest, deadline: Instant) -> FcResult<MediaOutput> {
         let gateway_ip = self.start_gateway().await?;
-        self.cli(&[
-            "volume",
-            "create",
-            "--label",
-            &self.label(),
-            &self.name("work"),
-        ])
-        .await?;
+        let mut create = vec!["volume".to_owned(), "create".to_owned()];
+        create.extend(self.labels());
+        create.push(self.name("work"));
+        self.cli(&create).await?;
         let download = runtime::run(
             &self.bin,
             &self.download_args(request, gateway_ip, deadline),
@@ -416,28 +374,18 @@ impl Job {
     async fn start_gateway(&self) -> FcResult<Ipv4Addr> {
         let s = &self.settings;
         let (network, gateway) = (self.name("net"), self.name("gw"));
-        let label = self.label();
         let mut base = None;
         let mut last_error = String::new();
         for _ in 0..12 {
             let candidate =
                 Ipv4Addr::new(10, 214, rand::random::<u8>(), rand::random::<u8>() & 0xF8);
             let subnet = format!("{candidate}/29");
-            match runtime::cli(
-                &self.bin,
-                &[
-                    "network",
-                    "create",
-                    "--internal",
-                    "--subnet",
-                    &subnet,
-                    "--label",
-                    &label,
-                    &network,
-                ],
-            )
-            .await
-            {
+            let mut create = ["network", "create", "--internal", "--subnet", &subnet]
+                .map(String::from)
+                .to_vec();
+            create.extend(self.labels());
+            create.push(network.clone());
+            match runtime::cli(&self.bin, &create).await {
                 Ok(_) => {
                     base = Some(candidate);
                     break;
@@ -453,8 +401,6 @@ impl Job {
             "create",
             "--name",
             &gateway,
-            "--label",
-            &label,
             "--cap-drop",
             "ALL",
             "--security-opt",
@@ -467,6 +413,7 @@ impl Job {
         ]
         .map(String::from)
         .to_vec();
+        args.extend(self.labels());
         for (name, ip) in &s.gateway_hosts {
             args.extend(["--add-host".into(), format!("{name}:{ip}")]);
         }
@@ -520,12 +467,8 @@ impl Job {
         let mut args: Vec<String> = ["run", "--rm", "--network", network]
             .map(String::from)
             .to_vec();
-        args.extend([
-            "--name".into(),
-            self.name(part),
-            "--label".into(),
-            self.label(),
-        ]);
+        args.extend(["--name".into(), self.name(part)]);
+        args.extend(self.labels());
         args.extend(
             [
                 "--cap-drop",
@@ -692,25 +635,30 @@ impl Job {
             })?
             .into_temp_path();
         let limit = self.settings.max_bytes;
-        let args = [
+        let mut args = [
             "run",
             "--rm",
             "--network",
             "none",
             "--name",
             &self.name("cp"),
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges",
-            "--read-only",
-            "-v",
-            &format!("{}:/work:ro", self.name("work")),
-            "--entrypoint",
-            "cat",
-            &self.settings.media_image,
-            &format!("/work/{name}"),
-        ];
+        ]
+        .map(String::from)
+        .to_vec();
+        args.extend(self.labels());
+        args.extend([
+            "--cap-drop".to_owned(),
+            "ALL".to_owned(),
+            "--security-opt".to_owned(),
+            "no-new-privileges".to_owned(),
+            "--read-only".to_owned(),
+            "-v".to_owned(),
+            format!("{}:/work:ro", self.name("work")),
+            "--entrypoint".to_owned(),
+            "cat".to_owned(),
+            self.settings.media_image.clone(),
+            format!("/work/{name}"),
+        ]);
         match runtime::into_file(&self.bin, &args, &path, limit).await {
             Ok(Some(0)) => Err(FcError::new(
                 ErrorCode::Unprocessable,
@@ -1024,37 +972,6 @@ mod tests {
         assert_eq!(media.active(), 0);
     }
 
-    #[tokio::test]
-    async fn only_names_of_finished_extractions_count_as_expired() {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let settings = MediaSettings::from_config(&Config::default());
-        let mut job = Job::new("true".into(), settings, deadline);
-        job.removed = true;
-        for part in PARTS {
-            let at = expires_at(&job.name(part)).unwrap();
-            // Never before the deadline plus the time removal may take.
-            assert!(
-                at >= unix_now() + 30 + REMOVAL_GRACE.as_secs() - 1,
-                "{part}"
-            );
-        }
-        assert_eq!(
-            expires_at("ferrocrawl-media-gw-17-0123456789abcdef"),
-            Some(17)
-        );
-        for other in [
-            "ferrocrawl-media-canary-0123abcd",
-            "ferrocrawl-media-gw-0123456789abcdef",
-            "ferrocrawl-media-gw-17-0123456789abcdef-x",
-            "ferrocrawl-media-gw-17-0123456789abcdeg",
-            "ferrocrawl-media-other-17-0123456789abcdef",
-            "ferrocrawl-gw-17-0123456789abcdef",
-            "x-ferrocrawl-media-gw-17-0123456789abcdef",
-        ] {
-            assert_eq!(expires_at(other), None, "{other}");
-        }
-    }
-
     #[test]
     fn download_outcomes_map_to_documented_codes() {
         let none = Refusals::default();
@@ -1129,6 +1046,43 @@ mod tests {
         for playlist in ["hls", "dash", "concat", "lavfi", "rtsp", "sdp", "image2"] {
             assert!(!demuxers.contains(&playlist), "{playlist}");
         }
+    }
+
+    #[derive(Debug, Default)]
+    struct Owner(std::sync::Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl Ownership for Owner {
+        fn labels(&self) -> Vec<String> {
+            vec!["ferrocrawl.lock=/l".into()]
+        }
+        async fn sweep(&self, runtime: &str) {
+            self.0.lock().unwrap().push(runtime.into());
+        }
+    }
+
+    #[tokio::test]
+    async fn everything_created_is_the_owners_and_its_sweep_comes_first() {
+        let owner = Arc::new(Owner::default());
+        let mut settings = MediaSettings::from_config(&Config::default());
+        settings.allowed_hosts = vec!["media.test".into()];
+        // A runtime that says yes to everything and does nothing.
+        let media = ContainerMedia::with_runtime("true", settings, 1).with_owner(owner.clone());
+        let job = Job::new("true".into(), media.settings.clone());
+        let labels = job.labels();
+        assert!(labels.contains(&"ferrocrawl.lock=/l".to_owned()));
+        assert!(labels.iter().any(|l| l.starts_with("ferrocrawl.instance=")));
+        let args = job.container_args("dl", "none", Instant::now());
+        assert!(labels.iter().all(|l| args.contains(l)), "{args:?}");
+        let request = MediaRequest {
+            url: Url::parse("https://media.test/v").unwrap(),
+            audio: true,
+            video: false,
+            skip_tls_verification: false,
+            deadline: Instant::now() + Duration::from_millis(200),
+        };
+        let _ = media.extract(&request, &CancellationToken::new()).await;
+        assert_eq!(*owner.0.lock().unwrap(), ["true"]);
     }
 
     #[test]

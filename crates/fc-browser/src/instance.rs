@@ -144,7 +144,14 @@ const NETWORKS: Kind = Kind {
     remove: &["network", "rm"],
 };
 
-/// Remove containers and networks left by ferrocrawl processes that no longer exist on this
+const VOLUMES: Kind = Kind {
+    list: &["volume", "ls", "-q", "--filter"],
+    inspect: &["volume", "inspect", "--format"],
+    labels: ".Labels",
+    remove: &["volume", "rm", "-f"],
+};
+
+/// Remove containers, networks and volumes left by ferrocrawl processes that no longer exist on this
 /// host. Returns how many were removed.
 pub async fn sweep_stale(runtime: &str) -> usize {
     let Some(me) = owner() else { return 0 };
@@ -153,13 +160,13 @@ pub async fn sweep_stale(runtime: &str) -> usize {
     let mut gone: BTreeMap<PathBuf, bool> = BTreeMap::new();
     // Without a complete listing, any lock file may still be needed.
     let mut complete = true;
-    // Containers first: a network can't be removed while one is attached.
+    // Containers first: a network or volume can't be removed while one uses it.
     for Kind {
         list,
         inspect,
         labels,
         remove,
-    } in [CONTAINERS, NETWORKS]
+    } in [CONTAINERS, NETWORKS, VOLUMES]
     {
         let mut args = list.to_vec();
         args.push(&filter);

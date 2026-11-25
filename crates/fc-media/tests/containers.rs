@@ -383,7 +383,7 @@ impl Site {
         settings: MediaSettings,
         request: MediaRequest,
     ) -> Result<MediaOutput, FcError> {
-        let instance = settings.instance.clone();
+        let instance = settings.labels[0].clone();
         let result = ContainerMedia::with_runtime(RUNTIME, settings, 1)
             .extract(&request, &CancellationToken::new())
             .await;
@@ -394,7 +394,7 @@ impl Site {
 
 /// Every container, network and volume of an extraction is gone when it returns.
 fn assert_nothing_left(instance: &str) {
-    let filter = format!("label=ferrocrawl.instance={instance}");
+    let filter = format!("label={instance}");
     for list in [
         &["ps", "-aq", "--filter"][..],
         &["network", "ls", "-q", "--filter"],
@@ -512,7 +512,7 @@ async fn limits_cancellation_and_unusable_input_have_documented_codes() {
     assert_eq!(err.code, ErrorCode::RequestTimeout, "{err:?}");
     // Cancellation removes everything too.
     let settings = site.settings();
-    let instance = settings.instance.clone();
+    let instance = settings.labels[0].clone();
     let media = ContainerMedia::with_runtime(RUNTIME, settings, 1);
     let cancel = CancellationToken::new();
     let stopper = cancel.clone();
@@ -607,53 +607,28 @@ else:
     assert_eq!(site.canary.hits(), 0);
 }
 
-/// What a killed ferrocrawl leaves behind is removed by the next extraction once its deadline
-/// is well past, and never before.
+/// Nothing is removed because of what its name says: a clock that jumped, or a machine that slept
+/// through an extraction, must not end one that another process is running.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "real containers: set FERROCRAWL_MEDIA_TESTS=1 and pass --run-ignored"]
-async fn leftovers_of_a_dead_process_are_removed_once_they_expire() {
+async fn a_running_extraction_is_never_removed_for_its_name() {
     let site = Site::start().await;
-    let id = format!("{:08x}{:08x}", unique(), unique().rotate_left(7));
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let names = |expires: u64| {
-        ["gw", "net", "work"].map(|part| format!("ferrocrawl-media-{part}-{expires}-{id}"))
-    };
-    let (dead, live) = (names(now - 1), names(now + 3600));
-    for [gateway, network, volume] in [&dead, &live] {
-        docker(&["create", "--name", gateway, &site.media_image]);
-        docker(&["network", "create", "--internal", network]);
-        docker(&["volume", "create", volume]);
-    }
-    let exists = |[gateway, network, volume]: &[String; 3]| {
-        [
-            docker(&["ps", "-aq", "--filter", &format!("name={gateway}")]),
-            docker(&[
-                "network",
-                "ls",
-                "-q",
-                "--filter",
-                &format!("name={network}"),
-            ]),
-            docker(&["volume", "ls", "-q", "--filter", &format!("name={volume}")]),
-        ]
-        .map(|found| !found.is_empty())
-    };
-    // No check that `dead` exists first: `docker` asserted each creation, and an extraction in a
-    // test running beside this one may already have swept them.
+    let name = format!("ferrocrawl-media-dl-1-{:08x}{:08x}", unique(), unique());
+    docker(&[
+        "run",
+        "-d",
+        "--rm",
+        "--name",
+        &name,
+        "--entrypoint",
+        "sleep",
+        &site.media_image,
+        "60",
+    ]);
     let _ = site.extract("/page").await;
-    let (dead_left, live_left) = (exists(&dead), exists(&live));
-    let [gateway, network, volume] = &live;
-    docker(&["rm", "-f", gateway]);
-    docker(&["network", "rm", network]);
-    docker(&["volume", "rm", "-f", volume]);
-    assert_eq!(dead_left, [false; 3], "expired leftovers were kept");
-    assert_eq!(
-        live_left, [true; 3],
-        "a running extraction's resources were removed"
-    );
+    let left = docker(&["ps", "-q", "--filter", &format!("name={name}")]);
+    let _ = Command::new(RUNTIME).args(["rm", "-f", &name]).output();
+    assert!(!left.is_empty(), "another process's container was removed");
 }
 
 #[tokio::test(flavor = "multi_thread")]

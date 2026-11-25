@@ -245,6 +245,14 @@ async fn stale_containers_and_networks_are_swept_and_live_ones_are_not() {
         &on(&host),
         &network,
     ]);
+    let [dead_volume, live_volume] = [("dead", &dead), ("live", &live)].map(|(name, owner)| {
+        let full = format!("ferrocrawl-sweep-vol-{name}-{tag}");
+        let (owner, here) = (lock(owner), on(&host));
+        docker(&[
+            "volume", "create", "--label", &owner, "--label", &here, &full,
+        ]);
+        full
+    });
     let image = fc_core::config::Config::default().browser.image;
     let start = |name: &str, labels: &[String]| {
         let full = format!("ferrocrawl-sweep-{name}-{tag}");
@@ -269,6 +277,8 @@ async fn stale_containers_and_networks_are_swept_and_live_ones_are_not() {
     let state = [
         exists(&["inspect"], &stale),
         exists(&["network", "inspect"], &network),
+        exists(&["volume", "inspect"], &dead_volume),
+        exists(&["volume", "inspect"], &live_volume),
         exists(&["inspect"], &owned),
         exists(&["inspect"], &elsewhere),
         exists(&["inspect"], &unlabelled),
@@ -279,5 +289,10 @@ async fn stale_containers_and_networks_are_swept_and_live_ones_are_not() {
     let _ = Command::new(RUNTIME)
         .args(["network", "rm", &network])
         .output();
-    assert_eq!(state, [false, false, true, true, true]);
+    let volumes = [dead_volume.as_str(), &live_volume];
+    let _ = Command::new(RUNTIME)
+        .args(["volume", "rm", "-f"])
+        .args(volumes)
+        .output();
+    assert_eq!(state, [false, false, false, true, true, true, true]);
 }

@@ -133,8 +133,8 @@ principal: the owner's key or the signed URL opens it, nothing else does.
   gateway against the egress policy and `media.allowed_hosts`. A blocked one fails the request with
   `URL_BLOCKED`; a page on a host outside the allowlist is `UNSUPPORTED_SITE` before anything runs.
 - One gateway, network and volume per extraction, removed when it ends. What a killed ferrocrawl
-  leaves behind is removed by a later extraction once its own deadline is well past, so one process
-  never removes what another live process is using.
+  leaves behind is removed by the next extraction or browser start: everything carries the label
+  of its process's lock file, and is removed once that process no longer exists on this host.
 - Without a container runtime or the images, media formats fail with `BROWSER_EGRESS_UNAVAILABLE`
   and `doctor` says what to do. Nothing is ever downloaded outside the boundary.
 - Media alone does not fetch the page. With other formats the page is scraped as usual.

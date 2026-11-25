@@ -53,6 +53,16 @@ pub struct MediaOutput {
     pub warnings: Vec<String>,
 }
 
+/// Who the containers, networks and volumes of extractions belong to, so that what a killed
+/// process leaves behind is removed, and what a living one uses never is.
+#[async_trait::async_trait]
+pub trait Ownership: Send + Sync + std::fmt::Debug {
+    /// Labels (`name=value`) that mark them as this process's.
+    fn labels(&self) -> Vec<String>;
+    /// Remove what processes that no longer exist left.
+    async fn sweep(&self, runtime: &str);
+}
+
 /// Extracts media from a page or media URL.
 #[async_trait::async_trait]
 pub trait MediaExtractor: Send + Sync + std::fmt::Debug {

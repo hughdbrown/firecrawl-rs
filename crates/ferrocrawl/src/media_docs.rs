@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use fc_core::config::Config;
 use fc_docparse::DocumentPool;
-use fc_media::{ContainerMedia, MediaExtractor as _};
+use fc_media::{ContainerMedia, MediaExtractor as _, Ownership};
 use fc_scrape::Scraper;
 
 use crate::doctor::{Check, Status, check};
@@ -30,11 +30,33 @@ pub fn documents(config: &Config) -> Result<DocumentPool> {
     ))
 }
 
+/// Media containers belong to this process as the browser's do, and are swept with them.
+#[derive(Debug)]
+struct Instance;
+
+#[async_trait::async_trait]
+impl Ownership for Instance {
+    fn labels(&self) -> Vec<String> {
+        let args = fc_browser::instance::label_args("media");
+        let labels = args.into_iter().filter(|a| a.contains('='));
+        // An extraction has an instance of its own.
+        labels
+            .filter(|l| !l.starts_with("ferrocrawl.instance="))
+            .collect()
+    }
+
+    async fn sweep(&self, runtime: &str) {
+        fc_browser::instance::sweep_stale(runtime).await;
+    }
+}
+
 /// Give a scraper process-isolated document parsing and container-isolated media extraction.
 pub fn wire(scraper: Scraper, config: &Arc<Config>) -> Result<Scraper> {
     Ok(scraper
         .with_documents(documents(config)?)
-        .with_media(Arc::new(ContainerMedia::from_config(config))))
+        .with_media(Arc::new(
+            ContainerMedia::from_config(config).with_owner(Arc::new(Instance)),
+        )))
 }
 
 /// `ferrocrawl doctor` checks for this module's components.
