@@ -333,9 +333,6 @@ async fn commands_without_an_endpoint_say_so() {
     let config = home.config(&site);
     for args in [
         &["monitor", "list"][..],
-        &["developer", "q"],
-        &["gov", "q"],
-        &["research", "search-papers", "q"],
         &["credit-usage"],
         &[
             "feedback",

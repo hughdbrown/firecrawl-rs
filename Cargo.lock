@@ -1950,6 +1950,7 @@ dependencies = [
  "fc-crawl",
  "fc-docparse",
  "fc-extract",
+ "fc-index",
  "fc-jobs",
  "fc-llm",
  "fc-media",

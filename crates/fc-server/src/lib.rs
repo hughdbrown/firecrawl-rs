@@ -9,6 +9,7 @@ mod auth;
 mod crawl_prompt;
 mod extract;
 mod files;
+mod index;
 mod jobs;
 mod llm;
 mod metrics;
@@ -65,6 +66,8 @@ pub struct AppState {
     pub search: SearchService,
     /// Bounds `/v2/parse` uploads.
     pub uploads: Uploads,
+    /// Research, protein, developer and gov indexes.
+    pub indexes: fc_index::Indexes,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -100,10 +103,27 @@ impl AppState {
             .with_clock(clock.clone())
             .with_source_cache(source_cache.clone())
             .with_change_history(source_cache);
-        let jobs = ServerJobs::new(&config, &scraper, &past_urls, &store, &clock);
-        let search = SearchService::new(&config, &scraper, &past_urls, &store, &clock);
+        let indexes =
+            fc_index::Indexes::new(&config, scraper.fetcher(), scraper.robots(), clock.clone());
+        let jobs = ServerJobs::new(
+            &config,
+            &scraper,
+            &past_urls,
+            &store,
+            &clock,
+            Arc::new(indexes.clone()),
+        );
+        let search = SearchService::new(
+            &config,
+            &scraper,
+            &past_urls,
+            &store,
+            &clock,
+            Arc::new(indexes.clone()),
+        );
         Self {
             mapper,
+            indexes,
             past_urls,
             scraper,
             jobs,
@@ -161,6 +181,7 @@ pub fn router(state: AppState) -> Router {
         .merge(search::routes())
         .merge(parse::routes(&state.config))
         .merge(extract::routes())
+        .merge(index::routes())
         .fallback(fallback)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -195,6 +216,14 @@ pub const SERVED_OPERATIONS: &[(&str, &str)] = &[
     ("POST", "/v2/map"),
     ("POST", "/v2/search"),
     ("POST", "/v2/search/{jobId}/feedback"),
+    ("GET", "/v2/search/research/papers"),
+    ("GET", "/v2/search/research/papers/{id}"),
+    ("GET", "/v2/search/research/papers/{id}/similar"),
+    ("GET", "/v2/search/research/proteins"),
+    ("GET", "/v2/search/developer"),
+    ("POST", "/v2/search/developer"),
+    ("GET", "/v2/search/gov"),
+    ("POST", "/v2/search/gov"),
     ("POST", "/v2/crawl"),
     ("GET", "/v2/crawl/active"),
     ("GET", "/v2/crawl/{id}"),

@@ -47,7 +47,7 @@ pub(crate) fn routes() -> Router<AppState> {
 #[derive(Debug, Clone)]
 pub struct SearchService {
     engine: SearchEngine,
-    specialized: Option<Arc<dyn SpecializedSearch>>,
+    specialized: Arc<dyn SpecializedSearch>,
     config: Arc<Config>,
     scraper: Scraper,
     past_urls: StoredPastUrls,
@@ -120,10 +120,11 @@ impl SearchService {
         past_urls: &StoredPastUrls,
         store: &Store,
         clock: &Arc<dyn Clock>,
+        specialized: Arc<dyn SpecializedSearch>,
     ) -> Self {
         Self {
             engine: SearchEngine::new(Vec::new(), clock.clone()),
-            specialized: None,
+            specialized,
             config: config.clone(),
             scraper: scraper.clone(),
             past_urls: past_urls.clone(),
@@ -275,14 +276,6 @@ impl SearchService {
                 }
             }
         }
-        if let Some(index) = specialized
-            && self.specialized.is_none()
-        {
-            return Err(FcError::unavailable(
-                &format!("The {} search category", index.as_str()),
-                "no specialized index is configured in this build",
-            ));
-        }
 
         let mut queries = Vec::new();
         for source in &request.sources {
@@ -411,10 +404,8 @@ impl SearchService {
         index: SpecializedIndex,
         cancel: &CancellationToken,
     ) -> FcResult<(Vec<RankedHit>, Vec<String>)> {
-        let Some(specialized) = &self.specialized else {
-            return Err(FcError::internal("no specialized index"));
-        };
-        let hits = specialized
+        let hits = self
+            .specialized
             .search(
                 index,
                 &query.text,
@@ -638,10 +629,11 @@ impl AppState {
         self
     }
 
-    /// Answer the `developer` and `gov` search categories from `index`.
+    /// Answer the `developer` and `gov` search categories from `index` instead of the built-in
+    /// indexes.
     #[must_use]
     pub fn with_specialized_search(mut self, index: Arc<dyn SpecializedSearch>) -> Self {
-        self.search.specialized = Some(index);
+        self.search.specialized = index;
         self
     }
 }

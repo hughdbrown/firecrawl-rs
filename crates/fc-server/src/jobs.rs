@@ -11,6 +11,7 @@ use axum::extract::{Extension, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use fc_core::config::Config;
+use fc_core::index::{IndexedPage, PageSink};
 use fc_core::jobs::Webhook;
 use fc_core::scrape::{Format, ScrapeOptions};
 use fc_core::{
@@ -62,10 +63,12 @@ impl ServerJobs {
         past_urls: &StoredPastUrls,
         store: &Store,
         clock: &Arc<dyn Clock>,
+        index: Arc<dyn PageSink>,
     ) -> Self {
         let pages: Arc<dyn PageScraper> = Arc::new(Pages {
             scraper: scraper.clone(),
             past_urls: past_urls.clone(),
+            index,
         });
         let extract = ExtractEngine::new(config, scraper, past_urls, store, clock, pages.clone());
         let engine = CrawlEngine::new(
@@ -136,6 +139,8 @@ impl ServerJobs {
 struct Pages {
     scraper: Scraper,
     past_urls: StoredPastUrls,
+    /// The local index: pages of the sites the operator opted in are offered to it.
+    index: Arc<dyn PageSink>,
 }
 
 #[async_trait::async_trait]
@@ -166,6 +171,16 @@ impl PageScraper for Pages {
                     }],
                 )
                 .await?;
+            if let Some(markdown) = &doc.markdown
+                && self.index.wants(&doc.metadata.url)
+            {
+                let indexed = IndexedPage {
+                    url: &doc.metadata.url,
+                    title: doc.metadata.title.as_deref(),
+                    markdown,
+                };
+                self.index.offer(page.principal, indexed);
+            }
         }
         Ok(ScrapedPage {
             wire: fc_wire::document_to_wire(&doc),
