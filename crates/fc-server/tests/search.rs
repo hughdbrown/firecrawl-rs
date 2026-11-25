@@ -810,6 +810,160 @@ async fn the_timeout_fails_a_slow_search_but_not_a_slow_page() {
     assert!(error.starts_with("SCRAPE_TIMEOUT"), "{error}");
 }
 
+// ---- scrapeOptions reach the pipeline whole ----
+
+/// The fields of a scraped result that describe the page, without IDs and times.
+fn page_fields(value: &Value) -> serde_json::Map<String, Value> {
+    let mut fields = value.as_object().unwrap().clone();
+    fields.retain(|k, _| {
+        !matches!(
+            k.as_str(),
+            "url" | "title" | "description" | "position" | "category"
+        )
+    });
+    let metadata = fields["metadata"].as_object_mut().unwrap();
+    for volatile in ["scrapeId", "cacheState", "cachedAt", "provider"] {
+        metadata.remove(volatile);
+    }
+    fields
+}
+
+#[tokio::test]
+async fn scrape_options_pass_through_to_every_result() {
+    let site = FixtureServer::start(Router::new().route(
+        "/p",
+        get(|| async {
+            Html(
+                "<html><head><title>P</title></head><body><nav>Menu</nav><main><h1>P</h1>\
+                 <p>Ferrets enjoy tunnels. Mail jane@example.com or call +1 415 555 2671.</p>\
+                 <p>Card 4111 1111 1111 1111.</p><img src=\"/i.png\"><a href=\"/n\" class=\"x\">N</a>\
+                 </main></body></html>",
+            )
+        }),
+    ))
+    .await;
+    let p = site.url("/p").to_string();
+    let sx = provider(results(&[&p])).await;
+    let app = App::new(config(&sx, &[site.port()])).await;
+    let redact = |style: &str, entities: Value| json!({"mode": "fast", "replaceStyle": style, "entities": entities});
+    for options in [
+        json!({"formats": ["markdown", "html", "rawHtml", "rawBase64", "links", "images",
+            {"type": "attributes", "selectors": [{"selector": "a", "attribute": "class"}]},
+            {"type": "highlights", "query": "ferrets"}]}),
+        json!({"formats": ["markdown"], "onlyMainContent": false, "excludeTags": ["h1"]}),
+        json!({"formats": ["markdown"], "redactPII": redact("tag", json!(["EMAIL", "PHONE"]))}),
+        json!({"formats": ["markdown"], "redactPII": redact("mask", json!(["FINANCIAL", "SECRET"]))}),
+        json!({"formats": ["markdown"], "redactPII": redact("remove", json!(["EMAIL", "FINANCIAL"]))}),
+        json!({"formats": ["markdown"], "proxy": "basic", "maxAge": 0}),
+        json!({"formats": ["markdown"], "proxy": "enhanced", "maxAge": 0}),
+        json!({"formats": ["markdown"], "proxy": "auto", "maxAge": 0}),
+    ] {
+        let mut direct = options.clone();
+        direct["url"] = json!(p);
+        let (status, scraped) = app.send("POST", "/v2/scrape", None, Some(&direct)).await;
+        assert_eq!(status, StatusCode::OK, "{options}: {scraped}");
+        let body = app
+            .found(json!({"query": "q", "highlights": false, "scrapeOptions": options}))
+            .await;
+        assert_eq!(
+            page_fields(&body["data"]["web"][0]),
+            page_fields(&scraped["data"]),
+            "{options}"
+        );
+    }
+    // Redaction reaches highlights too, and a cached page is not shown unredacted.
+    let body = app
+        .found(
+            json!({"query": "jane", "scrapeOptions": {"formats": ["markdown"],
+            "redactPII": redact("remove", json!(["EMAIL"]))}}),
+        )
+        .await;
+    assert!(!body.to_string().contains("jane@example.com"), "{body}");
+    // An option a direct scrape refuses fails the whole request, before anything runs.
+    let before = asked(&sx).await.len();
+    for options in [
+        json!({"formats": ["markdown"], "redactPII": {"mode": "accurate"}}),
+        json!({"formats": ["markdown"], "checkPromptInjection": true}),
+    ] {
+        let (status, _) = app
+            .search(json!({"query": "q", "scrapeOptions": options}))
+            .await;
+        assert!(!status.is_success(), "{options}");
+    }
+    assert_eq!(asked(&sx).await.len(), before);
+}
+
+#[tokio::test]
+async fn browser_options_pass_through_to_every_result() {
+    use fc_browser::{FakeBackend, FakePage};
+    let site = site().await;
+    let a = site.url("/a").to_string();
+    let sx = provider(results(&[&a])).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&sx, &[site.port()]);
+    config.storage.blob_dir = dir.path().to_string_lossy().into_owned();
+    let app = App::new(config.clone()).await;
+    let page = FakePage::with_html(
+        "<html><head><title>T</title></head><body><main><h1>T</h1><p>Rendered text.</p></main></body></html>",
+    );
+    let log = page.log.clone();
+    let scraper = app
+        .state
+        .scraper
+        .clone()
+        .with_browser(Arc::new(FakeBackend::new(vec![page])));
+    let state = AppState::new(
+        Arc::new(config),
+        scraper,
+        app.state.store.clone(),
+        Arc::new(SystemClock),
+    )
+    .with_search(app.state.search.engine().clone());
+    let app = App {
+        router: router(state.clone()),
+        state,
+    };
+    let body = app
+        .found(json!({"query": "q", "scrapeOptions": {
+        "formats": ["markdown", "screenshot", "branding"],
+        "actions": [
+            {"type": "wait", "milliseconds": 1},
+            {"type": "click", "selector": "a"},
+            {"type": "write", "text": "hi"},
+            {"type": "press", "key": "Enter"},
+            {"type": "scroll", "direction": "down"},
+            {"type": "scroll", "direction": "up"},
+            {"type": "screenshot"},
+            {"type": "scrape"},
+            {"type": "executeJavascript", "script": "1"},
+            {"type": "pdf", "format": "A4"},
+        ]}}))
+        .await;
+    let result = &body["data"]["web"][0];
+    assert!(
+        result["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Rendered text")
+    );
+    assert!(
+        result["screenshot"]
+            .as_str()
+            .unwrap()
+            .contains("/v2/files/")
+    );
+    assert!(result["branding"].is_object());
+    let actions = &result["actions"];
+    assert_eq!(actions["screenshots"].as_array().unwrap().len(), 1);
+    assert_eq!(actions["scrapes"].as_array().unwrap().len(), 1);
+    assert_eq!(actions["pdfs"].as_array().unwrap().len(), 1);
+    let log = log.lock().unwrap().join(" ");
+    for step in ["click:a", "write", "press", "scroll", "pdf"] {
+        assert!(log.contains(step), "{step}: {log}");
+    }
+    assert_eq!(site.hits("/a"), 0);
+}
+
 // ---- highlights ----
 
 #[tokio::test]
