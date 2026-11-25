@@ -1,55 +1,79 @@
 # Handoff (2026-11-24)
 
-**Current:** M9 is implemented on `phase-4`; see the last checkpoint in `docs/STATUS.md` for
-what R1 still needs. Next after R1: M10 search and M11 wiring (Phase 5; `fc-llm` is already
-merged), then M7 wiring and M17 (Phase 6; `fc-docparse` is already merged). The notes below are
-from 2026-11-22.
+Work stopped because the session quota ran out. Everything below is for a new model or agents with
+no prior context.
 
-Phase 3 is verified and merged to `main`. Current implementation work is on `phase-4`
-in `.claude/worktrees/phase-4`; see `docs/STATUS.md` for the latest checkpoint.
+## The goal, in the user's words
 
-## State of `phase-3`
+- "all I want is to be able to turn on firecrawl-rs so that I (1) get web scraping inside my AI
+  agent sessions but (2) I don't have to pay for firecrawl tokens/subscription. Anything that gets
+  me stable feature-parity at no subscription cost is a gain."
+- "continue -- do all phases to completion", "use parallel agents", "running natively would be fine
+  for now" (no container deployment needed yet).
+- "The application should have a Macintosh top-of-screen icon and dropdown menu like these apps do:
+  EdgeHost, Docker Desktop, Alfred, Camera Hub, Postman. I'd like to be able to control starting and
+  stopping the application / tool / service, setting configuration options, etc."
 
-Phase 3 (M0b, M5, M6) is implemented, verified and merged to `main`.
+## State
 
-- **M0b:** Chromium runs only in a container on an `--internal` network behind the
-  `fc-egress` gateway. Proven with real Chromium (ADR 0004). Driver choice in ADR 0005.
-- **M5 leftovers:** signed `GET /v2/files/{id}` artifact delivery; scoped
-  `skipTlsVerification` test (`crates/fc-net/tests/tls.rs`).
-- **M6:** `fc-browser` (actions, screenshots, PDF, emulation, profiles, ad blocking, branding
-  dump), wired into `fc-scrape`, the CLI and `serve`; `ferrocrawl doctor` (first version).
-- **Bug fixed:** `FERROCRAWL_LOG` / `FERROCRAWL_*_TESTS` were parsed as config keys and made
-  `serve` exit.
+- `main` and `phase-4` hold Phases 1 to 4: scrape, map, crawl, batch scrape, webhooks, the isolated
+  browser, README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. `just ci` passed (606 tests) at the
+  code now on `main`. Afterwards `just images` and two consecutive `just test-gated` runs passed
+  (6 of 6, real Chromium and both pinned SDKs; one run reported one test as leaky).
+- Parity: 262 implemented, 13 emulated, 1550 missing of 1825 (`docs/PARITY.md`).
+- v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9) and a
+  real-browser submit-once test (assigned to wt-interact).
+- `just deploy` still fails by design (no `compose.yaml`). Use `just serve`.
 
-## Verification and continuation (2026-11-22)
+## Unmerged branches
 
-Phase 3 was reverified after the gateway startup fix: `just images` and `just ci` passed
-(253 default tests, 40 contract tests); pinned SDK compatibility passed; three consecutive
-parallel `just test-gated` runs passed all 6 tests. Use the native Node on this ARM Mac:
-`PATH=/opt/homebrew/bin:$PATH`. The default PATH resolves an x86_64 Node which cannot run.
-The earlier emulation flake was not reproduced; its cause is still unknown.
+Each is a worktree in `.claude/worktrees/` branched from `2e1e3c0`. They were stopped early, none
+was finished or reviewed, and the last commit on each may be WIP that does not compile or pass
+tests. **Read `docs/handoff/<slice>.md` in that worktree first.** If it is missing, the agent did
+not get to write it: inspect `git log phase-4..` and `git status` there.
 
-The phase completion record is now in `docs/STATUS.md`, including C-018 (auto fallback).
-Continue with that file's Phase 4 plan: M8 (the source cache and change tracking) is complete on
-`phase-4`; M9 (durable crawl/batch jobs) has its first slice landed — the leased, transactional,
-restart-safe job lifecycle in `fc-store` — with its HTTP routes, pagination, encrypted ZDR results
-and webhook outbox remaining. The `wt-crawl` library was reviewed and merged into `phase-4`, with
-map security/cache fixes. `wt-llm` was also reviewed and integrated as a library (141 deterministic
-tests plus a real local-model smoke test passed); its API wiring remains pending. `wt-docparse`
-(the `fc-docparse` M7 library) was reviewed and its work committed on its own branch; see its M7
-checkpoint in that branch's `docs/STATUS.md`.
+| Branch | Slice | CONFLICTS IDs |
+|---|---|---|
+| wt-mcp | M20: native MCP server, CLI parity, per-user data directory, splits `serve()` into engine.rs | C-090..099 |
+| wt-menubar | `ferrocrawl service`, native `just deploy`, macOS menu bar app | C-100..104 |
+| wt-search | M10: search, map supplementation, local SearXNG on port 8888 | C-030..039 |
+| wt-llmwire | M11 wiring: LLM formats, extract, crawl prompt, params-preview | C-040..049 |
+| wt-docs | M7 wiring, `/v2/parse`, M17 audio and video | C-050..059 |
+| wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
+| wt-index | M15 indexes, M16 tool registry | C-070..079 |
+| wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
 
-## Known gaps in what was built
+Older worktrees (phase-2, phase-3, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
 
-- Chromium runs with `--no-sandbox`; the container is the boundary (ADR 0004).
-- Only Docker Desktop on macOS was exercised; Podman and native Linux are untested.
-- Operator proxy tiers are not applied to browser traffic.
-- No browser-engine `skipTlsVerification` test (the HTTP engine has one).
-- Stale containers from a killed process are not swept (label `ferrocrawl.instance`).
-- The route-coverage test is still ignored (M21).
+## Recommended order
+
+1. **wt-mcp, then wt-menubar.** They deliver the user's goal most directly.
+2. wt-search and wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
+3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
+
+For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
+merge `phase-4` in, run `just ci` and `just test-gated`, review, merge, regenerate
+`docs/PARITY.md` (branches must not commit it), and update README ("What works today", the
+migration table, the MCP tool list), STATUS and API_COMPAT.
+
+## Merge hazards
+
+- wt-mcp moves server construction into `Engine::build` and loops into `Engine::spawn_background`.
+  Anything a slice wires into `serve()` must move there, or MCP and the CLI won't have it.
+- `mcp` may run beside a server on one database: container sweeping must never touch another live
+  process, and two monitor schedulers must never run a check twice.
+- wt-mcp and wt-menubar must agree on one macOS data directory.
+- wt-search defines a `SpecializedSearch` trait that wt-index should implement.
+- fc-scrape/src/lib.rs is edited by both wt-llmwire and wt-docs; Cargo.lock and parity.toml by all.
 
 ## Environment notes
 
-- Starting Docker Desktop also brought up an unrelated `plane-app` compose stack.
-- Local Ollama (127.0.0.1:11434) was down; the Mac Studio endpoint was up.
-- `ferrocrawl.toml` in the main checkout is untracked (listed in `.git/info/exclude`).
+- `export PATH=/opt/homebrew/bin:$PATH` (the default Node may be the wrong architecture). The shell
+  is zsh: quote globs, and `$var` is not word-split.
+- Docker Desktop is running; the `plane-app-*` containers are the user's. Never touch them.
+- Local Ollama (127.0.0.1:11434) is down. A LAN one is at http://10.0.0.222:11434/v1
+  (`qwen3.8:27b-mlx`); artificial text only, and never a `:cloud` model.
+- Port 8080 is taken on this Mac. `ferrocrawl.toml` in the main checkout is the user's and untracked.
+- The Python SDK ignores `FIRECRAWL_API_URL`; it needs `api_url=`.
+- New tests should be checked by injecting a defect: one cancellation test passed with
+  cancellation disabled until it was rewritten.
