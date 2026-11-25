@@ -26,6 +26,7 @@ pub struct Config {
     pub ocr: OcrConfig,
     pub indexes: IndexesConfig,
     pub mail: MailConfig,
+    pub mcp: McpConfig,
     pub storage: StorageConfig,
 }
 
@@ -488,6 +489,40 @@ pub struct MailConfig {
     pub from: String,
 }
 
+/// The MCP server (`ferrocrawl mcp`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpConfig {
+    /// Put before every tool name, so the tools can coexist with another Firecrawl MCP server.
+    pub tool_prefix: String,
+    /// Leave tools out of `tools/list` when this build does not serve their endpoint.
+    pub hide_unavailable: bool,
+    /// Address of the streamable HTTP transport (`--transport http`).
+    pub bind: SocketAddr,
+    /// Names clients may address it by besides its own address (a reverse proxy's host name).
+    pub allowed_hosts: Vec<String>,
+    /// Browser origins that may call it. Requests without an `Origin` are not from a browser.
+    pub allowed_origins: Vec<String>,
+    /// Larger messages are refused.
+    pub max_message_bytes: usize,
+    /// Tool calls that run at once; more wait.
+    pub max_concurrent_calls: usize,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            tool_prefix: String::new(),
+            hide_unavailable: true,
+            bind: SocketAddr::from(([127, 0, 0, 1], 3004)),
+            allowed_hosts: Vec::new(),
+            allowed_origins: Vec::new(),
+            max_message_bytes: 4 * 1024 * 1024,
+            max_concurrent_calls: 16,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct StorageConfig {
@@ -577,6 +612,29 @@ impl Config {
                 ));
             }
             _ => {}
+        }
+        if self.security.profile == SecurityProfile::Local && !self.mcp.bind.ip().is_loopback() {
+            errors.push(ConfigError::new(
+                "mcp.bind",
+                "`local` requires a loopback address; use `security.profile = \"shared\"` with API keys",
+            ));
+        }
+        let prefix = &self.mcp.tool_prefix;
+        if prefix.len() > 24
+            || !prefix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            errors.push(ConfigError::new(
+                "mcp.tool_prefix",
+                "must be at most 24 letters, digits, `_` or `-`",
+            ));
+        }
+        if self.mcp.max_message_bytes < 1024 || self.mcp.max_concurrent_calls == 0 {
+            errors.push(ConfigError::new(
+                "mcp",
+                "max_message_bytes must be at least 1024 and max_concurrent_calls at least 1",
+            ));
         }
         for (i, key) in self.server.api_keys.iter().enumerate() {
             let valid_hex = key.key_sha256.len() == 64
@@ -742,6 +800,26 @@ mod tests {
     #[test]
     fn unknown_keys_are_rejected() {
         assert!(toml::from_str::<Config>("[server]\nbindd = \"x\"\n").is_err());
+    }
+
+    #[test]
+    fn mcp_settings_are_checked() {
+        for (toml, key) in [
+            ("bind = \"0.0.0.0:3004\"", "mcp.bind"),
+            ("tool_prefix = \"a b\"", "mcp.tool_prefix"),
+            (
+                "tool_prefix = \"abcdefghijklmnopqrstuvwxyz\"",
+                "mcp.tool_prefix",
+            ),
+            ("max_message_bytes = 10", "mcp"),
+            ("max_concurrent_calls = 0", "mcp"),
+        ] {
+            let cfg: Config = toml::from_str(&format!("[mcp]\n{toml}\n")).unwrap();
+            assert_eq!(cfg.validate().unwrap_err()[0].key, key, "{toml}");
+        }
+        let cfg: Config = toml::from_str("[mcp]\ntool_prefix = \"local_\"\n").unwrap();
+        assert!(cfg.validate().is_ok() && cfg.mcp.hide_unavailable);
+        assert!(toml::from_str::<Config>("[mcp]\nbnd = 1\n").is_err());
     }
 
     #[test]
