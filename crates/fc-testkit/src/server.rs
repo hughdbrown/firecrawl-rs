@@ -127,8 +127,12 @@ pub fn test_config(fixture_ports: &[u16]) -> Config {
 #[must_use]
 pub fn write_test_config(dir: &Path, fixture_ports: &[u16]) -> PathBuf {
     let path = dir.join("ferrocrawl.toml");
-    let text = toml::to_string(&test_config(fixture_ports))
-        .unwrap_or_else(|e| panic!("serializing test config: {e}"));
+    let mut config = test_config(fixture_ports);
+    // A test leaves nothing in the source tree.
+    config.storage.database_url = format!("sqlite://{}/ferrocrawl.db", dir.display());
+    config.storage.blob_dir = dir.join("blobs").display().to_string();
+    config.browser.profiles_dir = dir.join("profiles").display().to_string();
+    let text = toml::to_string(&config).unwrap_or_else(|e| panic!("serializing test config: {e}"));
     std::fs::write(&path, text).unwrap_or_else(|e| panic!("writing {}: {e}", path.display()));
     path
 }
@@ -171,6 +175,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write_test_config(dir.path(), &[41234]);
         let parsed: Config = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        assert_eq!(parsed, cfg);
+        assert!(
+            parsed
+                .storage
+                .database_url
+                .contains(&dir.path().display().to_string())
+        );
+        let (storage, browser) = (cfg.storage.clone(), cfg.browser.clone());
+        let same = Config {
+            storage,
+            browser,
+            ..parsed
+        };
+        assert_eq!(same, cfg, "only where data goes differs");
     }
 }
