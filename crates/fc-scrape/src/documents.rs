@@ -4,16 +4,19 @@ use std::borrow::Cow;
 
 use base64::Engine as _;
 use bytes::Bytes;
+use fc_adblock::AdBlocker;
 use fc_core::scrape::{Document, EngineUsed, Format, Metadata, ScrapeOptions, ScrapeRequest};
 use fc_core::{ErrorCode, FcError, FcResult, JobId, PrincipalId};
 use fc_docparse::{DocumentSource, FailureKind, ParseRequest, ParsedOutput};
+use fc_extract::Page as ParsedPage;
 use fc_net::FetchedResponse;
 use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::Scraper;
+use crate::extraction::extract_error;
+use crate::{Scraper, build_document, html_formats};
 
 /// An uploaded file.
 #[derive(Debug, Clone)]
@@ -164,7 +167,13 @@ impl Scraper {
         deadline: Instant,
         cancel: &CancellationToken,
     ) -> FcResult<(Document, bool)> {
-        let (mut doc, needs_javascript) = self.build_document(req, resp)?;
+        let (adblock, request, response) = (self.adblock.clone(), req.clone(), resp.clone());
+        let (mut doc, needs_javascript) = self
+            .extraction
+            .run(deadline, cancel, move |stop| {
+                build_document(adblock.as_deref(), &request, &response, stop)
+            })
+            .await?;
         let content_type = resp.content_type();
         if !is_document(content_type, &resp.url, &resp.body) || !needs_content(&req.options) {
             return Ok((doc, needs_javascript));
@@ -179,10 +188,13 @@ impl Scraper {
         };
         match self.documents.parse(request, cancel).await {
             Ok(output) => {
-                self.document_formats(&req.options, &output, &resp.url, &mut doc)?;
+                let html = output.is_html();
+                doc = self
+                    .document_formats(&req.options, output, &resp.url, doc, deadline, cancel)
+                    .await?;
                 doc.metadata.provider = Some(EngineUsed::Document.as_str().to_owned());
                 // Documents are leaves for crawl discovery, unless they turned out to be pages.
-                if !output.is_html() {
+                if !html {
                     doc.discovery.links.clear();
                 }
             }
@@ -252,8 +264,11 @@ impl Scraper {
             };
             match self.documents.parse(request, cancel).await {
                 Ok(output) => {
-                    self.document_formats(options, &output, &base, &mut doc)?;
-                    doc.metadata.content_type = Some(output.mime_type);
+                    let mime_type = output.mime_type.clone();
+                    doc = self
+                        .document_formats(options, output, &base, doc, upload.deadline, cancel)
+                        .await?;
+                    doc.metadata.content_type = Some(mime_type);
                 }
                 Err(f) if f.kind == FailureKind::Disabled && options.parsers.pdf.is_none() => {
                     doc.raw_base64 = Some(base64(&read(&source).await?));
@@ -273,55 +288,76 @@ impl Scraper {
     }
 
     /// Fill the requested formats from a parsed document.
-    fn document_formats(
+    async fn document_formats(
         &self,
         options: &ScrapeOptions,
-        output: &ParsedOutput,
+        output: ParsedOutput,
         url: &Url,
-        doc: &mut Document,
-    ) -> FcResult<()> {
-        if let Some(html) = output.html.as_deref()
-            && (output.is_html() || output.is_epub())
-        {
-            let mut html_options = Cow::Borrowed(options);
-            if output.is_epub() {
-                // A book has no navigation or ads to strip.
-                let owned = html_options.to_mut();
-                owned.only_main_content = false;
-                owned.block_ads = false;
-            }
-            self.html_formats(&html_options, html, url, doc)?;
-            output.apply_to(doc);
-            return Ok(());
-        }
-        output.apply_to(doc);
-        let html: Cow<'_, str> = match output.html.as_deref() {
-            Some(html) => Cow::Borrowed(html),
-            // Markdown input has no HTML rendering of its own.
-            None => Cow::Owned(format!("<pre>{}</pre>\n", escape_html(&output.markdown))),
-        };
-        let analysis = fc_extract::analyze(&html, url);
-        for format in &options.formats {
-            match format {
-                Format::Html => doc.html = Some(html.to_string()),
-                Format::RawHtml => doc.raw_html = Some(html.to_string()),
-                Format::Links => doc.links = Some(analysis.links.clone()),
-                Format::Images => doc.images = Some(analysis.images.clone()),
-                Format::Attributes(selectors) => {
-                    doc.attributes = Some(fc_extract::extract_attributes(&html, selectors));
-                }
-                Format::Highlights(query) => {
-                    doc.highlights = Some(fc_extract::highlights(&output.markdown, query, 2000));
-                }
-                // LLM formats work from the Markdown.
-                f if matches!(f, Format::Markdown) || f.needs_llm() => {
-                    doc.markdown = Some(output.markdown.clone());
-                }
-                _ => {}
-            }
-        }
-        Ok(())
+        mut doc: Document,
+        deadline: Instant,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
+        let (adblock, options, url) = (self.adblock.clone(), options.clone(), url.clone());
+        self.extraction
+            .run(deadline, cancel, move |stop| {
+                document_formats(adblock.as_deref(), &options, &output, &url, &mut doc, stop)?;
+                Ok(doc)
+            })
+            .await
     }
+}
+
+/// Fill the requested formats from a parsed document.
+fn document_formats(
+    adblock: Option<&AdBlocker>,
+    options: &ScrapeOptions,
+    output: &ParsedOutput,
+    url: &Url,
+    doc: &mut Document,
+    stop: &dyn Fn() -> bool,
+) -> FcResult<()> {
+    if let Some(html) = output.html.as_deref()
+        && (output.is_html() || output.is_epub())
+    {
+        let mut html_options = Cow::Borrowed(options);
+        if output.is_epub() {
+            // A book has no navigation or ads to strip.
+            let owned = html_options.to_mut();
+            owned.only_main_content = false;
+            owned.block_ads = false;
+        }
+        html_formats(adblock, &html_options, html, url, doc, stop)?;
+        output.apply_to(doc);
+        return Ok(());
+    }
+    output.apply_to(doc);
+    let html: Cow<'_, str> = match output.html.as_deref() {
+        Some(html) => Cow::Borrowed(html),
+        // Markdown input has no HTML rendering of its own.
+        None => Cow::Owned(format!("<pre>{}</pre>\n", escape_html(&output.markdown))),
+    };
+    let page = ParsedPage::parse(&html, stop).map_err(|e| extract_error(&e))?;
+    let analysis = page.analyze(url);
+    for format in &options.formats {
+        match format {
+            Format::Html => doc.html = Some(html.to_string()),
+            Format::RawHtml => doc.raw_html = Some(html.to_string()),
+            Format::Links => doc.links = Some(analysis.links.clone()),
+            Format::Images => doc.images = Some(analysis.images.clone()),
+            Format::Attributes(selectors) => {
+                doc.attributes = Some(page.attributes(selectors));
+            }
+            Format::Highlights(query) => {
+                doc.highlights = Some(fc_extract::highlights(&output.markdown, query, 2000));
+            }
+            // LLM formats work from the Markdown.
+            f if matches!(f, Format::Markdown) || f.needs_llm() => {
+                doc.markdown = Some(output.markdown.clone());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 async fn read(source: &DocumentSource) -> FcResult<Bytes> {

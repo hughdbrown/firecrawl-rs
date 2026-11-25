@@ -76,6 +76,18 @@ async fn server() -> FixtureServer {
                 ([(header::CONTENT_TYPE, "application/pdf")], "%PDF-1.7 fake").into_response()
             }),
         )
+        .route(
+            "/huge",
+            get(|| async {
+                // Every paragraph reopens the formatting element with all its attributes.
+                let attrs: String = (0..250).map(|i| format!(" a{i}")).collect();
+                let page = format!(
+                    "<a href=/first>first</a><p><b{attrs}>{}</p></b><a href=/last>last</a>",
+                    "<p>x".repeat(9_000)
+                );
+                axum::response::Html(page)
+            }),
+        )
         .route("/private/secret", get(|| async { "secret" }))
         .route(
             "/robots.txt",
@@ -315,4 +327,21 @@ async fn shared_profile_rejects_skip_tls() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::ProfileForbidden);
+}
+
+#[tokio::test]
+async fn a_page_past_the_parsers_limits_is_read_up_to_them_with_a_warning() {
+    let s = server().await;
+    let scraper = scraper_with(test_config(&[s.port()]), None);
+    let body = json!({"url": s.url("/huge").as_str(), "formats": ["links"], "timeout": 60000});
+    let doc = scraper
+        .scrape(&request(body), &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(doc.links.unwrap(), [s.url("/first").to_string()]);
+    assert!(
+        doc.warnings.iter().any(|w| w.contains("parser's limits")),
+        "{:?}",
+        doc.warnings
+    );
 }

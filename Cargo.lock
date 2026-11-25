@@ -1928,7 +1928,6 @@ dependencies = [
  "futures",
  "http",
  "pdf-writer",
- "scraper",
  "serde_json",
  "sha2 0.11.1",
  "similar 3.2.1",

@@ -202,3 +202,60 @@ async fn pinned_sdks_parse_through_ferrocrawl() {
     .await
     .unwrap();
 }
+
+/// Selectors times elements: a minute of extraction, with nothing for the parser's limits to stop.
+fn endless_scrape(site: &FixtureServer, timeout: u64) -> Value {
+    let selectors: Vec<String> = (0..20_000).map(|i| format!("div.x{i} > p.y")).collect();
+    json!({"url": site.url("/long").as_str(), "formats": ["markdown"], "excludeTags": selectors,
+           "timeout": timeout, "maxAge": 0})
+}
+
+async fn long_fixture() -> FixtureServer {
+    let long = "<div class=x><p>some words</p></div>".repeat(80_000);
+    let page = move || async { axum::response::Html(long) };
+    FixtureServer::start(Router::new().route("/long", get(page))).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_takes_long_to_read_ends_at_the_timeout() {
+    let site = long_fixture().await;
+    let server = start(site.port()).await;
+    let client = reqwest::Client::new();
+    let started = std::time::Instant::now();
+    let response = client
+        .post(format!("{}/v2/scrape", server.base))
+        .json(&endless_scrape(&site, 2000))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 408);
+    assert!(started.elapsed() < Duration::from_secs(15));
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["code"], "SCRAPE_TIMEOUT", "{body}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn sigterm_is_honoured_while_a_page_is_being_read() {
+    let site = long_fixture().await;
+    let mut server = start(site.port()).await;
+    let request = reqwest::Client::new()
+        .post(format!("{}/v2/scrape", server.base))
+        .json(&endless_scrape(&site, 120_000))
+        .send();
+    let request = tokio::spawn(request);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!request.is_finished(), "the scrape is still running");
+    Command::new("kill")
+        .args(["-TERM", &server.child.id().to_string()])
+        .status()
+        .unwrap();
+    for _ in 0..100 {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            assert!(status.success(), "{status}");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the server went on reading the page after SIGTERM");
+}

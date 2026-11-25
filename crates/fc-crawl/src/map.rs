@@ -548,8 +548,20 @@ impl Mapper {
                 fetch.host_delay = rules.crawl_delay().unwrap_or_default();
                 match self.fetcher.fetch(&fetch, cancel).await {
                     Ok(response) if (200..300).contains(&response.status) => {
-                        let html = fc_extract::decode_html(&response.body, response.content_type());
-                        let page = document_links(&html, &response.url);
+                        let url = response.url.clone();
+                        let reading = tokio::task::spawn_blocking(move || {
+                            let html =
+                                fc_extract::decode_html(&response.body, response.content_type());
+                            document_links(&html, &url)
+                        });
+                        let page = tokio::select! {
+                            biased;
+                            () = cancel.cancelled() => return Err(FcError::new(
+                                ErrorCode::Conflict,
+                                "request cancelled",
+                            )),
+                            page = reading => page.unwrap_or_default(),
+                        };
                         // A later occurrence fills in the title of the first.
                         candidates.push(MapLink {
                             url: site.as_str().to_string(),

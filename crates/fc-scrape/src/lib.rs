@@ -9,6 +9,7 @@
 //! (`PROMPT.md` §2.15.2); nothing is silently ignored.
 
 mod documents;
+mod extraction;
 mod llm;
 mod locale;
 mod media;
@@ -32,7 +33,7 @@ use fc_core::{
     ArtifactSink, EffectMarker, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId,
 };
 use fc_docparse::DocumentPool;
-use fc_extract::ExtractOptions;
+use fc_extract::{ExtractOptions, Page as ParsedPage};
 use fc_llm::LlmRuntime;
 use fc_media::MediaExtractor;
 use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
@@ -44,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub use documents::Upload;
+use extraction::{Extraction, extract_error};
 pub use locale::accept_language;
 use retain::Left;
 pub use source_cache::{
@@ -58,6 +60,10 @@ const MOBILE_SUFFIX: &str = " Mobile";
 
 /// Client-rendered score above which the HTTP result is flagged as probably incomplete.
 const CLIENT_RENDERED_THRESHOLD: f32 = 0.6;
+
+/// The warning on a page larger than `fc-extract` reads.
+pub(crate) const TRUNCATED: &str =
+    "The page is larger than the HTML parser's limits; its end was not read.";
 
 /// How a scrape differs when a job runs it instead of a direct request.
 #[derive(Debug, Clone)]
@@ -99,6 +105,7 @@ pub struct Scraper {
     source_cache: Option<Arc<dyn SourceCache>>,
     changes: Option<Arc<dyn ChangeHistory>>,
     documents: DocumentPool,
+    extraction: Extraction,
     media: Arc<dyn MediaExtractor>,
     llm: Option<LlmRuntime>,
     retention: Option<Arc<dyn RetentionSink>>,
@@ -116,6 +123,7 @@ impl Scraper {
     ) -> Self {
         Self {
             documents: DocumentPool::in_process(&config),
+            extraction: Extraction::default(),
             media: Arc::new(fc_media::UnavailableMedia),
             config,
             fetcher,
@@ -384,7 +392,7 @@ impl Scraper {
 
         if needs_browser {
             let (doc, page) = self
-                .browser_scrape(req, principal, &ua, context, cancel)
+                .browser_scrape(req, principal, &ua, context, deadline, cancel)
                 .await?;
             return Ok((doc, Left::page(page).with_media(deadline)));
         }
@@ -436,7 +444,7 @@ impl Scraper {
             // Opportunistic escalation: the caller did not ask for a browser, so when none is
             // available the HTTP result is returned with an explicit warning, never silently.
             doc = match self
-                .browser_scrape(req, principal, &ua, context, cancel)
+                .browser_scrape(req, principal, &ua, context, deadline, cancel)
                 .await
             {
                 Ok((rendered, page)) => {
@@ -517,6 +525,7 @@ impl Scraper {
         principal: &PrincipalId,
         user_agent: &str,
         context: &ScrapeContext,
+        deadline: tokio::time::Instant,
         cancel: &CancellationToken,
     ) -> FcResult<(Document, Box<dyn Page>)> {
         let o = &req.options;
@@ -538,7 +547,10 @@ impl Scraper {
         };
         let (rendered, page) =
             fc_browser::render_open(self.browser.as_ref(), &request, cancel).await?;
-        match self.rendered_document(req, principal, rendered).await {
+        match self
+            .rendered_document(req, principal, rendered, deadline, cancel)
+            .await
+        {
             Ok(doc) => Ok((doc, page)),
             Err(e) => {
                 page.close().await;
@@ -552,6 +564,8 @@ impl Scraper {
         req: &ScrapeRequest,
         principal: &PrincipalId,
         rendered: fc_browser::Rendered,
+        deadline: tokio::time::Instant,
+        cancel: &CancellationToken,
     ) -> FcResult<Document> {
         let o = &req.options;
         let final_url = url::Url::parse(&rendered.final_url).unwrap_or_else(|_| req.url.clone());
@@ -575,7 +589,21 @@ impl Scraper {
             doc.raw_base64 =
                 Some(base64::engine::general_purpose::STANDARD.encode(rendered.html.as_bytes()));
         }
-        self.html_formats(o, &rendered.html, &final_url, &mut doc)?;
+        let (options, adblock, html) = (o.clone(), self.adblock.clone(), rendered.html);
+        doc = self
+            .extraction
+            .run(deadline, cancel, move |stop| {
+                html_formats(
+                    adblock.as_deref(),
+                    &options,
+                    &html,
+                    &final_url,
+                    &mut doc,
+                    stop,
+                )?;
+                Ok(doc)
+            })
+            .await?;
         if let Some(bytes) = rendered.screenshot {
             doc.screenshot = Some(
                 self.artifacts
@@ -619,156 +647,162 @@ impl Scraper {
             base
         }
     }
+}
 
-    /// Build the document from an HTTP response. The flag reports whether the page looks
-    /// client-rendered (its content probably needs JavaScript).
-    fn build_document(
-        &self,
-        req: &ScrapeRequest,
-        resp: &FetchedResponse,
-    ) -> FcResult<(Document, bool)> {
-        let content_type = resp.content_type().map(str::to_string);
-        let kind = if documents::is_document(content_type.as_deref(), &resp.url, &resp.body) {
-            ContentKind::Document
-        } else {
-            ContentKind::from_response(content_type.as_deref(), &resp.body)
-        };
-        let options = &req.options;
-        let mut doc = Document {
-            metadata: Metadata {
-                source_url: req.url.to_string(),
-                url: resp.url.to_string(),
-                status_code: resp.status,
-                content_type: content_type.clone(),
-                provider: Some(EngineUsed::Http.as_str().to_string()),
-                // The contract's `proxyUsed` is a tier name; a country-tagged pool is a
-                // basic-tier pool, geo-routed.
-                proxy_used: Some(match resp.proxy_used.as_ref() {
-                    "enhanced" => "enhanced",
-                    _ => "basic",
-                }),
-                cache_state: Some("miss"),
-                scrape_id: Some(JobId::new().to_string()),
-                error: (resp.status >= 400).then(|| http_reason(resp.status).to_string()),
-                ..Metadata::default()
-            },
-            warnings: resp.warnings.clone(),
-            discovery: Discovery {
-                redirects: resp.redirects.clone(),
-                ..Discovery::default()
-            },
-            ..Document::default()
-        };
-        if options.wants("rawBase64") {
-            doc.raw_base64 = Some(base64::engine::general_purpose::STANDARD.encode(&resp.body));
-        }
-        let mut needs_javascript = false;
-        match kind {
-            ContentKind::Html => {
-                let html = fc_extract::decode_html(&resp.body, content_type.as_deref());
-                needs_javascript = self.html_formats(options, &html, &resp.url, &mut doc)?;
-            }
-            ContentKind::Text => {
-                let text = fc_extract::decode_html(&resp.body, content_type.as_deref());
-                if options.wants("markdown") {
-                    doc.markdown = Some(fc_extract::normalize_markdown(&text));
-                }
-                if options.wants("rawHtml") {
-                    doc.raw_html = Some(text.clone());
-                }
-                if let Some(Format::Highlights(q)) =
-                    options.formats.iter().find(|f| f.name() == "highlights")
-                {
-                    doc.highlights = Some(fc_extract::highlights(&text, q, 2000));
-                }
-            }
-            // Filled by `Scraper::build`.
-            ContentKind::Document => {}
-            ContentKind::Binary => {
-                if !options.wants("rawBase64") {
-                    return Err(documents::unsupported_content(content_type.as_deref()));
-                }
-            }
-        }
-        Ok((doc, needs_javascript))
+/// Build the document from an HTTP response. The flag reports whether the page looks
+/// client-rendered (its content probably needs JavaScript).
+pub(crate) fn build_document(
+    adblock: Option<&AdBlocker>,
+    req: &ScrapeRequest,
+    resp: &FetchedResponse,
+    stop: &dyn Fn() -> bool,
+) -> FcResult<(Document, bool)> {
+    let content_type = resp.content_type().map(str::to_string);
+    let kind = if documents::is_document(content_type.as_deref(), &resp.url, &resp.body) {
+        ContentKind::Document
+    } else {
+        ContentKind::from_response(content_type.as_deref(), &resp.body)
+    };
+    let options = &req.options;
+    let mut doc = Document {
+        metadata: Metadata {
+            source_url: req.url.to_string(),
+            url: resp.url.to_string(),
+            status_code: resp.status,
+            content_type: content_type.clone(),
+            provider: Some(EngineUsed::Http.as_str().to_string()),
+            // The contract's `proxyUsed` is a tier name; a country-tagged pool is a
+            // basic-tier pool, geo-routed.
+            proxy_used: Some(match resp.proxy_used.as_ref() {
+                "enhanced" => "enhanced",
+                _ => "basic",
+            }),
+            cache_state: Some("miss"),
+            scrape_id: Some(JobId::new().to_string()),
+            error: (resp.status >= 400).then(|| http_reason(resp.status).to_string()),
+            ..Metadata::default()
+        },
+        warnings: resp.warnings.clone(),
+        discovery: Discovery {
+            redirects: resp.redirects.clone(),
+            ..Discovery::default()
+        },
+        ..Document::default()
+    };
+    if options.wants("rawBase64") {
+        doc.raw_base64 = Some(base64::engine::general_purpose::STANDARD.encode(&resp.body));
     }
-    /// Fill the HTML-derived formats and metadata. Returns whether the page looks
-    /// client-rendered.
-    fn html_formats(
-        &self,
-        options: &ScrapeOptions,
-        html: &str,
-        page_url: &url::Url,
-        doc: &mut Document,
-    ) -> FcResult<bool> {
-        let analysis = fc_extract::analyze(html, page_url);
-        doc.discovery.links.clone_from(&analysis.links);
-        let meta = analysis.metadata;
-        doc.discovery.canonical = meta.canonical;
-        doc.metadata.title = meta.title;
-        doc.metadata.description = meta.description;
-        doc.metadata.language = meta.language;
-        doc.metadata.keywords = meta.keywords;
-        doc.metadata.favicon = meta.favicon;
-        doc.metadata.extra = meta.extra;
-
-        let needs_javascript = analysis.client_rendered_score >= CLIENT_RENDERED_THRESHOLD;
-
-        let mut exclude = options.exclude_tags.clone();
-        if options.block_ads
-            && let Some(blocker) = &self.adblock
-        {
-            let (classes, ids) = class_and_id_tokens(html);
-            exclude.extend(blocker.hide_selectors(
-                page_url.as_str(),
-                classes.iter().map(String::as_str),
-                ids.iter().map(String::as_str),
-            ));
+    let mut needs_javascript = false;
+    match kind {
+        ContentKind::Html => {
+            let html = fc_extract::decode_html(&resp.body, content_type.as_deref());
+            needs_javascript = html_formats(adblock, options, &html, &resp.url, &mut doc, stop)?;
         }
-        let extract = ExtractOptions {
-            only_main_content: options.only_main_content,
-            include_tags: options.include_tags.clone(),
-            exclude_tags: exclude,
-            remove_base64_images: options.remove_base64_images,
-        };
-        let needs_clean =
-            options.wants("markdown") || options.wants("html") || options.wants("highlights");
-        let cleaned = if needs_clean {
-            Some(
-                fc_extract::clean_html(html, page_url, &extract)
-                    .map_err(|e| FcError::bad_request(e.to_string()))?,
-            )
-        } else {
-            None
-        };
-        let markdown = cleaned.as_deref().map(fc_extract::to_markdown);
-        for format in &options.formats {
-            match format {
-                Format::Markdown => doc.markdown.clone_from(&markdown),
-                Format::Html => doc.html.clone_from(&cleaned),
-                Format::RawHtml => doc.raw_html = Some(html.to_string()),
-                Format::Links => doc.links = Some(analysis.links.clone()),
-                Format::Images => doc.images = Some(analysis.images.clone()),
-                Format::Attributes(selectors) => {
-                    let results: Vec<AttributeResult> =
-                        fc_extract::extract_attributes(html, selectors);
-                    doc.attributes = Some(results);
-                }
-                Format::Highlights(query) => {
-                    doc.highlights = Some(fc_extract::highlights(
-                        markdown.as_deref().unwrap_or(""),
-                        query,
-                        2000,
-                    ));
-                }
-                Format::RawBase64 => {}
-                // Screenshot and branding are filled by the browser path; the rest are
-                // rejected in preflight.
-                _ => {}
+        ContentKind::Text => {
+            let text = fc_extract::decode_html(&resp.body, content_type.as_deref());
+            if options.wants("markdown") {
+                doc.markdown = Some(fc_extract::normalize_markdown(&text));
+            }
+            if options.wants("rawHtml") {
+                doc.raw_html = Some(text.clone());
+            }
+            if let Some(Format::Highlights(q)) =
+                options.formats.iter().find(|f| f.name() == "highlights")
+            {
+                doc.highlights = Some(fc_extract::highlights(&text, q, 2000));
             }
         }
-        Ok(needs_javascript)
+        // Filled by `Scraper::build`.
+        ContentKind::Document => {}
+        ContentKind::Binary => {
+            if !options.wants("rawBase64") {
+                return Err(documents::unsupported_content(content_type.as_deref()));
+            }
+        }
     }
+    Ok((doc, needs_javascript))
+}
+
+/// Fill the HTML-derived formats and metadata. Returns whether the page looks
+/// client-rendered.
+pub(crate) fn html_formats(
+    adblock: Option<&AdBlocker>,
+    options: &ScrapeOptions,
+    html: &str,
+    page_url: &url::Url,
+    doc: &mut Document,
+    stop: &dyn Fn() -> bool,
+) -> FcResult<bool> {
+    let page = ParsedPage::parse(html, stop).map_err(|e| extract_error(&e))?;
+    if page.truncated() {
+        doc.warn(TRUNCATED);
+    }
+    let analysis = page.analyze(page_url);
+    doc.discovery.links.clone_from(&analysis.links);
+    let meta = analysis.metadata;
+    doc.discovery.canonical = meta.canonical;
+    doc.metadata.title = meta.title;
+    doc.metadata.description = meta.description;
+    doc.metadata.language = meta.language;
+    doc.metadata.keywords = meta.keywords;
+    doc.metadata.favicon = meta.favicon;
+    doc.metadata.extra = meta.extra;
+
+    let needs_javascript = analysis.client_rendered_score >= CLIENT_RENDERED_THRESHOLD;
+
+    let mut exclude = options.exclude_tags.clone();
+    if options.block_ads
+        && let Some(blocker) = adblock
+    {
+        let (classes, ids) = page.classes_and_ids();
+        exclude.extend(blocker.hide_selectors(page_url.as_str(), classes, ids));
+    }
+    let extract = ExtractOptions {
+        only_main_content: options.only_main_content,
+        include_tags: options.include_tags.clone(),
+        exclude_tags: exclude,
+        remove_base64_images: options.remove_base64_images,
+    };
+    let needs_clean =
+        options.wants("markdown") || options.wants("html") || options.wants("highlights");
+    let cleaned = if needs_clean {
+        Some(
+            page.clean(page_url, &extract)
+                .map_err(|e| extract_error(&e))?,
+        )
+    } else {
+        None
+    };
+    let markdown = cleaned
+        .as_deref()
+        .map(|c| page.markdown(c))
+        .transpose()
+        .map_err(|e| extract_error(&e))?;
+    for format in &options.formats {
+        match format {
+            Format::Markdown => doc.markdown.clone_from(&markdown),
+            Format::Html => doc.html.clone_from(&cleaned),
+            Format::RawHtml => doc.raw_html = Some(html.to_string()),
+            Format::Links => doc.links = Some(analysis.links.clone()),
+            Format::Images => doc.images = Some(analysis.images.clone()),
+            Format::Attributes(selectors) => {
+                let results: Vec<AttributeResult> = page.attributes(selectors);
+                doc.attributes = Some(results);
+            }
+            Format::Highlights(query) => {
+                doc.highlights = Some(fc_extract::highlights(
+                    markdown.as_deref().unwrap_or(""),
+                    query,
+                    2000,
+                ));
+            }
+            Format::RawBase64 => {}
+            // Screenshot and branding are filled by the browser path; the rest are
+            // rejected in preflight.
+            _ => {}
+        }
+    }
+    Ok(needs_javascript)
 }
 
 /// RFC 3339 timestamp (the contract's shape for `cachedAt` / `previousScrapeAt`).
@@ -879,23 +913,6 @@ impl ContentKind {
             _ => Self::Binary,
         }
     }
-}
-
-fn class_and_id_tokens(html: &str) -> (Vec<String>, Vec<String>) {
-    let doc = scraper::Html::parse_document(html);
-    let mut classes = std::collections::BTreeSet::new();
-    let mut ids = std::collections::BTreeSet::new();
-    for node in doc.tree.nodes() {
-        if let Some(el) = node.value().as_element() {
-            for c in el.classes() {
-                classes.insert(c.to_string());
-            }
-            if let Some(id) = el.id() {
-                ids.insert(id.to_string());
-            }
-        }
-    }
-    (classes.into_iter().collect(), ids.into_iter().collect())
 }
 
 fn http_reason(status: u16) -> &'static str {
