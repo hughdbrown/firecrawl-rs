@@ -22,6 +22,7 @@ use fc_llm::{
 };
 use fc_net::{DnsLookup, RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
+use fc_search::SearchEngine;
 use fc_server::{AppState, router};
 use fc_store::Store;
 use serde_json::Value;
@@ -90,7 +91,9 @@ impl Setup {
             let approvals = ZdrApprovals::load(&config.llm, &ApprovalLedger::default()).approvals;
             scraper = scraper.with_llm(LlmRuntime::with_client(&config, approvals, llm));
         }
-        let state = AppState::new(config, scraper, store, self.clock);
+        // As the real engine does (`ferrocrawl::engine`).
+        let search = SearchEngine::from_config(&config, &scraper.fetcher(), self.clock.clone());
+        let state = AppState::new(config, scraper, store, self.clock).with_search(search.unwrap());
         let stop = state.shutdown.clone();
         let (jobs, token) = (state.jobs.clone(), stop.clone());
         let task = tokio::spawn(async move { jobs.run(webhooks, token).await });

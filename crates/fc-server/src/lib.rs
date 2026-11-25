@@ -14,6 +14,7 @@ mod llm;
 mod metrics;
 mod ratelimit;
 mod search;
+mod web_search;
 
 use std::sync::Arc;
 use std::time::Duration;

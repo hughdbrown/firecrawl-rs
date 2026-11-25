@@ -187,6 +187,14 @@ async fn start(
             )));
         }
         engine.web_search()?;
+        if request.scrape_options.zero_data_retention && !state.config.search.zdr_safe {
+            // The same rule as `/v2/search` with `enterprise: ["zdr"]`: the prompt is the query.
+            return Err(ApiError(FcError::new(
+                ErrorCode::Forbidden,
+                "enableWebSearch with zeroDataRetention is not enabled on this server; the \
+                 operator must vouch for the search provider with `search.zdr_safe = true`",
+            )));
+        }
     } else if valid.is_empty() {
         return Err(ApiError(FcError::bad_request(
             "urls must contain at least one valid URL, unless enableWebSearch is set",
@@ -576,7 +584,9 @@ impl ExtractEngine {
         if request.enable_web_search
             && let Some(prompt) = &request.prompt
         {
-            let results = self.web_search()?.search(prompt, max.min(10)).await?;
+            let private = request.scrape_options.zero_data_retention;
+            let search = self.web_search()?;
+            let results = search.search(prompt, max.min(10), private).await?;
             found.extend(results);
         }
         let mut seen = HashSet::new();

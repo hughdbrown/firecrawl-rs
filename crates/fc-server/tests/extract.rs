@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use support::{App, Gate, Setup, with_keys};
 use time::OffsetDateTime;
 use url::Url;
-use wiremock::matchers::method;
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const CLASSIFIER: &str = "You are a security classifier";
@@ -475,9 +475,9 @@ struct Found(Vec<Url>);
 
 #[async_trait::async_trait]
 impl WebSearch for Found {
-    async fn search(&self, query: &str, limit: usize) -> FcResult<Vec<Url>> {
+    async fn search(&self, query: &str, limit: usize, private: bool) -> FcResult<Vec<Url>> {
         assert_eq!(query, "Who founded Acme?");
-        assert!(limit > 0);
+        assert!(limit > 0 && !private);
         Ok(self.0.clone())
     }
 }
@@ -505,6 +505,99 @@ async fn web_search_adds_pages_through_the_egress_policy() {
             .unwrap()
             .contains("169.254.169.254")
     );
+    app.shut_down().await;
+}
+
+async fn searxng(results: Value) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(path("/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "results": results })))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// As `ferrocrawl serve` wires it: the prompt is searched with the configured provider.
+#[tokio::test]
+async fn web_search_asks_the_configured_search_provider() {
+    let site = site().await;
+    let found = json!([{"url": site.url("/founder").as_str(), "title": "Founder", "content": ""}]);
+    let provider = searxng(found).await;
+    let mut config = test_config(&[site.port()]);
+    config.search.provider = "searxng".into();
+    config.search.searxng_url = provider.uri();
+    config.search.max_pages = 1;
+    config.llm.zdr_safe = true;
+    let llm = company_llm();
+    let app = Setup::new(config, Arc::new(llm.clone())).start().await;
+    let request =
+        json!({"prompt": "Who founded Acme?", "enableWebSearch": true, "schema": schema()});
+    let body = app.run("/v2/extract", request.clone()).await;
+    assert_eq!(body["status"], "completed", "{body}");
+    assert_eq!(body["data"]["founder"], "Wile E.");
+    let asked = provider.received_requests().await.unwrap();
+    assert!(!asked.is_empty());
+    for request in &asked {
+        let query = request.url.query_pairs().find(|(k, _)| k == "q").unwrap().1;
+        assert_eq!(query, "Who founded Acme?");
+    }
+
+    // A prompt longer than a search query is cut to the query limit.
+    let long = json!({"prompt": "Acme?".repeat(200), "enableWebSearch": true, "schema": schema()});
+    app.run("/v2/extract", long).await;
+    let asked = provider.received_requests().await.unwrap();
+    let query = |request: &wiremock::Request| {
+        let found = request.url.query_pairs().find(|(k, _)| k == "q");
+        found.unwrap().1.chars().count()
+    };
+    assert_eq!(asked.last().map(query), Some(500));
+
+    // Under ZDR the prompt goes to a provider only when the operator vouched for it.
+    let mut zdr = request;
+    zdr["zeroDataRetention"] = json!(true);
+    let (status, body) = app.post("/v2/extract", zdr).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("search.zdr_safe"));
+    assert_eq!(
+        provider.received_requests().await.unwrap().len(),
+        asked.len()
+    );
+    app.shut_down().await;
+}
+
+/// A ZDR extraction asks the vouched-for provider only, never the fallback.
+#[tokio::test]
+async fn a_zdr_web_search_never_reaches_the_fallback_provider() {
+    let site = site().await;
+    let broken = MockServer::start().await;
+    Mock::given(path("/search"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&broken)
+        .await;
+    let fallback = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html></html>"))
+        .mount(&fallback)
+        .await;
+    let mut config = test_config(&[site.port(), fallback.address().port()]);
+    config.search.provider = "searxng".into();
+    config.search.searxng_url = broken.uri();
+    config.search.fallback = "duckduckgo".into();
+    config.search.duckduckgo_url = format!("{}/html/", fallback.uri());
+    config.search.max_pages = 1;
+    config.search.zdr_safe = true;
+    config.llm.zdr_safe = true;
+    let app = Setup::new(config, Arc::new(company_llm())).start().await;
+    let mut request = json!({"urls": [site.url("/acme").as_str()], "prompt": "Who founded Acme?",
+                             "enableWebSearch": true, "schema": schema()});
+    app.run("/v2/extract", request.clone()).await;
+    let before = fallback.received_requests().await.unwrap().len();
+    assert!(before > 0, "the fallback answers an ordinary search");
+
+    request["zeroDataRetention"] = json!(true);
+    let body = app.run("/v2/extract", request).await;
+    assert_eq!(body["status"], "failed", "{body}");
+    assert_eq!(fallback.received_requests().await.unwrap().len(), before);
     app.shut_down().await;
 }
 

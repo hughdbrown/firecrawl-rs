@@ -622,12 +622,17 @@ impl SearchService {
 }
 
 impl AppState {
-    /// Search with `engine`, also to supplement map when `search.map_supplement` is set.
+    /// Search with `engine`, also for extract's `enableWebSearch` and, when
+    /// `search.map_supplement` is set, to supplement map.
     #[must_use]
     pub fn with_search(mut self, engine: SearchEngine) -> Self {
         if self.config.search.map_supplement {
             let supplement = SearchMapSupplement::new(engine.clone(), &self.config);
             self.mapper = self.mapper.with_supplement(Arc::new(supplement));
+        }
+        if !engine.providers().is_empty() {
+            let pages = crate::web_search::EngineWebSearch(engine.clone());
+            self.jobs.set_web_search(Arc::new(pages));
         }
         self.search.engine = engine;
         self
