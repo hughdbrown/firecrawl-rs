@@ -828,3 +828,80 @@ async fn help_does_not_show_the_environment() {
         "{help}"
     );
 }
+
+/// Nobody is left who knows the job's ID, so a later process must not take it up again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_the_http_transport_cancels_what_its_calls_started() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    let slow = move || async move {
+        counted.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        Html(PAGE)
+    };
+    let quick = || async { Html(PAGE) };
+    let site =
+        FixtureServer::start(Router::new().route("/a", get(slow)).route("/b", get(quick))).await;
+    let home = Home::new();
+    let config = home.config(&site);
+    let mut child = home
+        .command(
+            Some(&config),
+            &["mcp", "--transport", "http", "--bind", "127.0.0.1:0"],
+        )
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let url = loop {
+        let line = lines.next_line().await.unwrap().unwrap();
+        if let Some((_, rest)) = line.split_once("listening on ") {
+            break rest.split(',').next().unwrap().to_string();
+        }
+    };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let send = |session: Option<String>, message: Value| {
+        let mut request = client
+            .post(&url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(message.to_string());
+        if let Some(session) = session {
+            request = request.header("mcp-session-id", session);
+        }
+        async move { request.send().await.unwrap() }
+    };
+    let hello = send(
+        None,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"}}}),
+    )
+    .await;
+    let session = hello.headers()["mcp-session-id"].to_str().unwrap();
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "firecrawl_crawl",
+            "arguments": {"url": site.url("/a").to_string(), "limit": 1, "sitemap": "skip"}}});
+    let _stream = send(Some(session.to_string()), call).await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while hits.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let pid = child.id().unwrap().to_string();
+    let kill = std::process::Command::new("kill").arg(&pid).status();
+    assert!(kill.unwrap().success());
+    let status = tokio::time::timeout(Duration::from_secs(20), child.wait()).await;
+    assert!(status.unwrap().unwrap().success());
+
+    let page = site.url("/b").to_string();
+    let args = ["crawl", &page, "--limit", "1", "--sitemap", "skip"];
+    stdout(&home.run(Some(&config), &args).await);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}

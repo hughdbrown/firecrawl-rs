@@ -178,6 +178,7 @@ async fn serve_http(
                 .ok()
                 .map(|p| p.as_str().to_string())
         }),
+        shutdown: stop.clone(),
     };
     let mut app = router(McpServer::new(backend, settings), http, PATH);
     if let Some(api) = local {
@@ -198,7 +199,7 @@ async fn serve_http(
         .into_future();
     tokio::select! {
         served = served => served.context("serving MCP"),
-        // Open event streams would keep a graceful shutdown waiting.
+        // A call that can't be cancelled would keep a graceful shutdown waiting.
         () = async { stop.cancelled().await; tokio::time::sleep(GRACE).await } => Ok(()),
     }
 }

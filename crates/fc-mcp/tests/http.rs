@@ -18,6 +18,7 @@ use common::{Fake, settings};
 use fc_mcp::http::{Authorize, HttpSettings, router};
 use fc_mcp::{McpServer, McpSettings};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 
 fn app(fake: &Arc<Fake>, settings: McpSettings, authorize: Authorize) -> Router {
@@ -27,6 +28,7 @@ fn app(fake: &Arc<Fake>, settings: McpSettings, authorize: Authorize) -> Router 
             allowed_hosts: HttpSettings::hosts([127, 0, 0, 1].into(), &["MCP.example".into()]),
             allowed_origins: vec!["http://localhost:6274".into()],
             authorize,
+            shutdown: CancellationToken::new(),
         },
         "/mcp",
     )

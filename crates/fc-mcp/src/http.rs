@@ -20,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use crate::rpc;
 use crate::server::{McpServer, PROTOCOL_VERSIONS, Session, Work};
@@ -41,6 +42,8 @@ pub struct HttpSettings {
     /// Browser origins that may call it, such as `http://localhost:6274`.
     pub allowed_origins: Vec<String>,
     pub authorize: Authorize,
+    /// Cancels every open call when it fires, so that none leaves a job behind.
+    pub shutdown: CancellationToken,
 }
 
 impl std::fmt::Debug for HttpSettings {
@@ -79,12 +82,21 @@ struct Shared {
     sessions: Mutex<HashMap<String, Entry>>,
 }
 
-/// The transport's router, serving `path`.
+/// The transport's router, serving `path`. Needs a Tokio runtime.
 pub fn router(server: Arc<McpServer>, settings: HttpSettings, path: &str) -> Router {
     let shared = Arc::new(Shared {
         server,
         settings,
         sessions: Mutex::default(),
+    });
+    tokio::spawn({
+        let shared = shared.clone();
+        async move {
+            shared.settings.shutdown.cancelled().await;
+            for entry in shared.sessions().values() {
+                entry.session.cancel_all();
+            }
+        }
     });
     Router::new().route(path, any(endpoint)).with_state(shared)
 }
