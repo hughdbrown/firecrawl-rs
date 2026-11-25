@@ -1378,6 +1378,118 @@ status = "emulated"
 note = "bundled providers on free public APIs (docs/features/index.md)"
 tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
 
+# --- M12: interact (browser sessions). Tests in `ferrocrawl` run real containers and are gated
+# (FERROCRAWL_BROWSER_TESTS=1, `just test-gated`).
+
+[[item]]
+pattern = "enum:POST /v2/scrape/{jobId}/interact#language=*"
+status = "implemented"
+tests = ["ferrocrawl::serve_continues_a_scrape_in_its_own_browser", "fc-server::a_scrape_is_continued_with_code_and_stopped"]
+
+[[item]]
+pattern = "enum:POST /v2/interact/{sessionId}/execute#language=*"
+status = "implemented"
+tests = ["ferrocrawl::serve_continues_a_scrape_in_its_own_browser", "ferrocrawl::sandboxed_code_reaches_only_its_session_and_the_egress_proxy", "fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names"]
+
+[[item]]
+pattern = "param:* /v2/scrape/{jobId}/interact?jobId"
+status = "implemented"
+tests = ["fc-server::foreign_and_unknown_ids_look_the_same_and_malformed_ones_are_400", "fc-server::a_scrape_is_continued_with_code_and_stopped"]
+
+[[item]]
+pattern = "req:POST /v2/scrape/{jobId}/interact#origin"
+status = "implemented"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped"]
+
+[[item]]
+pattern = "req:POST /v2/scrape/{jobId}/interact#timeout"
+status = "implemented"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped", "fc-wire::fields_are_bounded_as_the_contract_says", "ferrocrawl::serve_continues_a_scrape_in_its_own_browser"]
+
+[[item]]
+pattern = "req:POST /v2/scrape/{jobId}/interact#*"
+status = "implemented"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped", "fc-wire::fields_are_bounded_as_the_contract_says", "ferrocrawl::serve_continues_a_scrape_in_its_own_browser"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape/{jobId}/interact#output"
+status = "implemented"
+tests = ["fc-server::a_prompt_answers_with_output_and_code_that_fails_is_a_result", "ferrocrawl::serve_continues_a_scrape_in_its_own_browser"]
+
+[[item]]
+pattern = "resp:POST /v2/scrape/{jobId}/interact#*Url"
+status = "emulated"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped", "fc-server::session_urls_carry_their_own_scoped_authorization", "ferrocrawl::session_urls_give_cdp_a_live_view_and_control"]
+note = "ferrocrawl's own authenticated CDP proxy and live-view page; null or absent when the process has no listener (CLI, MCP over stdio)"
+
+[[item]]
+pattern = "resp:POST /v2/scrape/{jobId}/interact#*"
+status = "implemented"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped", "fc-server::a_prompt_answers_with_output_and_code_that_fails_is_a_result", "fc-interact::code_output_is_reported_in_the_contract_s_terms", "ferrocrawl::serve_continues_a_scrape_in_its_own_browser"]
+
+[[item]]
+pattern = "*:* /v2/scrape/{jobId}/interact*"
+status = "implemented"
+tests = ["fc-server::a_scrape_is_continued_with_code_and_stopped", "fc-server::foreign_and_unknown_ids_look_the_same_and_malformed_ones_are_400", "fc-server::documented_refusals", "ferrocrawl::serve_continues_a_scrape_in_its_own_browser"]
+
+[[item]]
+pattern = "req:POST /v2/interact#ttl"
+status = "implemented"
+tests = ["fc-wire::a_session_request_has_the_contract_s_defaults_and_bounds", "fc-interact::sessions_expire_by_ttl_and_by_inactivity"]
+
+[[item]]
+pattern = "req:POST /v2/interact#activityTtl"
+status = "implemented"
+tests = ["fc-wire::a_session_request_has_the_contract_s_defaults_and_bounds", "fc-interact::sessions_expire_by_ttl_and_by_inactivity"]
+
+[[item]]
+pattern = "req:POST /v2/interact#streamWebView"
+status = "implemented"
+tests = ["fc-interact::a_session_without_a_web_view_has_no_live_urls", "ferrocrawl::a_profile_is_saved_when_its_session_ends_and_read_by_the_next"]
+
+[[item]]
+pattern = "req:POST /v2/interact#profile"
+status = "implemented"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "ferrocrawl::a_profile_is_saved_when_its_session_ends_and_read_by_the_next"]
+
+[[item]]
+pattern = "req:POST /v2/interact#location"
+status = "emulated"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-wire::a_session_request_has_the_contract_s_defaults_and_bounds"]
+note = "timezone, locale and geolocation emulation; no geo-located egress unless the operator configures a country proxy pool"
+
+[[item]]
+pattern = "req:POST /v2/interact#blockAds"
+status = "implemented"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-wire::a_session_request_has_the_contract_s_defaults_and_bounds"]
+
+[[item]]
+pattern = "resp:POST /v2/interact#*Url"
+status = "emulated"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-server::session_urls_carry_their_own_scoped_authorization", "ferrocrawl::session_urls_give_cdp_a_live_view_and_control"]
+note = "ferrocrawl's own authenticated CDP proxy and live-view page; null or absent when the process has no listener (CLI, MCP over stdio)"
+
+[[item]]
+pattern = "*:POST /v2/interact/{sessionId}/execute*"
+status = "implemented"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-interact::code_output_is_reported_in_the_contract_s_terms", "ferrocrawl::sandboxed_code_reaches_only_its_session_and_the_egress_proxy"]
+
+[[item]]
+pattern = "resp:DELETE /v2/interact/{sessionId}#creditsBilled"
+status = "emulated"
+tests = ["fc-interact::deleting_reports_duration_and_usage_and_can_be_repeated"]
+note = "compute units at the documented rates; nothing is billed"
+
+[[item]]
+pattern = "*:DELETE /v2/interact/{sessionId}*"
+status = "implemented"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-interact::deleting_reports_duration_and_usage_and_can_be_repeated"]
+
+[[item]]
+pattern = "*:* /v2/interact*"
+status = "implemented"
+tests = ["fc-server::standalone_sessions_work_under_the_spec_s_and_the_sdks_names", "fc-server::foreign_and_unknown_ids_look_the_same_and_malformed_ones_are_400", "ferrocrawl::sandboxed_code_reaches_only_its_session_and_the_egress_proxy"]
+
 # --- Phase 4 (M9): durable crawl and batch-scrape jobs.
 
 [[item]]
@@ -2476,16 +2588,6 @@ tests = ["fc-scrape::change_tracking_reports_new_changed_same_and_removed"]
 pattern = "resp:GET /v2/scrape/{jobId}#data.changeTracking"
 status = "implemented"
 tests = ["fc-scrape::change_tracking_needs_the_history_and_survives_restart"]
-
-[[item]]
-pattern = "*:* /v2/scrape/{jobId}/interact*"
-status = "missing"
-note = "target M12"
-
-[[item]]
-pattern = "*:* /v2/interact*"
-status = "missing"
-note = "target M12"
 
 [[item]]
 pattern = "*:* /v2/scrape*"
