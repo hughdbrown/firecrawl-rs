@@ -1,0 +1,11 @@
+{
+  "name": "ferrocrawl-sandbox",
+  "private": true,
+  "description": "Pinned tools of the interact sandbox image. All Apache-2.0 or MIT.",
+  "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "acorn": "8.16.0",
+    "agent-browser": "0.42.0",
+    "playwright-core": "1.64.1"
+  }
+}

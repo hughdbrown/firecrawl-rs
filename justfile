@@ -182,6 +182,10 @@ ocr-models dir="data/ocr-models":
         86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5 {{dir}}/text-recognition.onnx \
         | shasum -a 256 -c -
 
+# Build the sandbox image interact code (node, python, bash) runs in.
+images-sandbox:
+    docker build -t ferrocrawl-sandbox:latest deploy/sandbox
+
 # Build, install and (re)start ferrocrawl on this machine (with its menu bar app on macOS).
 deploy: release _install _install-app _images-if-docker
     @"{{bin_dir}}/ferrocrawl" service restart
@@ -254,8 +258,8 @@ _images-if-docker:
     if ! docker info >/dev/null 2>&1; then
         echo "warning: Docker is not running, so the browser images were not built. Scraping works;" >&2
         echo "         screenshots, actions and JavaScript rendering need: start Docker, then 'just images'" >&2
-    elif ! just --justfile "{{justfile()}}" images; then
-        echo "warning: building the browser images failed; run 'just images' to see why" >&2
+    elif ! just --justfile "{{justfile()}}" images images-sandbox; then
+        echo "warning: building the container images failed; run 'just images images-sandbox' to see why" >&2
     fi
 
 _after-deploy:
