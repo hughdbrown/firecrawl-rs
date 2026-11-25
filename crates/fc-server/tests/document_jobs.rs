@@ -23,7 +23,7 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
@@ -78,8 +78,8 @@ impl App {
         let (jobs, token) = (state.jobs.clone(), stop.clone());
         tokio::spawn(async move { jobs.run(webhooks, token).await });
         Self {
-            admin: fc_server::admin_router(state.clone()),
-            router: router(state),
+            admin: as_client(fc_server::admin_router(state.clone())),
+            router: as_client(router(state)),
             stop,
         }
     }

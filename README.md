@@ -159,7 +159,8 @@ key_sha256 = "<64 hex characters from the command above>"
 profile = "shared"
 ```
 
-Only the hash is stored. ferrocrawl serves plain HTTP, so put a TLS reverse proxy in front of it.
+Only the hash is stored. ferrocrawl serves plain HTTP, so put a TLS reverse proxy in front of it. It answers
+to its addresses and to the host of `public_base_url`; list other names in `server.allowed_hosts`.
 
 ### Optional extras
 
@@ -505,6 +506,7 @@ FERROCRAWL_SERVER__BIND=127.0.0.1:4000 ferrocrawl serve
 |---|---|---|
 | `server.bind`, `server.admin_bind` | `127.0.0.1:3002`, `127.0.0.1:3003` | API and metrics listeners |
 | `server.public_base_url` | `http://127.0.0.1:3002` | Base of the file URLs sent to clients |
+| `server.allowed_hosts`, `server.allowed_origins` | none | More names the server is called by, and web origins that may call it ([who may call it](docs/OPERATIONS.md#who-may-call-it)) |
 | `server.api_keys` | none | Clients; required under `shared` |
 | `server.rate_limit_per_minute` | `0` (off) | Limit per client |
 | `security.profile` | `local` | `local` or `shared` |

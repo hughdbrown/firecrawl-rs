@@ -54,6 +54,7 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 409 | `CONFLICT` | Documented | no |
 | 410 | `GONE` | Interact session already destroyed (documented); expired ZDR result (documented `zdr_expired`); ferrocrawl: expired cursor | no |
 | 413 | `PAYLOAD_TOO_LARGE` | Documented | no |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | ferrocrawl: a body that is not `application/json` (or multipart, for parse) | no |
 | 422 | `UNPROCESSABLE_ENTITY` | Documented (schema or extraction) | no |
 | 429 | `RATE_LIMIT_EXCEEDED` / `CONCURRENCY_LIMIT_REACHED` | Documented | yes |
 | 500 | `INTERNAL_SERVER_ERROR` | Documented | yes |

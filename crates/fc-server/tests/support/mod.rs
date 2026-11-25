@@ -25,6 +25,7 @@ use fc_scrape::Scraper;
 use fc_search::SearchEngine;
 use fc_server::{AppState, router};
 use fc_store::Store;
+use fc_testkit::as_client;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -98,7 +99,7 @@ impl Setup {
         let (jobs, token) = (state.jobs.clone(), stop.clone());
         let task = tokio::spawn(async move { jobs.run(webhooks, token).await });
         App {
-            router: router(state.clone()),
+            router: as_client(router(state.clone())),
             state,
             stop,
             task,

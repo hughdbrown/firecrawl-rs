@@ -17,7 +17,7 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{assert_conforms_local, test_config};
+use fc_testkit::{as_client, assert_conforms_local, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -63,7 +63,7 @@ async fn app_with(
         Store::in_memory().await.unwrap(),
         Arc::new(SystemClock),
     );
-    (router(state.clone()), state)
+    (as_client(router(state.clone())), state)
 }
 
 async fn get(

@@ -16,6 +16,24 @@ a single-instance lock and, on macOS, a login item and a menu bar app: see
 | `GET /metrics` on `server.admin_bind` | Prometheus metrics; never on the public listener |
 | `ferrocrawl doctor --config <the server's file>` | Every dependency, including the browser boundary |
 
+## Who may call it
+
+Any web page the user opens can reach a server on loopback, so all listeners (API, metrics, and the links
+of `mcp --transport http`) refuse what a page could send. Programs are not affected, except that:
+
+- **`Host`** must be a loopback name, the bound address (any address literal, when bound to `0.0.0.0` or
+  `::`), the host of `server.public_base_url` or `server.artifact_origin`, or in `server.allowed_hosts`.
+  Otherwise the answer is 403. A server that clients address by a name of its own, also a container name,
+  needs that name in one of these. The port doesn't matter, so forwarded ports work.
+- **`Origin`**, which only browsers send, must be that of the page's own server or of
+  `server.public_base_url`, or be in `server.allowed_origins`. Otherwise the answer is 403. No CORS headers
+  are sent: an allowed origin gets its requests in, and reads answers only where the browser does not ask
+  for CORS (an extension, for example). A reverse proxy that rewrites `Host` needs `public_base_url`.
+- A browser's request from another site without an `Origin` (`Sec-Fetch-Site`) is refused, except for the
+  probes and the links that pages may embed: files and live views.
+- A body needs `Content-Type: application/json`, or `multipart/form-data` for `/v2/parse`. Otherwise the
+  answer is 415.
+
 ## Stopping and restarting
 
 On Ctrl-C, SIGTERM or `ferrocrawl service stop` the server stops accepting requests, stops running jobs within

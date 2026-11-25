@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::Request;
+use axum::http::HeaderValue;
+use axum::http::header::{CONTENT_TYPE, HOST};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use fc_core::config::Config;
@@ -134,6 +136,25 @@ pub fn test_config(fixture_ports: &[u16]) -> Config {
         }
     }
     config
+}
+
+/// `router` as a program on this machine calls it: a request gets the headers that every HTTP
+/// client sends (`Host`, and a content type with a body), unless the test set them.
+pub fn as_client(router: Router) -> Router {
+    router.layer(middleware::from_fn(async |mut req: Request, next: Next| {
+        let body = !axum::body::HttpBody::is_end_stream(req.body());
+        let headers = req.headers_mut();
+        let mut add = |name, value| {
+            headers
+                .entry(name)
+                .or_insert(HeaderValue::from_static(value));
+        };
+        add(HOST, "localhost");
+        if body {
+            add(CONTENT_TYPE, "application/json");
+        }
+        next.run(req).await
+    }))
 }
 
 /// Write [`test_config`] as TOML into `dir/ferrocrawl.toml` (for CLI tests) and return its path.

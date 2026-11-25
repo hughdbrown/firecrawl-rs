@@ -50,6 +50,12 @@ pub struct ServerConfig {
     pub public_base_url: String,
     pub trusted_proxies: Vec<String>,
     pub artifact_origin: String,
+    /// Names clients may address the listeners by, besides their own addresses, loopback names and
+    /// the hosts of `public_base_url` and `artifact_origin`.
+    pub allowed_hosts: Vec<String>,
+    /// Browser origins that may call the API, besides that of `public_base_url`. Requests without
+    /// an `Origin` are not from a page.
+    pub allowed_origins: Vec<String>,
     pub api_keys: Vec<ApiKeyConfig>,
     pub max_body_bytes: usize,
     /// Requests per minute allowed per principal; 0 disables rate limiting.
@@ -64,6 +70,8 @@ impl Default for ServerConfig {
             public_base_url: "http://127.0.0.1:3002".into(),
             trusted_proxies: Vec::new(),
             artifact_origin: String::new(),
+            allowed_hosts: Vec::new(),
+            allowed_origins: Vec::new(),
             api_keys: Vec::new(),
             max_body_bytes: 10 * 1024 * 1024,
             rate_limit_per_minute: 0,
@@ -807,6 +815,35 @@ impl Config {
                 "`local` requires a loopback address; use `security.profile = \"shared\"` with API keys",
             ));
         }
+        for (key, hosts) in [
+            ("server.allowed_hosts", &self.server.allowed_hosts),
+            ("mcp.allowed_hosts", &self.mcp.allowed_hosts),
+        ] {
+            if hosts
+                .iter()
+                .any(|h| h.is_empty() || h.contains(['/', '*', ' ']))
+            {
+                errors.push(ConfigError::new(
+                    key,
+                    "must be host names, without a scheme, a path or a wildcard",
+                ));
+            }
+        }
+        for (key, origins) in [
+            ("server.allowed_origins", &self.server.allowed_origins),
+            ("mcp.allowed_origins", &self.mcp.allowed_origins),
+        ] {
+            let scheme = |o: &String| {
+                o.split_once("://")
+                    .is_some_and(|(s, h)| !s.is_empty() && !h.is_empty())
+            };
+            if !origins.iter().all(scheme) {
+                errors.push(ConfigError::new(
+                    key,
+                    "must be origins with a scheme, such as `https://app.example`",
+                ));
+            }
+        }
         let prefix = &self.mcp.tool_prefix;
         if prefix.len() > 24
             || !prefix
@@ -1116,6 +1153,8 @@ mod tests {
             ),
             ("max_message_bytes = 10", "mcp"),
             ("max_concurrent_calls = 0", "mcp"),
+            ("allowed_hosts = [\"http://x\"]", "mcp.allowed_hosts"),
+            ("allowed_origins = [\"x.test\"]", "mcp.allowed_origins"),
         ] {
             let cfg: Config = toml::from_str(&format!("[mcp]\n{toml}\n")).unwrap();
             assert_eq!(cfg.validate().unwrap_err()[0].key, key, "{toml}");

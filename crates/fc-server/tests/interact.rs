@@ -29,7 +29,7 @@ use fc_scrape::Scraper;
 use fc_search::SearchEngine;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use support::with_keys;
 use tower::ServiceExt as _;
@@ -110,7 +110,7 @@ async fn app(mut config: Config, pages: Vec<FakePage>, llm: Option<&ScriptedLlm>
         .with_search(search)
         .with_interact(service.clone());
     App {
-        router: router(state.clone()),
+        router: as_client(router(state.clone())),
         state,
         service,
         clock,
@@ -642,21 +642,37 @@ async fn session_urls_carry_their_own_scoped_authorization() {
     let addr = listener.local_addr().unwrap();
     let served = app.router.clone();
     tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
-    let upgrade = async |path: &str| {
+    let upgrade_from = async |path: &str, origin: Option<&str>| {
+        let origin = origin.map(|origin| ("origin", origin));
         reqwest::Client::new()
             .get(format!("http://{addr}{path}"))
             .header("connection", "upgrade")
             .header("upgrade", "websocket")
             .header("sec-websocket-version", "13")
             .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .headers(
+                origin
+                    .into_iter()
+                    .map(|(k, v)| (k.parse().unwrap(), v.parse().unwrap()))
+                    .collect(),
+            )
             .send()
             .await
             .unwrap()
             .status()
             .as_u16()
     };
+    let upgrade = async |path: &str| upgrade_from(path, None).await;
     let socket = live.replace("/live?", "/live/ws?");
     assert_eq!(upgrade(&socket).await, 101);
+    // The served view opens its socket from a page of this server. Other pages may not, even with
+    // the link.
+    let page = format!("http://{addr}");
+    assert_eq!(upgrade_from(&socket, Some(&page)).await, 101);
+    for other in ["http://evil.example", "http://127.0.0.1:1", "null"] {
+        assert_eq!(upgrade_from(&socket, Some(other)).await, 403, "{other}");
+        assert_eq!(upgrade_from(&cdp, Some(other)).await, 403, "{other}");
+    }
     assert_eq!(
         upgrade(&cdp.replace(&token(&cdp), &token(&control))).await,
         404

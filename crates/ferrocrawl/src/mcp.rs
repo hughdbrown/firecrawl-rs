@@ -169,7 +169,7 @@ async fn serve_http(
         .and_host_of(&config.server.public_base_url)
         .and_origins(&config.mcp.allowed_origins);
     let http = HttpSettings {
-        callers,
+        callers: callers.clone(),
         authorize: Arc::new(move |header| {
             auth.authenticate(header)
                 .ok()
@@ -180,7 +180,7 @@ async fn serve_http(
     let mut app = router(McpServer::new(backend, settings), http, PATH);
     if let Some(api) = local {
         // Signed artifact links and browser-session links carry their own authorization.
-        app = app.merge(api.links());
+        app = app.merge(api.links(callers.and_own_pages()));
     }
     let listener = tokio::net::TcpListener::bind(config.mcp.bind)
         .await

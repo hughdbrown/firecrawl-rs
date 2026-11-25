@@ -22,7 +22,7 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient, sign_paylo
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -134,7 +134,7 @@ impl App {
         let (jobs, token) = (state.jobs.clone(), stop.clone());
         let task = tokio::spawn(async move { jobs.run(webhooks, token).await });
         Self {
-            router: router(state.clone()),
+            router: as_client(router(state.clone())),
             state,
             stop,
             task,

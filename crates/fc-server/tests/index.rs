@@ -20,7 +20,9 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{Contract, FixtureServer, assert_conforms, assert_conforms_local, test_config};
+use fc_testkit::{
+    Contract, FixtureServer, as_client, assert_conforms, assert_conforms_local, test_config,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -75,7 +77,7 @@ impl App {
         let state = AppState::new(config, scraper, store, Arc::new(SystemClock));
         Self {
             upstream,
-            router: router(state.clone()),
+            router: as_client(router(state.clone())),
             state,
         }
     }

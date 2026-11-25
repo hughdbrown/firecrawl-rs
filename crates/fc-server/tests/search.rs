@@ -24,7 +24,7 @@ use fc_scrape::Scraper;
 use fc_search::SearchEngine;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -96,7 +96,7 @@ impl App {
         let state =
             AppState::new(config, scraper, store, Arc::new(SystemClock)).with_search(engine);
         Self {
-            router: router(state.clone()),
+            router: as_client(router(state.clone())),
             state,
         }
     }
@@ -585,7 +585,7 @@ async fn developer_and_gov_come_from_the_specialized_index() {
     let index = Arc::new(FakeIndex::default());
     let state = app.state.clone().with_specialized_search(index.clone());
     let app = App {
-        router: router(state.clone()),
+        router: as_client(router(state.clone())),
         state,
     };
     let body = app
@@ -963,7 +963,7 @@ async fn browser_options_pass_through_to_every_result() {
     )
     .with_search(app.state.search.engine().clone());
     let app = App {
-        router: router(state.clone()),
+        router: as_client(router(state.clone())),
         state,
     };
     let body = app

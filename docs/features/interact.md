@@ -77,7 +77,9 @@ limit, retries and ZDR approvals. `output` is the answer, `result` the last page
 
 `cdpUrl`, `liveViewUrl` and `interactiveLiveViewUrl` each carry a random 256-bit token for one scope,
 valid as long as the session. Anyone with the URL has that access: treat them as secrets. A caller who
-also sends an API key must be the owner. The live view can be framed, as documented.
+also sends an API key must be the owner. The live view can be framed, as documented; a `sandbox` attribute
+needs `allow-same-origin`. A page that opens a WebSocket to one of these URLs itself needs its origin in
+`server.allowed_origins`.
 
 The CDP proxy is default-deny. A client sees one browser with one context: its own pages. Other
 principals' targets, the browser's own interface (`chrome:` targets), file and `chrome:` URLs, local

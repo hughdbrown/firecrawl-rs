@@ -19,7 +19,9 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
 use fc_scrape::Scraper;
 use fc_server::{AppState, admin_router, router};
 use fc_store::Store;
-use fc_testkit::{Contract, FixtureServer, assert_conforms, assert_conforms_local, test_config};
+use fc_testkit::{
+    Contract, FixtureServer, as_client, assert_conforms, assert_conforms_local, test_config,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -58,7 +60,7 @@ async fn app(mut config: Config, keys: &[(&str, &str)]) -> (Router, AppState) {
         Store::in_memory().await.unwrap(),
         Arc::new(SystemClock),
     );
-    (router(state.clone()), state)
+    (as_client(router(state.clone())), state)
 }
 
 async fn call(
@@ -296,7 +298,7 @@ async fn health_endpoints_conform_to_local_contracts_and_need_no_auth() {
         None,
     )
     .await;
-    let response = admin_router(state)
+    let response = as_client(admin_router(state))
         .oneshot(
             Request::builder()
                 .uri("/metrics")

@@ -4,6 +4,7 @@
 //! `/v2`, `/livez`, `/readyz`, `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
 //! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
 
+mod admission;
 mod auth;
 mod crawl_prompt;
 mod extract;
@@ -29,6 +30,7 @@ use axum::extract::{DefaultBodyLimit, Extension, Path, State};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use fc_core::callers::Callers;
 use fc_core::config::Config;
 use fc_core::{Clock, ErrorCode, FcError, JobId, PrincipalId};
 use fc_crawl::map::{InMemorySitemapCache, SITEMAP_CACHE_TTL};
@@ -184,7 +186,7 @@ pub(crate) fn internal(context: &str, err: &dyn std::fmt::Display) -> ApiError {
     ApiError(FcError::internal("Internal Server Error"))
 }
 
-/// The public API router.
+/// The public API router. It answers only requests that name a host of ours.
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/v2/scrape", post(scrape))
@@ -201,13 +203,17 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             auth::require_principal,
         ));
-    Router::new()
+    let api = admission::api(api);
+    let server = &state.config.server;
+    let callers = admission::callers(server, server.bind.ip());
+    let routes = Router::new()
         .route("/livez", get(livez))
         .route("/health", get(livez))
         .route("/readyz", get(readyz))
         .merge(link_routes())
         .merge(api)
-        .layer(DefaultBodyLimit::max(state.config.server.max_body_bytes))
+        .layer(DefaultBodyLimit::max(server.max_body_bytes));
+    admission::guard(routes, callers)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             metrics::track,
@@ -223,16 +229,17 @@ fn link_routes() -> Router<AppState> {
         .merge(interact::capability_routes())
 }
 
-/// Only the links of [`router`], for a listener that serves another API.
-pub fn link_router(state: AppState) -> Router {
-    link_routes().with_state(state)
+/// Only the links of [`router`], for `callers` of a listener that serves another API.
+pub fn link_router(state: AppState, callers: Callers) -> Router {
+    admission::guard(link_routes(), callers).with_state(state)
 }
 
 /// The admin router (`server.admin_bind`): metrics only, never on the public listener.
 pub fn admin_router(state: AppState) -> Router {
-    Router::new()
-        .route("/metrics", get(metrics::render))
-        .with_state(state)
+    let server = &state.config.server;
+    let callers = admission::callers(server, server.admin_bind.ip());
+    let routes = Router::new().route("/metrics", get(metrics::render));
+    admission::guard(routes, callers).with_state(state)
 }
 
 /// The `METHOD /path` pairs the public router serves (for the route-coverage test).

@@ -25,7 +25,7 @@ use fc_scrape::Scraper;
 use fc_search::SearchEngine;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -134,7 +134,7 @@ impl App {
             AppState::new(config, scraper, store, Arc::new(SystemClock)).with_search(engine);
         Self {
             upstream,
-            router: router(state),
+            router: as_client(router(state)),
         }
     }
 

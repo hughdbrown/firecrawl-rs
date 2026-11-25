@@ -19,7 +19,7 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{assert_conforms, test_config};
+use fc_testkit::{as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -102,7 +102,7 @@ async fn app_for(blobs: &std::path::Path, ports: &[u16], searxng: Option<String>
     .with_search(search);
     let (jobs, stop) = (state.jobs.clone(), state.shutdown.clone());
     tokio::spawn(async move { jobs.run(webhooks, stop).await });
-    router(state)
+    as_client(router(state))
 }
 
 async fn send(

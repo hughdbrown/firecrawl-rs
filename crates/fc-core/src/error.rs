@@ -44,6 +44,8 @@ pub enum ErrorCode {
     Gone,
     /// 413: request body too large.
     PayloadTooLarge,
+    /// 415 (ferrocrawl): the body's content type is not one the endpoint takes.
+    UnsupportedMediaType,
     /// 422: invalid schema or non-conforming model output.
     Unprocessable,
     /// 429: rate limit exceeded.
@@ -87,6 +89,7 @@ impl ErrorCode {
             Conflict => 409,
             Gone => 410,
             PayloadTooLarge => 413,
+            UnsupportedMediaType => 415,
             Unprocessable => 422,
             RateLimited | ConcurrencyLimited => 429,
             Internal => 500,
@@ -119,6 +122,7 @@ impl ErrorCode {
             Conflict => "CONFLICT",
             Gone => "GONE",
             PayloadTooLarge => "PAYLOAD_TOO_LARGE",
+            UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
             Unprocessable => "UNPROCESSABLE_ENTITY",
             RateLimited => "RATE_LIMIT_EXCEEDED",
             ConcurrencyLimited => "CONCURRENCY_LIMIT_REACHED",

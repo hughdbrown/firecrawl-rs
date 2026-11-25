@@ -57,7 +57,7 @@ directory when given that server's `--config` (or `FERROCRAWL_CONFIG`).
 | `mcp.tool_prefix` | empty | Put before every tool name |
 | `mcp.hide_unavailable` | true | List only tools this build serves |
 | `mcp.bind` | `127.0.0.1:3004` | HTTP transport |
-| `mcp.allowed_hosts`, `mcp.allowed_origins` | none | More names and browser origins that may call it |
+| `mcp.allowed_hosts`, `mcp.allowed_origins` | none | More names and browser origins that may call it (the REST API has its own, under `server`) |
 | `mcp.max_message_bytes` | 4 MiB | Larger messages are refused |
 | `mcp.max_concurrent_calls` | 16 | More calls wait |
 

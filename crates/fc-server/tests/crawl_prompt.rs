@@ -20,7 +20,7 @@ use fc_core::config::Config;
 use fc_llm::testing::ScriptedLlm;
 use fc_server::{admin_router, describe_zdr, load_llm, reassert_zdr};
 use fc_store::Store;
-use fc_testkit::{FixtureServer, assert_conforms, test_config};
+use fc_testkit::{FixtureServer, as_client, assert_conforms, test_config};
 use serde_json::{Value, json};
 use support::{App, Gate, Setup};
 use tower::ServiceExt as _;
@@ -348,7 +348,7 @@ async fn metrics_report_model_usage() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    let response = admin_router(app.state.clone())
+    let response = as_client(admin_router(app.state.clone()))
         .oneshot(
             axum::http::Request::get("/metrics")
                 .body(axum::body::Body::empty())

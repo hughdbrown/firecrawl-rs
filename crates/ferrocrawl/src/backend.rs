@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderValue, Request, header};
+use fc_core::callers::Callers;
 use fc_core::config::Config;
 use fc_mcp::api::{ApiBackend, ApiFailure, ApiRequest, ApiResponse};
 use futures::StreamExt as _;
@@ -155,8 +156,8 @@ impl InProcessApi {
     }
 
     /// The links a listener exposes.
-    pub fn links(&self) -> axum::Router {
-        fc_server::link_router(self.engine.state.clone())
+    pub fn links(&self, callers: Callers) -> axum::Router {
+        fc_server::link_router(self.engine.state.clone(), callers)
     }
 
     /// The API-key check.
@@ -226,7 +227,11 @@ impl InProcessApi {
 
     async fn dispatch(&self, request: ApiRequest) -> Result<axum::response::Response, ApiFailure> {
         let failed = |e: axum::http::Error| ApiFailure::unreachable(format!("bad request: {e}"));
-        let mut builder = Request::builder().method(request.method).uri(request.path);
+        let mut builder = Request::builder()
+            .method(request.method)
+            .uri(request.path)
+            // The router answers only requests that name its host.
+            .header(header::HOST, "localhost");
         if let Some(kind) = request.content_type {
             builder = builder.header(header::CONTENT_TYPE, kind);
         }
