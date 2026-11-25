@@ -59,6 +59,7 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 500 | `INTERNAL_SERVER_ERROR` | Documented | yes |
 | 501 | `FEATURE_NOT_IMPLEMENTED` | ferrocrawl: §2.15.2 | no |
 | 502 | `ACTION_OUTCOME_UNKNOWN` | ferrocrawl: browser actions may have run, so the page was not retried (§2.15.5) | no |
+| 503 | `SANDBOX_UNAVAILABLE` | ferrocrawl: no sandbox for interact code (§1.6) | no |
 | 502 / 503 / 504 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` / `GATEWAY_TIMEOUT` | Documented | yes |
 
 The `THIRD_PARTY_DATA_*` codes are never returned: no free provider serves the URLs they are about
@@ -167,3 +168,18 @@ Firecrawl's indexes and providers (`docs/features/index.md`).
 - **`skills` search source** (SDK only): served (C-120).
 - **Composite MCP tools** (`people_company_search`, `people_company_enrich`, `jobs_search`) are
   emulated on search, scrape and JSON extraction (C-121).
+
+## Interact (Phase 7)
+
+Browser sessions work as in the contract and the docs snapshot (`docs/features/interact.md`,
+C-130 to C-139).
+
+- **Paths:** `/v2/interact*` as in the spec and `/v2/browser*` as in the pinned SDKs.
+- **Continuation:** the scrape's own page for `interact.resume_ttl_secs`, then its cookies, storage
+  and URL in a new context, until the job expires. Never signalled in a response.
+- **URLs:** `cdpUrl` is a default-deny CDP proxy, the live views a built-in page. A process without a
+  listener (the CLI, MCP over stdio) returns null.
+- **Refused:** `recordSession` (501; 400 under ZDR), `profile` on a scrape-bound call (400).
+- **Off:** downloads, and file inputs from paths.
+- **Replay safety:** code and prompts are marked before they start and never run again.
+- **Credits:** `creditsBilled` is compute units at the documented rates. 402 is never returned.

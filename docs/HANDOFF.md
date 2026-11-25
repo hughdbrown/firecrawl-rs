@@ -18,13 +18,12 @@ no prior context.
 
 - `main` holds everything but the unmerged branches below and M13, M19, M21 and M22: scrape, map, crawl, batch
   scrape, webhooks, the isolated browser, search (M10), LLM features (M11), MCP and CLI (M20), the menu
-  bar app, documents and media (M7, M17), indexes and the tool registry (M15, M16), README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
+  bar app, documents and media (M7, M17), indexes and the tool registry (M15, M16), interact (M12), README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
   builds with `--locked` and passes the default tests. Before search was merged, `just images` and
   two consecutive `just test-gated` runs passed (6 of 6, real Chromium and both pinned SDKs; one run
   reported one test as leaky).
-- Parity: 509 implemented, 292 emulated, 1024 missing of 1825 (`docs/PARITY.md`).
-- v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9) and a
-  real-browser submit-once test (assigned to wt-interact).
+- Parity: 561 implemented, 300 emulated, 964 missing of 1825 (`docs/PARITY.md`).
+- v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9).
 - `just deploy` builds, installs and starts the per-user background service and, on macOS, the
   menu bar app (`docs/features/menubar.md`). The Compose recipes are `compose-*` and still fail by
   design (no `compose.yaml`).
@@ -49,7 +48,6 @@ one list in `Store::init`.
 
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
-| wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
 | wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
 
 Older worktrees (phase-2, phase-3, phase-4, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
@@ -72,9 +70,9 @@ An earlier merge commit claimed otherwise. Its `feedback` table no longer clashe
 
 ## Recommended order
 
-1. wt-menubar, wt-mcp, wt-llmwire (M11), wt-docs (M7, M17; C-110, C-111) and
-   wt-index (M15, M16; C-120 to C-129) are merged.
-2. wt-interact, wt-monitor.
+1. wt-menubar, wt-mcp, wt-llmwire (M11), wt-docs (M7, M17; C-110, C-111), wt-index (M15, M16;
+   C-120 to C-129) and wt-interact (M12; C-130 to C-139) are merged.
+2. wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
 For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
@@ -87,8 +85,14 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
 - Services are built in `Engine::build` and loops start in `Engine::spawn_jobs` and `spawn_sweeper`
   (crates/ferrocrawl/src/engine.rs). Anything a slice wires into `serve()` must move there, or MCP and
   the CLI won't have it.
-- `mcp` may run beside a server on one database: container sweeping must never touch another live
-  process, and two monitor schedulers must never run a check twice.
+- `mcp` may run beside a server on one database: two monitor schedulers must never run a check twice.
+  Containers and networks are labelled with `fc_browser::instance::label_args`, and only those whose
+  process has let go of its lock are swept; label any new kind the same way.
+- The engine's scraper uses `InteractService::backend()` and `retention()`. Opening a page any other way
+  ignores warm pages and the profiles sessions save to. A scrape whose ID the caller gets sets
+  `ScrapeContext::retain`.
+- Browser targets of type `browser_ui` (Chromium's own interface) share a page's context and must stay
+  out of the CDP filter.
 - The background service, the CLI and `ferrocrawl mcp` share the data directory of
   `fc_core::dirs::user_data_dir`. New per-user files belong there.
 - Tests that load a launchd job or open a window are gated behind `just test-mac`; they use a

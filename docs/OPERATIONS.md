@@ -25,6 +25,10 @@ After a crash, a job is picked up again once its lease lapses (`storage.job_leas
 default). A job is tried `storage.job_max_attempts` times (3). Zero-data-retention jobs can't be
 resumed after a restart, because their key existed only in memory.
 
+Browser sessions end when their process stops; their calls answer 410. Code or a prompt that was running
+is never run again. Containers a crash left behind are removed when the next process starts its own, or
+within ten minutes by a running server.
+
 ## Limits
 
 | Key | Effect when reached |
@@ -61,7 +65,9 @@ same egress policy as scrapes, so internal receivers need `security.target_allow
 ## Backup
 
 Stop the server, or use `sqlite3 ferrocrawl.db ".backup copy.db"`. Copying the file alone while
-the server runs can miss data in the WAL. Artifacts are in `storage.blob_dir`.
+the server runs can miss data in the WAL. Artifacts are in `storage.blob_dir`. Without
+`storage.signing_secret`, `interact.key` beside it opens what is kept for continuing scrapes: losing it
+only means that those scrapes answer 409 to interact. Don't store it with the database.
 
 ## Not covered yet
 

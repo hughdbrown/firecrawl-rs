@@ -8,9 +8,9 @@ ferrocrawl is an independent, clean-room implementation of the public API contra
 affiliated with Firecrawl.
 
 > **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping, search,
-> document parsing, the specialized indexes and the tool registry work today, and the LLM features work with a model of your own. The rest of the
-> API is not built yet,
-> and calling it returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
+> document parsing, browser sessions, the specialized indexes and the tool registry work today, and
+> the LLM features work with a model of your own. The rest of the API is not built yet, and calling
+> it returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
 
 - [What it does](#what-it-does)
@@ -33,6 +33,7 @@ affiliated with Firecrawl.
 | A site URL | A list of its URLs, from page links, sitemaps and pages you scraped earlier |
 | A site URL and limits | Every page of the site, crawled by a background job that survives restarts |
 | A list of URLs | All of them, scraped by one background job |
+| A scrape, and code or a prompt | The page it left, driven by Playwright (Node or Python), `agent-browser` or your model |
 
 It also provides:
 
@@ -60,7 +61,8 @@ It also provides:
 | `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works (crawl `prompt` and `/v2/crawl/params-preview` need the LLM) |
 | `json`, `summary`, `question`, `query`, `product`, `menu` formats; `changeTracking` by field; `onlyCleanContent`, `checkPromptInjection`; `/v2/extract` | Works with an OpenAI-compatible endpoint (`[llm]` in the configuration); 503 without one. See [docs/features/llm.md](docs/features/llm.md) |
 | PDF, Office, EPUB and image parsing (`/v2/parse`, and document URLs anywhere); `audio` and `video` formats | Work. Images and scanned PDFs need OCR models (`just ocr-models`); audio and video need Docker and `just images`. See [docs/features/docs.md](docs/features/docs.md) |
-| Interact, agent, monitors | Not yet |
+| Browser sessions: `/v2/scrape/{jobId}/interact`, `/v2/interact`, live view, CDP | Work, need Docker; code needs `just images-sandbox`, prompts need `[llm]`. See [docs/features/interact.md](docs/features/interact.md) |
+| Agent, monitors | Not yet |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
 | Research, protein, developer and government indexes; data providers, tool discovery and skills (`alexandria`, `domainTools`) | Work, on free public APIs; optional keys add sources. See [docs/features/index.md](docs/features/index.md) |
 | `/v1/*` | Not yet |
@@ -122,6 +124,9 @@ just images
 docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
 docker build -t ferrocrawl-browser:latest deploy/browser
 docker build -t ferrocrawl-media:latest deploy/media       # audio and video formats
+
+just images-sandbox        # code in browser sessions (interact); or:
+docker build -t ferrocrawl-sandbox:latest deploy/sandbox
 ```
 
 ferrocrawl starts and stops the containers itself. Without them, requests that require a browser
@@ -184,6 +189,7 @@ ferrocrawl scrape https://example.com -o page.md
 ferrocrawl scrape https://example.com --full-page              # keep nav, footer and so on
 ferrocrawl scrape https://example.com --include-tag article --exclude-tag .ads
 ferrocrawl scrape https://example.com --engine browser         # needs the browser engine
+ferrocrawl interact -c "await page.title()"                    # continue it with code or a prompt
 
 ferrocrawl parse report.pdf                                    # a local file as Markdown
 ferrocrawl map https://example.com --limit 100                 # one URL per line
@@ -315,7 +321,8 @@ console.log(doc.markdown);
 | `developer_search`, `gov_search`, research calls, provider calls | Work, on free public sources |
 | `extract`, the crawl params preview | Works with `[llm]` |
 | `parse`, `get_parse_formats` | Works |
-| `agent`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
+| `interact`, `stop_interaction`, `browser`, `browser_execute`, `list_browsers`, `delete_browser` | Work with the browser engine; code needs `just images-sandbox`, prompts need `[llm]` |
+| `agent`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
 | Any `/v1` call | `501 FEATURE_NOT_IMPLEMENTED`; use a v2 client |
 
 A gradual move works well: create one client for ferrocrawl and one for Firecrawl, and route calls
@@ -404,8 +411,8 @@ Clients configured with JSON (Claude Desktop, Cursor and others):
 The official server also works, with `ferrocrawl serve` running: set
 `FIRECRAWL_API_URL=http://127.0.0.1:3002` for `npx -y firecrawl-mcp@3.41.0`.
 
-It advertises all of Firecrawl's tools; those for endpoints that aren't built yet (the agent,
-interact, monitors) come back as tool errors saying so. If your client can restrict tools, leave
+It advertises all of Firecrawl's tools; those for endpoints that aren't built yet (the agent
+and monitors) come back as tool errors saying so. If your client can restrict tools, leave
 those out, so that the model doesn't waste turns on them.
 
 If the hosted Firecrawl MCP server is also connected, remove it or give the two distinct names, or
@@ -465,6 +472,7 @@ def read_web_page(url: str) -> str:
 | `SCRAPE_TIMEOUT`, `BAD_GATEWAY`, `GATEWAY_TIMEOUT` | Retry once or twice with backoff |
 | `RATE_LIMIT_EXCEEDED`, `CONCURRENCY_LIMIT_REACHED` | Wait, then retry |
 | `BROWSER_EGRESS_UNAVAILABLE` | Retry without browser features, or ask the operator to run `doctor` |
+| `SANDBOX_UNAVAILABLE` | Use a prompt instead of code, or ask the operator to run `doctor` |
 | `ACTION_OUTCOME_UNKNOWN` | Don't repeat it blindly: the browser actions may already have run |
 | `UNAUTHORIZED` | Ask the operator for a key |
 
@@ -506,6 +514,8 @@ FERROCRAWL_SERVER__BIND=127.0.0.1:4000 ferrocrawl serve
 | `storage.job_retention_hours` | `24` | How long results stay retrievable |
 | `storage.webhook_secret` | none (unsigned) | Signs webhook deliveries |
 | `storage.signing_secret` | random per start | Set it so file URLs survive a restart |
+| `interact.resume_ttl_secs` | `600` | How long a scraped page stays open for interact |
+| `interact.max_sessions` | `6` | Browser sessions at once |
 
 The rest are in `crates/fc-core/src/config.rs`. `FERROCRAWL_LOG` sets the log level (for example
 `debug`).
@@ -516,9 +526,11 @@ The rest are in `crates/fc-core/src/config.rs`. `FERROCRAWL_LOG` sets the log le
   blocked on each connection, including redirects and DNS rebinding.
 - **The browser is contained.** Chromium runs on a container network with no route out except the
   `fc-egress` gateway. If that isn't available, browser requests fail; they never run without it.
+- **Session code is contained.** Interact code runs in a container without a network; it reaches its
+  own session's page through a default-deny DevTools filter, and the web through the egress policy.
 - **Clients are isolated.** Another client's ID and an unknown ID both return 404.
-- **Risky options are gated.** Under `shared`, `skipTlsVerification` is refused unless the operator
-  enables it.
+- **Risky options are gated.** Under `shared`, `skipTlsVerification` and interact code are refused
+  unless the operator enables them.
 
 Known limit: Chromium's own sandbox is off, and the container is the boundary. See
 [ADR 0004](docs/adr/0004-browser-egress.md).
@@ -529,6 +541,7 @@ Known limit: Chromium's own sandbox is off, and the container is the boundary. S
 |---|---|
 | `compose.yaml does not exist yet` from `just compose-deploy` or `just compose-up` | Compose deployment isn't built. Use `just deploy` or `just serve` |
 | `BROWSER_EGRESS_UNAVAILABLE` | Start Docker and run `just images` |
+| `SANDBOX_UNAVAILABLE` | Start Docker and run `just images-sandbox` |
 | `URL_BLOCKED` for an internal site | Add its network to `security.target_allowlist_cidrs`, and its port to `fetch.allowed_ports` |
 | `ROBOTS_BLOCKED` | The site disallows it; see `fetch.respect_robots_default` |
 | Requests still reach api.firecrawl.dev | The Python SDK needs `api_url=` |

@@ -10,7 +10,7 @@
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
 | 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); M11 LLM features merged (2026-11-25), `/v1/extract` left to M19 |
 | 6. Documents, parse, media | M7, M17 | merged (2026-11-25) |
-| 7. Interact, agent, monitors | M12–M14 | not started |
+| 7. Interact, agent, monitors | M12–M14 | M12 interact merged (2026-11-25); M14 in an unmerged branch, M13 not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); M15, M16 merged (2026-11-25); M18 in an unmerged branch, M19 not started |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
 
@@ -548,3 +548,13 @@ on scrape and search, the library, skills and the composite MCP tools are merged
 PDFs are read in the parser process, and the composites read result pages through the shared LLM
 runtime. Parity is now 509 implemented, 292 emulated, 1024 missing. Every bundled provider endpoint
 except FRED (needs a key) was called once against the live service when its fixture was recorded.
+
+### Phase 7 checkpoint: interact (M12, 2026-11-25)
+
+Scrape-bound and standalone browser sessions, continuation of every scrape kind, ZDR sessions, code
+in the sandbox container (Node, Python, bash), prompt mode on the shared LLM runtime, the CDP proxy,
+the live views and persistent profiles are merged; see `docs/features/interact.md` (C-130 to C-139).
+The CLI command and the MCP tools answer. Parity is now 561 implemented, 300 emulated, 964 missing.
+The gated tests drive the real binary with real Chromium and the real sandbox, including the
+submit-once test across a killed server, and both pinned SDKs. Prompt mode also answered correctly
+once with `qwen3.8:27b-mlx`. Podman and Linux are untested. Session recordings are out of scope.
