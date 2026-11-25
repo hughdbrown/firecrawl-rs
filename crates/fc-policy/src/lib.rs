@@ -5,6 +5,7 @@
 //! follow `PROMPT.md` §1.6 and the OWASP SSRF Prevention Cheat Sheet.
 
 pub mod egress;
+pub mod own;
 pub mod profile;
 pub mod robots;
 pub mod threat;

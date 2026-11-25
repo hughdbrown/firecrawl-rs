@@ -19,5 +19,8 @@ texting_robots.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true

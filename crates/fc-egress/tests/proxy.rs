@@ -214,3 +214,29 @@ async fn connect_tunnel_carries_bytes_to_an_allowed_target() {
     stream.read_to_string(&mut response).await.unwrap();
     assert!(response.ends_with("through the proxy"), "{response}");
 }
+
+#[tokio::test]
+async fn networks_the_gateway_is_told_about_are_refused_by_address_and_by_name() {
+    let s = site().await;
+    let own: IpAddr = "2600:1:2:3::9".parse().unwrap();
+    let lookup = StaticLookup::new().with("own.test", &[own]);
+    let policy = EgressPolicy::new(true, Vec::new(), vec![80, 443, s.port()])
+        .with_denied(vec!["2600:1:2:3::/64".parse().unwrap()]);
+    let policy = Arc::new(policy);
+    let resolver = GuardedResolver::new(Arc::new(lookup), policy.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("http://{}", listener.local_addr().unwrap());
+    let stop = CancellationToken::new();
+    tokio::spawn(EgressProxy::new(policy, resolver).serve(listener, stop.clone()));
+    let c = client(&proxy_url);
+    for url in ["http://own.test/", "http://[2600:1:2:3::9]/"] {
+        let response = c.get(url).send().await.unwrap();
+        assert_eq!(response.status(), 403, "{url}");
+        assert!(
+            response.text().await.unwrap().contains("own network"),
+            "{url}"
+        );
+    }
+    assert!(c.get("https://own.test/").send().await.is_err(), "CONNECT");
+    stop.cancel();
+}

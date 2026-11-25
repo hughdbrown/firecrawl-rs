@@ -18,6 +18,8 @@ use std::time::Duration;
 
 use fc_core::config::Config;
 use fc_core::{ErrorCode, FcError, FcResult};
+use fc_policy::own::{deny_argument, own_public_networks};
+use ipnet::IpNet;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
@@ -144,6 +146,8 @@ struct Stack {
     /// Host-side published DevTools port per slot.
     host_ports: Vec<u16>,
     browsers: HashMap<usize, String>,
+    /// The host's networks the gateway was told to refuse.
+    denied: Vec<IpNet>,
 }
 
 impl Stack {
@@ -245,7 +249,10 @@ impl ContainerIsolation {
             }
         }
         let base = base.ok_or_else(|| egress_unavailable(&last_error))?;
+        let denied = own_public_networks()
+            .map_err(|e| egress_unavailable(&format!("listing this machine's networks: {e}")))?;
         let mut stack = Stack {
+            denied,
             network,
             gateway,
             base,
@@ -306,6 +313,7 @@ impl ContainerIsolation {
         }
         args.push(s.egress_image.clone());
         args.push("--require-forward-secret".into());
+        args.extend(deny_argument(&stack.denied));
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
         let started: FcResult<()> = async {
@@ -489,6 +497,17 @@ impl ContainerIsolation {
         let _ = self.cli(&["network", "rm", &stack.network]).await;
     }
 
+    /// Whether this machine joined a network since the gateway was started, which the gateway
+    /// therefore does not refuse.
+    pub async fn is_outdated(&self) -> bool {
+        match self.stack.lock().await.as_ref() {
+            None => false,
+            Some(stack) => own_public_networks().map_or(true, |now| {
+                now.iter().any(|net| !stack.denied.contains(net))
+            }),
+        }
+    }
+
     /// Stop every container and remove the network.
     pub async fn shutdown(&self) {
         let stack = self.stack.lock().await.take();
@@ -557,6 +576,29 @@ mod tests {
         let err = iso.start_browser(0, None).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::BrowserEgressUnavailable);
         assert_eq!(err.code.as_str(), "BROWSER_EGRESS_UNAVAILABLE");
+    }
+
+    #[tokio::test]
+    async fn a_gateway_that_misses_a_network_is_outdated() {
+        let settings =
+            IsolationSettings::from_config(&Config::default(), "definitely-not-a-runtime");
+        let own = own_public_networks().unwrap();
+        let iso = ContainerIsolation::new(settings);
+        assert!(!iso.is_outdated().await, "nothing runs");
+        // What a Wi-Fi left behind does not matter; what was joined does.
+        let mut known = own.clone();
+        known.push("2600:1:2:3::/64".parse().unwrap());
+        for (denied, outdated) in [(known, false), (Vec::new(), !own.is_empty())] {
+            *iso.stack.lock().await = Some(Stack {
+                network: "none".into(),
+                gateway: "none".into(),
+                base: Ipv4Addr::new(10, 213, 0, 0),
+                host_ports: Vec::new(),
+                browsers: HashMap::new(),
+                denied,
+            });
+            assert_eq!(iso.is_outdated().await, outdated);
+        }
     }
 
     #[test]

@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 fc-core.workspace = true
+fc-net.workspace = true
+ipnet.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 async-trait.workspace = true

@@ -17,6 +17,9 @@ pub mod robots;
 pub mod service;
 pub mod webhook;
 
+/// This machine's own networks, for crates that start a gateway.
+pub use fc_policy::own;
+
 pub use block::block_signal;
 pub use fc_policy::RobotsVerdict;
 pub use fetch::{FetchRequest, FetchedResponse, TargetFetcher};

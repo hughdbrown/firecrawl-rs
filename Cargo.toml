@@ -143,6 +143,7 @@ dashmap = "6.2"
 croner = "4.0"
 
 # service control, the macOS menu bar app, parser-worker rlimits and group kill
+nix = { version = "0.32", default-features = false, features = ["net"] }
 rustix = { version = "1.1", features = ["process", "stdio"] }
 toml_edit = "0.25"
 tray-icon = { version = "0.26", default-features = false }

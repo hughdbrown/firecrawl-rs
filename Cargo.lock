@@ -1597,6 +1597,7 @@ dependencies = [
  "fc-policy",
  "fc-testkit",
  "futures",
+ "ipnet",
  "rand 0.10.4",
  "serde_json",
  "sha2 0.11.1",
@@ -1844,7 +1845,9 @@ dependencies = [
  "async-trait",
  "axum",
  "fc-core",
+ "fc-net",
  "fc-testkit",
+ "ipnet",
  "rand 0.10.4",
  "serde_json",
  "tempfile",
@@ -1898,6 +1901,7 @@ version = "0.1.0"
 dependencies = [
  "fc-core",
  "ipnet",
+ "nix",
  "proptest",
  "serde_json",
  "texting_robots",
@@ -3431,6 +3435,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "micromap"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3602,6 +3615,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

@@ -342,7 +342,7 @@ you chose self-hosting to keep URLs private.
 | robots.txt on `/scrape` | Not checked | Checked; returns `ROBOTS_BLOCKED`. Turn off with `fetch.respect_robots_default = false` |
 | Proxies, `location.country` | Firecrawl's proxy network | Your own proxies from `[proxy]`; otherwise a direct request with a `warning` |
 | Anti-bot pages | Hosted anti-bot handling | No CAPTCHA solving or fingerprint spoofing, so expect lower success on protected sites |
-| Private and internal addresses | n/a | Blocked unless listed in `security.target_allowlist_cidrs` |
+| Private and internal addresses, and this machine's own networks | n/a | Blocked unless listed in `security.target_allowlist_cidrs` |
 | `skipTlsVerification` | Per request | Allowed under `local`; under `shared` the operator must enable it |
 | `redactPII` | Model-based | `fast` uses patterns only; `accurate` and `aggressive` use your model and fail the request if it can't read all of the text |
 

@@ -967,6 +967,7 @@ struct Inner {
     adblock: Option<Arc<AdBlocker>>,
     shared_browser: tokio::sync::Mutex<Option<(CdpClient, String)>>,
     pages: Arc<Semaphore>,
+    max_pages: u32,
     profile_slots: Arc<Semaphore>,
     free_slots: Mutex<Vec<usize>>,
     profile_locks: Mutex<HashMap<PathBuf, ProfileLocks>>,
@@ -996,10 +997,23 @@ impl ChromiumBackend {
                 adblock,
                 shared_browser: tokio::sync::Mutex::new(None),
                 pages: Arc::new(Semaphore::new(max_pages.max(1))),
+                max_pages: u32::try_from(max_pages.max(1)).unwrap_or(u32::MAX),
                 profile_slots: Arc::new(Semaphore::new(profile_slots)),
                 free_slots: Mutex::new((1..=profile_slots).rev().collect()),
                 profile_locks: Mutex::new(HashMap::new()),
             }),
+        }
+    }
+
+    /// Replace a gateway that doesn't know this machine's present networks, once no page uses it.
+    /// Until then the page-level policy, which always knows them, covers literal addresses.
+    async fn renew(&self) {
+        if !self.inner.isolation.is_outdated().await {
+            return;
+        }
+        if let Ok(_idle) = self.inner.pages.try_acquire_many(self.inner.max_pages) {
+            tracing::info!("this machine's networks changed; replacing the browser's gateway");
+            self.shutdown().await;
         }
     }
 
@@ -1196,6 +1210,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 #[async_trait::async_trait]
 impl BrowserBackend for ChromiumBackend {
     async fn open(&self, spec: &PageSpec) -> FcResult<Box<dyn Page>> {
+        self.renew().await;
         let permit = self
             .inner
             .pages

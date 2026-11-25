@@ -38,6 +38,10 @@ struct Args {
     /// CIDRs exempt from the private-network block (comma-separated). Empty by default.
     #[arg(long, env = "FC_EGRESS_ALLOW_CIDRS", value_delimiter = ',')]
     allow_cidrs: Vec<IpNet>,
+    /// CIDRs refused besides the fixed ranges (comma-separated): the host's own networks, which
+    /// can't be seen from in here.
+    #[arg(long, value_delimiter = ',')]
+    deny_cidrs: Vec<IpNet>,
     /// Only let these hosts and their subdomains through (comma-separated); unset = any host.
     /// The media downloader passes this as an argument, so a gateway image too old to enforce
     /// it fails to start instead of ignoring it.
@@ -94,11 +98,12 @@ fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<()> {
-    let policy = Arc::new(EgressPolicy::new(
+    let policy = EgressPolicy::new(
         !args.allow_private_networks,
         args.allow_cidrs,
         args.allowed_ports,
-    ));
+    );
+    let policy = Arc::new(policy.with_denied(args.deny_cidrs));
     let resolver = GuardedResolver::new(Arc::new(SystemLookup), policy.clone());
     let shutdown = CancellationToken::new();
     let secret: Option<Arc<str>> = args.forward_secret.filter(|s| !s.is_empty()).map(Arc::from);

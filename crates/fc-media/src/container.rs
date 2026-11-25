@@ -16,6 +16,8 @@ use std::time::Duration;
 use fc_core::config::Config;
 use fc_core::hosts::host_allowed;
 use fc_core::{ErrorCode, FcError, FcResult};
+use fc_net::own::{deny_argument, own_public_networks};
+use ipnet::IpNet;
 use serde_json::{Value, json};
 use tempfile::{NamedTempFile, TempPath};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -251,6 +253,25 @@ fn check_host(allowed: &[String], url: &Url) -> FcResult<()> {
     }
 }
 
+/// What the gateway lets through: arguments, not environment, because a gateway too old to know
+/// one of them must not start.
+fn gateway_policy(s: &MediaSettings, denied: &[IpNet]) -> Vec<String> {
+    let ports: Vec<String> = s.allowed_ports.iter().map(u16::to_string).collect();
+    let mut args = vec![
+        format!("--listen=0.0.0.0:{PROXY_PORT}"),
+        format!("--allowed-ports={}", ports.join(",")),
+        format!("--allow-hosts={}", s.allowed_hosts.join(",")),
+    ];
+    args.extend(deny_argument(denied));
+    if !s.allow_cidrs.is_empty() {
+        args.push(format!("--allow-cidrs={}", s.allow_cidrs.join(",")));
+    }
+    if !s.block_private_networks {
+        args.push("--allow-private-networks".into());
+    }
+    args
+}
+
 /// One extraction's containers, network and volume.
 struct Job {
     bin: String,
@@ -428,7 +449,6 @@ impl Job {
         let [a, b, c, d] = base.octets();
         let gateway_ip = Ipv4Addr::new(a, b, c, d + 2);
 
-        let ports: Vec<String> = s.allowed_ports.iter().map(u16::to_string).collect();
         let mut args: Vec<String> = [
             "create",
             "--name",
@@ -451,18 +471,9 @@ impl Job {
             args.extend(["--add-host".into(), format!("{name}:{ip}")]);
         }
         args.push(s.egress_image.clone());
-        // Arguments, not environment: a gateway too old to know `--allow-hosts` must not start.
-        args.extend([
-            format!("--listen=0.0.0.0:{PROXY_PORT}"),
-            format!("--allowed-ports={}", ports.join(",")),
-            format!("--allow-hosts={}", s.allowed_hosts.join(",")),
-        ]);
-        if !s.allow_cidrs.is_empty() {
-            args.push(format!("--allow-cidrs={}", s.allow_cidrs.join(",")));
-        }
-        if !s.block_private_networks {
-            args.push("--allow-private-networks".into());
-        }
+        let denied = own_public_networks()
+            .map_err(|e| media_unavailable(&format!("listing this machine's networks: {e}")))?;
+        args.extend(gateway_policy(s, &denied));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.cli(&args).await?;
         self.cli(&[
@@ -1118,6 +1129,32 @@ mod tests {
         for playlist in ["hls", "dash", "concat", "lavfi", "rtsp", "sdp", "image2"] {
             assert!(!demuxers.contains(&playlist), "{playlist}");
         }
+    }
+
+    #[test]
+    fn the_gateway_is_told_the_whole_policy() {
+        let mut s = MediaSettings::from_config(&Config::default());
+        let own = ["2600:1:2:3::/64".parse().unwrap()];
+        let args = gateway_policy(&s, &own);
+        assert!(
+            args.contains(&"--deny-cidrs=2600:1:2:3::/64".to_owned()),
+            "{args:?}"
+        );
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("--allow-hosts=") && a.len() > 20)
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("allow-cidrs") || a.contains("allow-private"))
+        );
+        s.allow_cidrs = vec!["10.0.0.1/32".into()];
+        s.block_private_networks = false;
+        let args = gateway_policy(&s, &[]);
+        assert!(args.contains(&"--allow-cidrs=10.0.0.1/32".to_owned()));
+        assert!(args.contains(&"--allow-private-networks".to_owned()));
+        assert!(!args.iter().any(|a| a.contains("deny")));
     }
 
     #[test]

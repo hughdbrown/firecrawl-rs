@@ -753,3 +753,55 @@ async fn body_is_returned_exactly() {
         &[0u8, 1, 2, 255]
     );
 }
+
+/// This machine's own globally routable address, if it has one. Connecting a UDP socket sends
+/// nothing; it only makes the system choose a source address.
+fn own_public_address() -> Option<IpAddr> {
+    ["[2001:4860::1]:9", "192.0.0.9:9"].iter().find_map(|to| {
+        let any = if to.starts_with('[') {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        };
+        let socket = std::net::UdpSocket::bind(any).ok()?;
+        socket.connect(to).ok()?;
+        let ip = socket.local_addr().ok()?.ip();
+        fc_policy::egress::blocked_range(ip).is_none().then_some(ip)
+    })
+}
+
+#[tokio::test]
+async fn this_machines_own_public_address_is_refused_without_connecting() {
+    let Some(own) = own_public_address() else {
+        eprintln!("this machine has no public address of its own: nothing to refuse");
+        return;
+    };
+    let listener = TcpListener::bind((own, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut config = Config::default();
+    config.fetch.allowed_ports.push(port);
+    let lookup = Arc::new(StaticLookup::new().with("own.test", &[own]));
+    let fetcher = TargetFetcher::new(&config, lookup.clone()).unwrap();
+    let cancel = CancellationToken::new();
+    let literal = format!("http://{}/", SocketAddr::new(own, port));
+    for target in [literal.clone(), format!("http://own.test:{port}/")] {
+        let url: url::Url = target.parse().unwrap();
+        let mut request = FetchRequest::get(url.clone());
+        request.deadline = Duration::from_secs(3);
+        let e = fetcher.fetch(&request, &cancel).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::UrlBlocked, "{target}: {e}");
+        assert!(fetcher.precheck(&url).await.is_err(), "{target}");
+        let webhooks = WebhookClient::new(&config, lookup.clone()).unwrap();
+        let e = webhooks
+            .deliver(&url, b"{}", &BTreeMap::new(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::UrlBlocked, "{target}: {e}");
+    }
+    let reached = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(reached.is_err(), "the listener was contacted");
+    // An operator who means it can allow it.
+    config.security.target_allowlist_cidrs = vec![own.to_string()];
+    let allowed = TargetFetcher::new(&config, lookup).unwrap();
+    assert!(allowed.precheck(&literal.parse().unwrap()).await.is_ok());
+}

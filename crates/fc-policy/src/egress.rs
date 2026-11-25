@@ -71,6 +71,10 @@ pub struct EgressPolicy {
     block_private: bool,
     allowlist: Vec<IpNet>,
     allowed_ports: Vec<u16>,
+    /// Refused besides the fixed ranges.
+    denied: Vec<IpNet>,
+    /// Refuse this machine's own networks, as they are at each check.
+    deny_own: bool,
 }
 
 impl EgressPolicy {
@@ -81,7 +85,16 @@ impl EgressPolicy {
             block_private,
             allowlist,
             allowed_ports,
+            denied: Vec::new(),
+            deny_own: false,
         }
+    }
+
+    /// Also refuse `networks`: what a gateway in a container is told about the host's own.
+    #[must_use]
+    pub fn with_denied(mut self, networks: Vec<IpNet>) -> Self {
+        self.denied = networks;
+        self
     }
 
     /// The `TargetFetcher` / `WebhookClient` policy from configuration.
@@ -103,11 +116,13 @@ impl EgressPolicy {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self::new(
+        let mut policy = Self::new(
             config.security.block_private_networks,
             allowlist,
             config.fetch.allowed_ports.clone(),
-        ))
+        );
+        policy.deny_own = true;
+        Ok(policy)
     }
 
     /// Ports permitted for target URLs.
@@ -152,9 +167,27 @@ impl EgressPolicy {
         if !self.block_private {
             return Ok(());
         }
-        match blocked_range(ip) {
+        let reason = blocked_range(ip).or_else(|| self.own_range(ip));
+        match reason {
             Some(reason) => Err(PolicyViolation::BlockedAddress(ip, reason)),
             None => Ok(()),
+        }
+    }
+
+    fn own_range(&self, ip: IpAddr) -> Option<&'static str> {
+        let of = |networks: &[IpNet]| {
+            let hit = |ip: IpAddr| networks.iter().any(|net| net.contains(&ip));
+            hit(ip) || embedded_v4(ip).is_some_and(|v4| hit(IpAddr::V4(v4)))
+        };
+        if of(&self.denied) {
+            return Some("this machine's own network");
+        }
+        if !self.deny_own {
+            return None;
+        }
+        match crate::own::own_networks() {
+            Ok(networks) => of(&networks).then_some("this machine's own network"),
+            Err(_) => Some("this machine's networks are unknown"),
         }
     }
 
@@ -244,6 +277,19 @@ fn blocked_v4(ip: Ipv4Addr) -> Option<&'static str> {
         .map(|(_, _, why)| *why)
 }
 
+/// The IPv4 address an IPv6 one stands for (mapped, NAT64, 6to4), which is where it leads.
+fn embedded_v4(ip: IpAddr) -> Option<Ipv4Addr> {
+    let IpAddr::V6(ip) = ip else { return None };
+    let [a, b, c, d, e, f, g, h] = ip.segments();
+    let v4 = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+    match (a, b) {
+        (0, 0) => ip.to_ipv4_mapped(),
+        (0x64, 0xff9b) if [c, d, e, f] == [0; 4] => Some(v4(g, h)),
+        (0x2002, high) => Some(v4(high, c)),
+        _ => None,
+    }
+}
+
 fn blocked_v6(ip: Ipv6Addr) -> Option<&'static str> {
     let seg = ip.segments();
     if ip.is_unspecified() {
@@ -273,6 +319,9 @@ fn blocked_v6(ip: Ipv6Addr) -> Option<&'static str> {
             seg[7] as u8,
         );
         return blocked_v4(v4);
+    }
+    if seg[0] == 0x64 && seg[1] == 0xff9b && seg[2] == 1 {
+        return Some("local-use NAT64");
     }
     if seg[0] == 0x2002 {
         let v4 = Ipv4Addr::new(
@@ -333,6 +382,8 @@ mod tests {
             "http://[fe80::1]/",
             "http://[64:ff9b::7f00:1]/",
             "http://[2002:7f00:1::]/",
+            "http://[64:ff9b:1::7f00:1]/", // local-use NAT64 (RFC 8215), whatever it embeds
+            "http://[64:ff9b:1:ffff::1]/",
             "http://2130706433/", // decimal 127.0.0.1
             "http://0x7f.0.0.1/", // hex
             "http://0177.0.0.1/", // octal
@@ -399,6 +450,47 @@ mod tests {
             p.check_url(&url("http://example.com:3000/")),
             Err(PolicyViolation::Port(3000))
         );
+    }
+
+    #[test]
+    fn denied_networks_are_refused_however_they_are_spelled() {
+        let p = policy().with_denied(vec![
+            "2600:1:2:3::/64".parse().unwrap(),
+            "93.184.215.0/24".parse().unwrap(),
+        ]);
+        for target in [
+            "http://[2600:1:2:3::9]/",
+            "http://[2600:1:2:3:ffff::]:8080/",
+            "http://93.184.215.14/",
+            "http://[::ffff:93.184.215.14]/",
+            "http://[64:ff9b::5db8:d70e]/",
+            "http://[2002:5db8:d70e::1]/",
+        ] {
+            let refused = p.check_url(&url(target));
+            assert!(
+                matches!(refused, Err(PolicyViolation::BlockedAddress(_, why)) if why.contains("own")),
+                "{target}: {refused:?}"
+            );
+            assert!(policy().check_url(&url(target)).is_ok(), "{target}");
+        }
+        for target in ["http://[2600:1:2:4::9]/", "http://93.184.216.14/"] {
+            assert!(p.check_url(&url(target)).is_ok(), "{target}");
+        }
+        // The operator's allowlist wins, as over the fixed ranges.
+        let mut allowed = p.clone();
+        allowed.allowlist = vec!["2600:1:2:3::9/128".parse().unwrap()];
+        assert!(allowed.check_url(&url("http://[2600:1:2:3::9]/")).is_ok());
+        assert!(allowed.check_url(&url("http://[2600:1:2:3::8]/")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_configured_policy_refuses_every_address_of_this_machine() {
+        let p = EgressPolicy::from_config(&Config::default()).unwrap();
+        for net in crate::own::own_networks().unwrap() {
+            assert!(p.check_ip(net.addr()).is_err(), "{net}");
+        }
+        assert!(p.check_ip("93.184.215.14".parse().unwrap()).is_ok());
     }
 
     #[test]
