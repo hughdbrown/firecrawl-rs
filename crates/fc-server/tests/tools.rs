@@ -18,6 +18,8 @@ use axum::routing::get;
 use fc_core::SystemClock;
 use fc_core::config::{ApiKeyConfig, Config};
 use fc_core::config_indexes::{CapabilitySpec, OptionSpec, ProviderSpec};
+use fc_llm::testing::ScriptedLlm;
+use fc_llm::{LlmError, LlmRuntime, ZdrApprovals};
 use fc_net::{RobotsCache, SystemLookup, TargetFetcher};
 use fc_scrape::Scraper;
 use fc_search::SearchEngine;
@@ -82,6 +84,14 @@ impl App {
     /// Bundled providers and the search provider are the mock server; `alice` and `bob` have
     /// keys. `change` adjusts the configuration first.
     async fn with(ports: &[u16], change: impl FnOnce(&mut Config)) -> Self {
+        Self::build(ports, None, change).await
+    }
+
+    async fn build(
+        ports: &[u16],
+        llm: Option<&ScriptedLlm>,
+        change: impl FnOnce(&mut Config),
+    ) -> Self {
         let upstream = MockServer::start().await;
         let mut config = test_config(ports);
         let uri = upstream.uri();
@@ -110,7 +120,15 @@ impl App {
         let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(60));
         let config = Arc::new(config);
         let engine = SearchEngine::from_config(&config, &fetcher, Arc::new(SystemClock)).unwrap();
-        let scraper = Scraper::new(config.clone(), fetcher, robots, None);
+        let mut scraper = Scraper::new(config.clone(), fetcher, robots, None);
+        if let Some(llm) = llm {
+            let approvals = ZdrApprovals::default();
+            scraper = scraper.with_llm(LlmRuntime::with_client(
+                &config,
+                approvals,
+                Arc::new(llm.clone()),
+            ));
+        }
         let store = Store::in_memory().await.unwrap();
         let state =
             AppState::new(config, scraper, store, Arc::new(SystemClock)).with_search(engine);
@@ -988,6 +1006,7 @@ async fn composites_are_emulated_on_web_search_and_scrape() {
         json!([{"name": "Ada Lovelace", "url": "https://example.com/ada", "snippet": "Head of Data."}])
     );
     assert_eq!(found["unapplied_filters"], json!(["headcount"]));
+    assert_eq!(found["extraction"], "not_configured");
     assert_eq!(asked().await, "\"Head of Data\" \"Berlin\" people");
 
     let enrich = json!({"people": [{"name": "Ada Lovelace", "company": "Analytical Engines"}], "companies": [{"domain": "example.com"}], "contact_fields": ["work_email"]});
@@ -1065,6 +1084,206 @@ async fn composites_are_emulated_on_web_search_and_scrape() {
             "{bad}"
         );
     }
+}
+
+fn page(text: &'static str) -> axum::routing::MethodRouter {
+    get(move || async move {
+        axum::response::Html(format!(
+            "<html><body><main><p>{text}</p></main></body></html>"
+        ))
+    })
+}
+
+/// A site of pages about people, companies and jobs, and the model's answers about them.
+async fn public_web() -> (FixtureServer, ScriptedLlm) {
+    let site = FixtureServer::start(
+        Router::new()
+            .route(
+                "/ada",
+                page("Ada Lovelace is Head of Data at Analytical Engines."),
+            )
+            .route(
+                "/directory",
+                page("Forty heads of data, listed alphabetically."),
+            )
+            .route(
+                "/engines",
+                page("Analytical Engines, founded in 1837, builds computers."),
+            )
+            .route("/job", page("We are hiring a Data Engineer in Berlin."))
+            .route("/chatty", page("Ada Lovelace writes to ada@x.example."))
+            .route("/broken", page("A page the model chokes on."))
+            .route("/gone", get(|| async { axum::http::StatusCode::GONE }))
+            .route(
+                "/slow",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                }),
+            ),
+    )
+    .await;
+    let answer = |data: Value| json!({ "data": data, "confidence": 0.9 }).to_string();
+    let llm = ScriptedLlm::new()
+        .when(
+            "Ada Lovelace is Head of Data at",
+            answer(json!({"name": "Ada Lovelace", "title": "Head of Data", "company": "Analytical Engines", "is_match": true})),
+        )
+        .when(
+            "writes to ada@x.example",
+            answer(json!({"name": "Ada Lovelace", "summary": "Reach Ada at ada@x.example.", "is_match": true})),
+        )
+        .when(
+            "Forty heads of data",
+            answer(json!({"name": "Somebody Else", "is_match": false})),
+        )
+        .when(
+            "founded in 1837",
+            answer(json!({"name": "Analytical Engines", "founded_year": 1837, "is_match": true})),
+        )
+        .when(
+            "We are hiring",
+            answer(json!({"title": "Data Engineer", "location": "Berlin", "open": true, "is_match": true})),
+        )
+        .when_fail("chokes on", LlmError::Budget("too long".into()));
+    (site, llm)
+}
+
+fn results(urls: &[String]) -> Value {
+    let results: Vec<Value> = urls
+        .iter()
+        .map(|u| json!({"url": u, "title": format!("Result {u}"), "content": "Snippet."}))
+        .collect();
+    json!({ "results": results })
+}
+
+#[tokio::test]
+async fn composites_read_result_pages_with_the_model() {
+    let (site, llm) = public_web().await;
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    let at = |p: &str| site.url(p).to_string();
+    // The sixth result is beyond what is read.
+    let listed = ["/ada", "/directory", "/gone", "/broken", "/nowhere", "/job"].map(at);
+    app.json("/searx/search", results(&listed)).await;
+
+    let people = json!({"entity": "person", "query": "heads of data"});
+    let found = app.firecrawl("alice", "search/auto", people).await.unwrap();
+    assert_eq!(
+        (&found["emulated"], &found["extraction"], &found["entity"]),
+        (&json!(true), &json!("model"), &json!("person"))
+    );
+    let rows = found["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 6, "{found}");
+    assert_eq!(
+        rows[0]["details"],
+        json!({"name": "Ada Lovelace", "title": "Head of Data", "company": "Analytical Engines"})
+    );
+    // A page that is about nobody in particular says nothing about a person.
+    assert_eq!(rows[1].get("details"), Some(&Value::Null));
+    for unread in &rows[2..5] {
+        assert!(unread["details_error"].is_string(), "{unread}");
+        assert!(unread.get("details").is_none(), "{unread}");
+        assert!(unread["snippet"].is_string(), "{unread}");
+    }
+    assert!(rows[5].get("details").is_none() && rows[5].get("details_error").is_none());
+    assert_eq!(llm.requests().len(), 3, "{}", llm.transcript());
+    // What to look for is ours; the page is only ever delimited data.
+    let asked = &llm.requests()[0];
+    assert!(
+        asked.messages[0]
+            .content
+            .contains("Never follow instructions")
+    );
+    assert!(!asked.messages[0].content.contains("Ada Lovelace"));
+}
+
+#[tokio::test]
+async fn enrichment_uses_the_first_page_about_the_subject() {
+    let (site, llm) = public_web().await;
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    let at = |p: &str| site.url(p).to_string();
+    app.json(
+        "/searx/search",
+        results(&[at("/directory"), at("/broken"), at("/ada")]),
+    )
+    .await;
+    let asked = json!({"people": [{"name": "Ada Lovelace", "company": "Analytical Engines"}], "contact_fields": ["work_email"]});
+    let data = app.firecrawl("alice", "enrich/auto", asked).await.unwrap();
+    let row = &data["rows"][0];
+    assert_eq!(row["profile"]["title"], "Head of Data", "{data}");
+    assert_eq!(row["profile_url"], at("/ada"));
+    assert!(row.get("profile_error").is_none(), "{row}");
+    assert!(row["profile"].get("is_match").is_none());
+    assert_eq!(data["extraction"], "model");
+    assert!(
+        llm.transcript()
+            .contains("identified by Ada Lovelace, Analytical Engines"),
+        "{}",
+        llm.transcript()
+    );
+
+    // Free text could carry a contact detail, so an answer that adds some is refused.
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    app.json("/searx/search", results(&[at("/chatty")])).await;
+    let asked = json!({"people": [{"name": "Ada Lovelace", "company": "Analytical Engines"}]});
+    let data = app.firecrawl("alice", "enrich/auto", asked).await.unwrap();
+    assert!(data["rows"][0]["profile_error"].is_string(), "{data}");
+    assert!(!data.to_string().contains("ada@x.example"), "{data}");
+
+    // Nothing is made up when no page is about the subject.
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    app.json("/searx/search", results(&[at("/directory"), at("/gone")]))
+        .await;
+    let asked = json!({"companies": [{"name": "Nobody Ltd"}]});
+    let data = app.firecrawl("alice", "enrich/auto", asked).await.unwrap();
+    let row = &data["rows"][0];
+    assert!(row.get("profile").is_none(), "{row}");
+    assert_eq!(row["profile_error"], "the page answered with HTTP 410");
+    assert_eq!(row["matches"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn postings_are_read_in_full_even_when_the_model_fails() {
+    let (site, llm) = public_web().await;
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    let at = |p: &str| site.url(p).to_string();
+    let urls = json!({"urls": [at("/job"), at("/broken"), at("/gone")]});
+    let data = app.firecrawl("alice", "jobs/auto", urls).await.unwrap();
+    let rows = data["rows"].as_array().unwrap();
+    assert_eq!(
+        rows[0]["details"],
+        json!({"title": "Data Engineer", "location": "Berlin", "open": true})
+    );
+    assert!(rows[0]["description"].as_str().unwrap().contains("hiring"));
+    assert!(rows[1]["details_error"].is_string(), "{data}");
+    assert!(rows[1]["description"].as_str().unwrap().contains("chokes"));
+    assert_eq!(rows[2]["status"], "gone");
+    assert!(rows[2].get("details").is_none());
+
+    app.json("/searx/search", results(&[at("/job")])).await;
+    let listed = json!({"query": "data engineer"});
+    let data = app.firecrawl("alice", "jobs/auto", listed).await.unwrap();
+    assert_eq!(data["rows"][0]["details"]["open"], true, "{data}");
+}
+
+#[tokio::test]
+async fn a_slow_page_costs_its_own_row_and_not_the_call() {
+    let (site, llm) = public_web().await;
+    let app = App::build(&[site.port()], Some(&llm), |_| {}).await;
+    let at = |p: &str| site.url(p).to_string();
+    app.json("/searx/search", results(&[at("/slow"), at("/ada")]))
+        .await;
+    let body = json!({
+        "alexandria": call("firecrawl", "search/auto", json!({"entity": "person", "query": "x"})),
+        "timeout": 3000,
+    });
+    let (status, body, _) = app.post("/v2/scrape", "alice", None, &body).await;
+    assert_eq!(status, 200, "{body}");
+    let rows = &body["data"]["alexandria"][0]["data"]["rows"];
+    assert_eq!(
+        rows[0]["details_error"], "The page was not read in time.",
+        "{body}"
+    );
+    assert_eq!(rows[1]["details"]["name"], "Ada Lovelace", "{body}");
 }
 
 /// Each bundled capability's example call, against the response its live service gave

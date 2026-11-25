@@ -96,11 +96,11 @@ pub fn parse_tool_request(body: &Value) -> FcResult<ToolRequest> {
     };
     let timeout = match map.get("timeout") {
         None | Some(Value::Null) => None,
-        Some(v) => match v.as_u64().filter(|ms| *ms > 0) {
+        Some(v) => match v.as_u64().filter(|ms| (1..=300_000).contains(ms)) {
             Some(ms) => Some(Duration::from_millis(ms)),
             None => {
                 return Err(FcError::bad_request(
-                    "timeout must be a positive number of milliseconds",
+                    "timeout must be between 1 and 300000 milliseconds",
                 ));
             }
         },
@@ -152,6 +152,8 @@ mod tests {
             json!({"alexandria": one, "formats": ["markdown"]}),
             json!({"alexandria": one, "zeroDataRetention": true}),
             json!({"alexandria": one, "timeout": 0}),
+            json!({"alexandria": one, "timeout": 300_001}),
+            json!({"alexandria": one, "timeout": u64::MAX}),
             json!({"alexandria": "npm/package"}),
             json!({"alexandria": {"provider": "npm"}}),
             json!({"alexandria": {"provider": "", "capability": "c"}}),
