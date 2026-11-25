@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::Result;
 use fc_browser::{AutoBackend, BrowserBackend as _};
 use fc_core::config::Config;
+use fc_core::sandbox::Sandbox as _;
 use fc_search::SearchEngine;
 use tokio_util::sync::CancellationToken;
 
@@ -194,6 +195,27 @@ pub async fn run(config: Config) -> Result<ExitCode> {
         ),
     });
     browser.shutdown().await;
+
+    checks.push(
+        match fc_interact::sandbox::ContainerSandbox::new(&config)
+            .availability()
+            .await
+        {
+            Ok(()) => check(
+                "code sandbox (interact)",
+                Status::Ok,
+                format!("image {}", config.interact.sandbox_image),
+            ),
+            Err(reason) => check(
+                "code sandbox (interact)",
+                Status::Failed,
+                format!(
+                    "{reason}. Interact code (node, python, bash) returns SANDBOX_UNAVAILABLE until \
+                     fixed: start Docker/Podman/Colima and run `just images-sandbox`"
+                ),
+            ),
+        },
+    );
 
     checks.extend(crate::media_docs::checks(&config).await);
 

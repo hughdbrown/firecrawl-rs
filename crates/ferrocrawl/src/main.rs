@@ -5,6 +5,7 @@ mod cli;
 mod config;
 mod doctor;
 mod engine;
+mod interact;
 mod mcp;
 mod media_docs;
 mod service;
@@ -254,7 +255,7 @@ async fn adblock_update(config: &Config) -> Result<ExitCode> {
 }
 
 async fn serve(config: Config) -> Result<ExitCode> {
-    let engine = engine::Engine::build(config).await?;
+    let engine = engine::Engine::build(config, true).await?;
     let (config, state) = (engine.config.clone(), engine.state.clone());
     let public = tokio::net::TcpListener::bind(config.server.bind)
         .await
@@ -279,6 +280,7 @@ async fn serve(config: Config) -> Result<ExitCode> {
     });
     let sweeper = engine.spawn_sweeper();
     let jobs = engine.spawn_jobs()?;
+    let interact = engine.spawn_interact();
 
     let admin_shutdown = shutdown.clone();
     let admin_task = tokio::spawn(
@@ -294,6 +296,7 @@ async fn serve(config: Config) -> Result<ExitCode> {
     let _ = sweeper.await;
     // Running jobs stop and go back to the queue before the browser goes away.
     let _ = jobs.await;
+    let _ = interact.await;
     engine.stop_browser().await;
     Ok(ExitCode::SUCCESS)
 }

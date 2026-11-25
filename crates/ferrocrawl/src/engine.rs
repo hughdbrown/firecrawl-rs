@@ -8,26 +8,29 @@ use anyhow::{Context, Result};
 use fc_adblock::AdBlocker;
 use fc_browser::{AutoBackend, BrowserBackend as _};
 use fc_core::config::Config;
+use fc_interact::sandbox::ContainerSandbox;
+use fc_interact::{InteractParts, InteractService};
 use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::config;
+use crate::{config, interact};
 
 /// The service without any listener.
 pub struct Engine {
     pub config: Arc<Config>,
     pub state: fc_server::AppState,
     browser: Arc<AutoBackend>,
+    interact: InteractService,
 }
 
 impl Engine {
     /// Open the database and wire up every component.
     ///
     /// Anything a new feature needs is constructed here, so that it works in `serve`, `mcp` and
-    /// the CLI alike.
-    pub async fn build(config: Config) -> Result<Self> {
+    /// the CLI alike. `serves_urls`: a listener answers the URLs of browser sessions.
+    pub async fn build(config: Config, serves_urls: bool) -> Result<Self> {
         let fetcher =
             TargetFetcher::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
         let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(24 * 3600));
@@ -35,11 +38,26 @@ impl Engine {
         let store = open_store(&config).await?;
         let config = Arc::new(config);
         let browser = Arc::new(AutoBackend::new(config.clone(), adblock.clone()));
+        let llm = fc_server::load_llm(&config, &store).await?;
+        let interact = InteractService::new(InteractParts {
+            config: config.clone(),
+            store: store.clone(),
+            clock: Arc::new(fc_core::SystemClock),
+            browser: browser.clone(),
+            sandbox: Arc::new(ContainerSandbox::new(&config)),
+            egress: Arc::new(interact::Egress::new(&config).map_err(anyhow::Error::from)?),
+            llm: llm.clone(),
+            replay_secret: interact::replay_secret(&config, data_dir(&config)),
+            serves_urls,
+        })
+        .map_err(anyhow::Error::from)?;
         let mut scraper = crate::media_docs::wire(
-            Scraper::new(config.clone(), fetcher, robots, adblock).with_browser(browser.clone()),
+            Scraper::new(config.clone(), fetcher, robots, adblock)
+                .with_browser(interact.backend())
+                .with_retention(interact.retention()),
             &config,
         )?;
-        if let Some(llm) = fc_server::load_llm(&config, &store).await? {
+        if let Some(llm) = llm {
             scraper = scraper.with_llm(llm);
         }
         let state = fc_server::AppState::new(
@@ -54,17 +72,25 @@ impl Engine {
             Arc::new(fc_core::SystemClock),
         )
         .map_err(anyhow::Error::from)?;
-        let state = state.with_search(search);
+        let state = state.with_search(search).with_interact(interact.clone());
         Ok(Self {
             config,
             state,
             browser,
+            interact,
         })
     }
 
     /// Cancelled when the service should stop.
     pub fn shutdown(&self) -> CancellationToken {
         self.state.shutdown.clone()
+    }
+
+    /// Keep browser sessions and their retention in order until [`Engine::shutdown`] is
+    /// cancelled, then end them. Await this before [`Engine::stop_browser`].
+    pub fn spawn_interact(&self) -> JoinHandle<()> {
+        let (interact, shutdown) = (self.interact.clone(), self.shutdown());
+        tokio::spawn(async move { interact.run_until(shutdown).await })
     }
 
     /// Delete expired data now and then every hour.
@@ -160,11 +186,15 @@ fn private_parent(database_url: &str) {
     }
 }
 
-pub fn adblock_dir(config: &Config) -> PathBuf {
+/// Where this configuration keeps its data.
+fn data_dir(config: &Config) -> &Path {
     Path::new(&config.storage.blob_dir)
         .parent()
         .unwrap_or(Path::new("."))
-        .join("adblock")
+}
+
+pub fn adblock_dir(config: &Config) -> PathBuf {
+    data_dir(config).join("adblock")
 }
 
 /// The filter lists downloaded by `adblock-update`, from this configuration's data directory or

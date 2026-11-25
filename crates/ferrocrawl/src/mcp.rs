@@ -181,21 +181,8 @@ async fn serve_http(
     };
     let mut app = router(McpServer::new(backend, settings), http, PATH);
     if let Some(api) = local {
-        // Signed artifact links carry their own authorization.
-        let files = api.router();
-        app = app.route(
-            "/v2/files/{id}",
-            axum::routing::get(move |request: axum::extract::Request| {
-                let files = files.clone();
-                async move {
-                    use tower::ServiceExt as _;
-                    match files.oneshot(request).await {
-                        Ok(response) => response,
-                        Err(never) => match never {},
-                    }
-                }
-            }),
-        );
+        // Signed artifact links and browser-session links carry their own authorization.
+        app = app.merge(api.links());
     }
     let listener = tokio::net::TcpListener::bind(config.mcp.bind)
         .await

@@ -131,9 +131,10 @@ impl InProcessApi {
     }
 
     async fn start(config: Config, localize: bool) -> Result<Arc<Self>> {
-        let engine = Engine::build(config).await?;
+        // A local service has no listener, so nothing would answer a session's URLs.
+        let engine = Engine::build(config, !localize).await?;
         let router = fc_server::router(engine.state.clone());
-        let tasks = Mutex::new(vec![engine.spawn_sweeper()]);
+        let tasks = Mutex::new(vec![engine.spawn_sweeper(), engine.spawn_interact()]);
         let api = Arc::new(Self {
             engine,
             router,
@@ -147,9 +148,9 @@ impl InProcessApi {
         Ok(api)
     }
 
-    /// The router itself, for the routes a listener exposes.
-    pub fn router(&self) -> axum::Router {
-        self.router.clone()
+    /// The links a listener exposes.
+    pub fn links(&self) -> axum::Router {
+        fc_server::link_router(self.engine.state.clone())
     }
 
     /// The API-key check.

@@ -133,7 +133,7 @@ test-ocr dir="data/ocr-models":
 test-compat: spec
     cd tests/compat/python && uv sync --locked -q
     cd tests/compat/node && npm ci --ignore-scripts --no-audit --no-fund
-    cargo {{cargo_config}} nextest run -p ferrocrawl --locked --run-ignored only --no-tests=fail \
+    FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run -p ferrocrawl --locked --run-ignored only --no-tests=fail \
         -E 'test(pinned_sdks)'
 
 # The M21 gate: every pinned operation must be served (expected to fail until then).
