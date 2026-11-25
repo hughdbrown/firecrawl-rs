@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use fc_net::GuardedResolver;
 use fc_policy::{EgressPolicy, PolicyViolation};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
@@ -102,13 +102,18 @@ impl EgressProxy {
                 accepted = listener.accept() => {
                     let Ok((stream, _)) = accepted else { continue };
                     let proxy = self.clone();
-                    tokio::spawn(async move { proxy.handle(stream).await });
+                    tokio::spawn(async move { proxy.serve_stream(stream).await });
                 }
             }
         }
     }
 
-    async fn handle(&self, client: TcpStream) {
+    /// Serve one client connection, whatever carries it (a TCP connection, or a stream out of a
+    /// sandbox that has no network).
+    pub async fn serve_stream<S>(&self, client: S)
+    where
+        S: AsyncRead + AsyncWrite + Send + Unpin,
+    {
         let mut client = BufReader::new(client);
         let head = match read_head(&mut client).await {
             Some(h) => h,
@@ -127,7 +132,10 @@ impl EgressProxy {
         }
     }
 
-    async fn dispatch(&self, client: &mut BufReader<TcpStream>, head: &str) -> Result<(), Refusal> {
+    async fn dispatch<S>(&self, client: &mut BufReader<S>, head: &str) -> Result<(), Refusal>
+    where
+        S: AsyncRead + AsyncWrite + Send + Unpin,
+    {
         let mut lines = head.split("\r\n");
         let request_line = lines.next().ok_or(Refusal::Malformed)?;
         let mut parts = request_line.split(' ');
@@ -236,7 +244,7 @@ impl EgressProxy {
 }
 
 /// Read the request head (through the blank line), bounded in size.
-async fn read_head(client: &mut BufReader<TcpStream>) -> Option<String> {
+async fn read_head<S: AsyncRead + Unpin>(client: &mut BufReader<S>) -> Option<String> {
     let mut head = Vec::new();
     loop {
         let mut byte = [0u8; 1];
