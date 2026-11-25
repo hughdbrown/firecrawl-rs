@@ -170,6 +170,41 @@ logs: _require-compose
 # Deploy: build images and (re)start the stack.
 deploy: docker-build up
 
+# Search backend, pinned by digest (multi-arch index of searxng/searxng:latest, 2026-11-24).
+searxng_image := "searxng/searxng@sha256:a7fc607aa6723f5a8982105bcc5ffba4d1b9fc7c6922a31a88d6e4cba49ef12a"
+searxng_settings := justfile_directory() / "deploy/searxng/settings.yml"
+
+# Start a local SearXNG on 127.0.0.1 and wait until it answers JSON. Point `[search] searxng_url` at it.
+searxng-up port="8888" name="ferrocrawl-searxng":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if docker container inspect {{name}} >/dev/null 2>&1; then
+        docker start {{name}} >/dev/null
+    else
+        docker run -d --name {{name}} --restart unless-stopped \
+            --publish 127.0.0.1:{{port}}:8080 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --memory 1g --pids-limit 512 \
+            --env SEARXNG_SECRET="$(openssl rand -hex 32)" \
+            --volume "{{searxng_settings}}:/etc/searxng/settings.yml:ro" \
+            {{searxng_image}} >/dev/null
+    fi
+    # 400 ("No query") means JSON is enabled; no search engine is contacted.
+    for _ in $(seq 60); do
+        status="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:{{port}}/search?format=json" || true)"
+        if [ "$status" = 400 ] || [ "$status" = 200 ]; then
+            echo "SearXNG is ready: [search] searxng_url = \"http://127.0.0.1:{{port}}\""
+            exit 0
+        fi
+        sleep 1
+    done
+    echo "SearXNG did not become ready (last HTTP status: $status); see: docker logs {{name}}" >&2
+    exit 1
+
+# Stop and remove the local SearXNG.
+searxng-down name="ferrocrawl-searxng":
+    docker rm --force {{name}}
+
 # Remove build artifacts and downloaded contract bytes.
 clean:
     cargo clean

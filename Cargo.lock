@@ -1689,6 +1689,7 @@ dependencies = [
  "fc-crawl",
  "fc-net",
  "fc-scrape",
+ "fc-search",
  "fc-server",
  "fc-store",
  "fc-testkit",
@@ -1701,6 +1702,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]

@@ -1,0 +1,20 @@
+# SearXNG for ferrocrawl: a private instance for one machine (`just searxng-up`).
+# The container's port is published on 127.0.0.1 only, so the public-instance protections
+# (bot limiter, image proxy) are off. Do not expose this instance to a network.
+use_default_settings: true
+
+general:
+  instance_name: "ferrocrawl search"
+  enable_metrics: false
+
+search:
+  safe_search: 0 # ferrocrawl sends safesearch with every request
+  formats:
+    - html # needed by the web interface and the health check
+    - json # needed by ferrocrawl
+
+server:
+  # secret_key comes from the SEARXNG_SECRET environment variable set by `just searxng-up`.
+  limiter: false
+  public_instance: false
+  image_proxy: false
