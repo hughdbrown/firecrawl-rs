@@ -93,6 +93,10 @@ impl Env {
             // The CLI keeps per-user state; a test leaves none in the developer's home.
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("XDG_CONFIG_HOME", self.dir.path().join("config"));
+        // These steer the gated tests; to the server they would be configuration overrides.
+        for name in ["TESTS", "MODEL", "BASE_URL", "API_KEY"] {
+            command.env_remove(format!("FERROCRAWL_LLM_{name}"));
+        }
         command
     }
 
