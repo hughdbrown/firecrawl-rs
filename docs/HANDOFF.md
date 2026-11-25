@@ -16,62 +16,73 @@ no prior context.
 
 ## State
 
-- `main` and `phase-4` hold Phases 1 to 4: scrape, map, crawl, batch scrape, webhooks, the isolated
-  browser, README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. `just ci` passed (606 tests) at the
-  code now on `main`. Afterwards `just images` and two consecutive `just test-gated` runs passed
-  (6 of 6, real Chromium and both pinned SDKs; one run reported one test as leaky).
-- Parity: 262 implemented, 13 emulated, 1550 missing of 1825 (`docs/PARITY.md`).
+- `main` holds Phases 1 to 4 and M10 search: scrape, map, crawl, batch scrape, webhooks, the isolated
+  browser, README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
+  builds with `--locked` and passes the default tests. Before search was merged, `just images` and
+  two consecutive `just test-gated` runs passed (6 of 6, real Chromium and both pinned SDKs; one run
+  reported one test as leaky).
+- Parity: 348 implemented, 26 emulated, 1451 missing of 1825 (`docs/PARITY.md`).
 - v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9) and a
   real-browser submit-once test (assigned to wt-interact).
 - `just deploy` still fails by design (no `compose.yaml`). Use `just serve`.
 
 ## Unmerged branches
 
-Each is a worktree in `.claude/worktrees/` branched from `2e1e3c0`. They were stopped early, none
-was reviewed and only wt-search was reported finished, and the last commit on each may be WIP that does not compile or pass
-tests. **Read `docs/handoff/<slice>.md` in that worktree first.** If it is missing, the agent did
-not get to write it: inspect `git log phase-4..` and `git status` there.
+Each branches from the old `2e1e3c0`. They were stopped early, none was reviewed, and the last commit
+on each may be WIP that does not compile or pass tests. The worktree directories are gone: run
+`git worktree prune`, then add a worktree per branch. **Read `docs/handoff/<slice>.md` there first.**
+If it is missing, inspect `git log 2e1e3c0..<branch>`.
+
+`main` was rewritten from `5c6a88e`, so move each branch onto it before anything else. `97b78ed` is
+the rewritten `2e1e3c0`:
+
+```text
+git rebase --onto 97b78ed 2e1e3c0 <branch>
+```
+
+Tried on 2026-11-24 without building: clean for all except wt-mcp, which conflicts in
+`crates/fc-store/tests/work.rs`. Merging onto the tip may conflict further. A rebased branch must
+pass `active` to `Store::claim_job_limited` and `fail_exhausted_jobs`, and must add its schema to the
+one list in `Store::init`.
 
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
 | wt-mcp | M20: native MCP server, CLI parity, per-user data directory, splits `serve()` into engine.rs | C-090..099 |
 | wt-menubar | `ferrocrawl service`, native `just deploy`, macOS menu bar app | C-100..104 |
-| wt-search | M10: search, map supplementation, local SearXNG on port 8888 | C-030..039 |
 | wt-llmwire | M11 wiring: LLM formats, extract, crawl prompt, params-preview | C-040..049 |
 | wt-docs | M7 wiring, `/v2/parse`, M17 audio and video | C-050..059 |
 | wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
 | wt-index | M15 indexes, M16 tool registry | C-070..079 |
 | wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
 
-Older worktrees (phase-2, phase-3, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
+Older worktrees (phase-2, phase-3, phase-4, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
 
-### wt-search: reported finished (code head 5bb924b, docs head 0653975), not reviewed or merged
+### wt-search: merged
 
-Checked by the lead: clean tree, 6 commits, merges into phase-4 without conflicts. **Reported by
-its agent and not re-run:** 674 tests pass, clippy, deps, deny and doc tests clean, `just test-compat`
-2 of 2 with both SDKs, 22 injected defects all caught, parity 348 implemented and 26 emulated, and a
-live check through a local SearXNG. The real-Chromium and LLM gates were not run on it. Details are in
-`docs/features/search.md` and `docs/handoff/search.md` on that branch. Reported gaps:
+`main` has a rebuilt copy of its commits, with fixes, so git still lists the original `wt-search` as
+unmerged. Don't merge it again. Details are in `docs/features/search.md` and
+`docs/handoff/search.md`. Not run on it: the real-Chromium and LLM gates. Gaps:
 
 - `developer` and `gov` give 503 until an index is connected (wt-index); `domainTools`,
   `toolDetail`, Alexandria sources and `threatProtection` give 501.
-- The DuckDuckGo fallback uses hand-written fixtures and was never checked live, and does not consult
-  robots.txt (C-031, needs the user's decision).
+- The DuckDuckGo fallback is off by default (C-038), obeys robots.txt (C-031), uses hand-written
+  fixtures and was never checked live.
 - `location` and some `tbs` forms are emulated with warnings (C-036); PDF and image `parsers` through
   search are untested.
-- Its report also raised a privacy default, but that part was cut off. Ask for or look for the default
-  that can send queries to an outside search engine before merging.
 
-Review and merge this one first: it is the only complete slice.
+### wt-monitor: not merged
+
+An earlier merge commit claimed otherwise. Its `feedback` table no longer clashes, but
+`Store::put_feedback` does (see the hazards).
 
 ## Recommended order
 
 1. **wt-mcp, then wt-menubar.** They deliver the user's goal most directly.
-2. wt-search and wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
+2. wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
 For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
-merge `phase-4` in, run `just ci` and `just test-gated`, review, merge, regenerate
+rebase it as above, run `just ci` and `just test-gated`, review, merge, regenerate
 `docs/PARITY.md` (branches must not commit it), and update README ("What works today", the
 migration table, the MCP tool list), STATUS and API_COMPAT.
 
@@ -82,12 +93,11 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
 - `mcp` may run beside a server on one database: container sweeping must never touch another live
   process, and two monitor schedulers must never run a check twice.
 - wt-mcp and wt-menubar must agree on one macOS data directory.
-- wt-search defines a `SpecializedSearch` trait that wt-index should implement.
-- wt-search creates a `feedback` table and wt-monitor creates one too (CONFIRMED:
-  `fc-store/src/search.rs:23` and `fc-store/src/team.rs:31`). `CREATE TABLE IF NOT EXISTS` hides the
-  clash, so whichever runs second silently uses the wrong schema. Rename one before merging both.
-- wt-search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
-- wt-search + wt-llmwire (reported by the search agent, branches never run together): connect extract's
+- Search defines a `SpecializedSearch` trait that wt-index should implement.
+- Search uses the table `search_feedback` and wt-monitor uses `feedback`, so the tables don't clash.
+  Both define `Store::put_feedback`: rename one.
+- Search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
+- Search + wt-llmwire (reported by the search agent, branches never run together): connect extract's
   web search with a `WebSearch` adapter over
   `state.search.engine().search(&EngineQuery::web(query, limit), &cancel)` that collects hit URLs, set
   with `state.jobs.set_web_search(..)`. wt-llmwire also changes `ServiceClient` redirects, so

@@ -8,7 +8,7 @@
 | 2. Safe fetch + extraction + CLI scrape | M2, M3, M4 | **complete** (2026-11-20) |
 | 3. REST server + browser | M0b, M5, M6 | **complete** (2026-11-22) |
 | 4. Cache, crawl, map, batch, jobs → **R1 `v0.1.0`** | M8, M9 | in progress |
-| 5. Search + LLM features | M10, M11 | LLM library integrated; API wiring pending |
+| 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); LLM library integrated, API wiring pending |
 | 6. Documents, parse, media | M7, M17 | M7 library integrated (2026-11-23); API/CLI wiring next |
 | 7. Interact, agent, monitors | M12–M14 | not started |
 | 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | not started |
@@ -495,3 +495,11 @@ batch options test; they have no per-option job test. Real GitHub Actions still 
 **Remaining for R1:** the gated browser run, a real-browser submission-counting test, the
 security checklist review for HTTP fetching, ownership and storage, then merge to `main` and tag.
 
+### Phase 5 checkpoint: search (M10, 2026-11-24)
+
+`POST /v2/search`, its feedback endpoint, map supplementation and a local SearXNG recipe are merged;
+see `docs/features/search.md`. The DuckDuckGo fallback and map supplementation are off by default
+(C-038). Parity is now 348 implemented, 26 emulated, 1451 missing. wt-monitor is **not** merged.
+
+The history from `5c6a88e` was rewritten so that each review fix sits in the commit that introduced
+the defect. The counts in earlier checkpoints are those measured at the time.

@@ -96,7 +96,8 @@ expire after `storage.past_url_retention_hours` (168 by default), and are capped
 by `budgets.max_frontier_urls`. ZDR, sensitive parameters and `storeInCache: false` never
 populate this inventory. Its metadata is also deleted by the server's hourly sweep.
 
-Search-engine supplementation is still M10. `auditMetadata` and `threatProtection` remain
+With `search.map_supplement = true`, results of a search for the host are added
+(`docs/features/search.md`). `auditMetadata` and `threatProtection` remain
 explicit `FEATURE_NOT_IMPLEMENTED` errors pending their policy milestone. The pinned map
 response defines no warning field, so discovery warnings remain internal to the library.
 The CLI `ferrocrawl map URL --sitemap skip --search docs --limit 10 --json` uses the same

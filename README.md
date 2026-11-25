@@ -7,8 +7,8 @@ at it by changing the base URL.
 ferrocrawl is an independent, clean-room implementation of the public API contract. It is not
 affiliated with Firecrawl.
 
-> **Status: in development (0.1.0).** Scraping, mapping, crawling and batch scraping work today.
-> Search, LLM extraction and the rest of the API are not built yet, and calling them returns an
+> **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping and search work
+> today. LLM extraction and the rest of the API are not built yet, and calling them returns an
 > explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
 
@@ -50,12 +50,13 @@ It also provides:
 | Area | Status |
 |---|---|
 | `POST /v2/scrape`, `GET /v2/scrape/{jobId}` | Works |
-| `POST /v2/map` | Works (no search-engine supplementation yet) |
+| `POST /v2/map` | Works (`search.map_supplement = true` adds search-engine results) |
+| `POST /v2/search` and its feedback | Works with a SearXNG server (`just searxng-up`); `developer` and `gov` need an index and return 503. See [docs/features/search.md](docs/features/search.md) |
 | Screenshots, actions, JavaScript rendering, branding, profiles | Works, needs Docker (see [Install](#3-add-the-browser-engine-optional)) |
 | `GET /v2/files/{id}` (signed artifact downloads) | Works |
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
 | `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works over REST and the SDKs (no CLI command yet; crawl `prompt` needs the LLM) |
-| Search; `json`, `summary`, `question`, `product`, `menu` formats; extract | Not yet |
+| `json`, `summary`, `question`, `product`, `menu` formats; extract | Not yet |
 | PDF, Office and image parsing; audio and video | Not yet |
 | Interact, agent, monitors | Not yet |
 | Research, developer and government indexes; native MCP server; `/v1/*` | Not yet |
@@ -285,7 +286,8 @@ console.log(doc.markdown);
 | `scrape` with `actions` or `screenshot` | Works with the browser engine |
 | `map` | Works |
 | `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from crawl `prompt` and the same scrape formats |
-| `search`, `extract`, `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
+| `search` | Works with SearXNG, apart from the `developer` and `gov` categories |
+| `extract`, `agent`, `parse`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
 | Any `/v1` call | `501 FEATURE_NOT_IMPLEMENTED`; use a v2 client |
 
 A gradual move works well: create one client for ferrocrawl and one for Firecrawl, and route calls
@@ -475,6 +477,8 @@ FERROCRAWL_SERVER__BIND=127.0.0.1:4000 ferrocrawl serve
 | `fetch.allowed_ports` | 80, 443, 8080, 8443 | Ports that scrapes may reach |
 | `proxy.basic`, `proxy.enhanced`, `proxy.by_country` | none | Your outbound proxies |
 | `browser.pool_size` | `4` | Browser slots |
+| `search.searxng_url` | `http://localhost:8888` | Your SearXNG server |
+| `search.fallback`, `search.map_supplement` | `none`, `false` | Send queries to DuckDuckGo, and mapped hosts to the search provider |
 | `storage.database_url`, `storage.blob_dir` | under `./data` | Where results are kept |
 | `storage.job_retention_hours` | `24` | How long results stay retrievable |
 | `storage.webhook_secret` | none (unsigned) | Signs webhook deliveries |
