@@ -122,7 +122,8 @@ pub fn report(failure: Failure, as_json: bool) -> ExitCode {
             let body = match e.body {
                 Some(body) => *body,
                 None => {
-                    json!({ "success": false, "error": e.message, "code": "SERVICE_UNAVAILABLE" })
+                    let code = e.code.as_deref().unwrap_or("SERVICE_UNAVAILABLE");
+                    json!({ "success": false, "error": e.message, "code": code })
                 }
             };
             println!("{body}");

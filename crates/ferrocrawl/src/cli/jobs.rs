@@ -21,14 +21,29 @@ pub struct WaitArgs {
     #[arg(long)]
     pub wait: bool,
     /// Seconds between status polls.
-    #[arg(long, default_value_t = 2.0)]
-    pub poll_interval: f64,
+    #[arg(long, default_value = "2", value_parser = poll_interval)]
+    pub poll_interval: Duration,
     /// Stop waiting after this many seconds; the exit code is then 1.
-    #[arg(long)]
-    pub timeout: Option<f64>,
+    #[arg(long, value_parser = timeout)]
+    pub timeout: Option<Duration>,
     /// Show progress on stderr. Always on without --api-url.
     #[arg(long)]
     pub progress: bool,
+}
+
+fn seconds(raw: &str, most: f64) -> Result<Duration, String> {
+    match raw.parse() {
+        Ok(secs) if secs > 0.0 && secs <= most => Ok(Duration::from_secs_f64(secs)),
+        _ => Err(format!("not a number of seconds above 0 and up to {most}")),
+    }
+}
+
+fn poll_interval(raw: &str) -> Result<Duration, String> {
+    seconds(raw, 3600.0)
+}
+
+fn timeout(raw: &str) -> Result<Duration, String> {
+    seconds(raw, 1e9)
 }
 
 #[derive(Debug, clap::Args)]
@@ -144,10 +159,10 @@ pub struct BatchArgs {
 
 /// A kind of job.
 #[derive(Debug, Clone, Copy)]
-struct Kind {
-    base: &'static str,
-    command: &'static str,
-    noun: &'static str,
+pub struct Kind {
+    pub base: &'static str,
+    pub command: &'static str,
+    pub noun: &'static str,
 }
 
 const CRAWL: Kind = Kind {
@@ -327,7 +342,7 @@ async fn cancel(ctx: &Ctx, kind: Kind, id: &str, out: &Output) -> Outcome {
 async fn existing(ctx: &Ctx, kind: Kind, id: &str, wait: &WaitArgs, out: &Output) -> Outcome {
     let path = path(kind, id)?;
     let first = if wait.wait {
-        follow(ctx, kind, id, &path, wait).await?
+        follow(ctx, kind, id, &path, wait, false).await?
     } else {
         ctx.call(ApiRequest::get(path.as_str())).await?
     };
@@ -352,7 +367,7 @@ async fn start(ctx: &Ctx, kind: Kind, body: &Value, wait: &WaitArgs, out: &Outpu
     }
     eprintln!("Job ID: {id}");
     let path = path(kind, &id)?;
-    match follow(ctx, kind, &id, &path, wait).await {
+    match follow(ctx, kind, &id, &path, wait, ctx.in_process()).await {
         Ok(last) => finish(ctx, kind, &id, &path, last, true, out).await,
         Err(failure) => {
             // Without a server, a job left behind would come back to life in some later command.
@@ -366,28 +381,20 @@ async fn start(ctx: &Ctx, kind: Kind, body: &Value, wait: &WaitArgs, out: &Outpu
     }
 }
 
-/// Poll a job until it ends.
-async fn follow(
+/// Poll a job until it ends. `cancels`: whether the caller cancels it when this fails.
+pub async fn follow(
     ctx: &Ctx,
     kind: Kind,
     id: &str,
     path: &str,
     wait: &WaitArgs,
+    cancels: bool,
 ) -> Result<Value, Failure> {
-    if !(wait.poll_interval > 0.0 && wait.poll_interval <= 3600.0) {
-        return Err(anyhow!("--poll-interval must be between 0 and 3600 seconds").into());
-    }
     let show = wait.progress || ctx.in_process();
-    let deadline = match wait.timeout {
-        Some(secs) if !(secs > 0.0 && secs <= 1e9) => {
-            return Err(anyhow!("--timeout must be a positive number of seconds").into());
-        }
-        Some(secs) => Some(Instant::now() + Duration::from_secs_f64(secs)),
-        None => None,
-    };
+    let deadline = wait.timeout.map(|limit| Instant::now() + limit);
     let mut shown = String::new();
     loop {
-        let mut pause = Duration::from_secs_f64(wait.poll_interval);
+        let mut pause = wait.poll_interval;
         match ctx.call(ApiRequest::get(path)).await {
             Ok(status) => {
                 let text = |key: &str| status.get(key).map(ToString::to_string).unwrap_or_default();
@@ -395,7 +402,11 @@ async fn follow(
                     .get("status")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let line = format!("{}/{} pages ({state})", text("completed"), text("total"));
+                let line = if status.get("total").is_some() {
+                    format!("{}/{} pages ({state})", text("completed"), text("total"))
+                } else {
+                    state.to_string()
+                };
                 if show && line != shown {
                     eprintln!("Progress: {line}");
                     shown = line;
@@ -413,11 +424,11 @@ async fn follow(
         if let Some(deadline) = deadline {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                let more = if ctx.in_process() {
+                let more = if cancels {
                     "The job was cancelled.".to_string()
                 } else {
                     format!(
-                        "It is still running. Resume with: ferrocrawl {} {id} --wait",
+                        "Go on waiting with: ferrocrawl {} {id} --wait",
                         kind.command
                     )
                 };

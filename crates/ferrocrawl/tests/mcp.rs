@@ -594,3 +594,125 @@ async fn a_page_that_can_not_be_saved_does_not_end_a_download() {
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(said.contains("1/2 succeeded, 1 failed"), "{said}");
 }
+
+const JOB: &str = "0197a000-0000-7000-8000-000000000000";
+
+/// A server whose job answers `states` in turn; the last one repeats.
+async fn job(kind: &str, states: &[(u16, Value)]) -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    let server = wiremock::MockServer::start().await;
+    for (i, (status, body)) in states.iter().enumerate() {
+        let mut mock = wiremock::Mock::given(method("GET"))
+            .and(path(format!("/v2/{kind}/{JOB}")))
+            .respond_with(wiremock::ResponseTemplate::new(*status).set_body_json(body));
+        if i + 1 < states.len() {
+            mock = mock.up_to_n_times(1);
+        }
+        mock.mount(&server).await;
+    }
+    server
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_run_is_waited_for_like_any_job() {
+    let home = Home::new();
+    let running = json!({"success": true, "status": "processing"});
+    // A rate limit is not a failure.
+    let limited = json!({"success": false, "error": "slow down"});
+    let done = json!({"success": true, "status": "completed", "data": {"x": 1}});
+    let server = job(
+        "agent",
+        &[(200, running.clone()), (429, limited), (200, done)],
+    )
+    .await;
+    let uri = server.uri();
+    let wait = ["--wait", "--poll-interval", "0.05"];
+    let args = [&["--api-url", &uri, "agent", JOB][..], &wait].concat();
+    assert!(stdout(&home.run(None, &args).await).contains("\"x\":1"));
+
+    let ended = json!({"success": true, "status": "cancelled"});
+    let server = job("agent", &[(200, ended)]).await;
+    let uri = server.uri();
+    let args = [&["--api-url", &uri, "agent", JOB][..], &wait].concat();
+    assert_eq!(home.run(None, &args).await.status.code(), Some(1));
+
+    let server = job("agent", &[(200, running)]).await;
+    let uri = server.uri();
+    for flag in ["--poll-interval", "--timeout"] {
+        let args = ["--api-url", &uri, "agent", JOB, "--wait", flag, "nan"];
+        let output = home.run(None, &args).await;
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains(flag), "{said}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_does_not_end_in_time_is_a_json_error() {
+    let home = Home::new();
+    for (command, kind) in [("crawl", "crawl"), ("agent", "agent")] {
+        let state = json!({"success": true, "status": "processing"});
+        let server = job(kind, &[(200, state)]).await;
+        let uri = server.uri();
+        let args = [
+            "--api-url",
+            &uri,
+            command,
+            JOB,
+            "--wait",
+            "--timeout",
+            "0.2",
+            "--json",
+        ];
+        let output = home.run(None, &args).await;
+        assert_eq!(output.status.code(), Some(1));
+        let body: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        assert_eq!(body["code"], "CLI_TIMEOUT", "{command}: {body}");
+        let message = body["error"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("{command} {JOB} --wait")),
+            "{message}"
+        );
+    }
+}
+
+/// Waiting for a job is not owning it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_up_on_an_existing_job_does_not_claim_to_cancel_it() {
+    let slow = || async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        Html(PAGE)
+    };
+    let site = FixtureServer::start(Router::new().route("/a", get(slow))).await;
+    let home = Home::new();
+    let config = home.config(&site);
+    let page = site.url("/a").to_string();
+    let mut child = home
+        .command(Some(&config), &["crawl", &page, "--limit", "1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let id = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let line = lines.next_line().await.unwrap().unwrap();
+            if let Some(id) = line.strip_prefix("Job ID: ") {
+                return id.to_string();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    child.kill().await.unwrap();
+    let args = ["crawl", &id, "--wait", "--timeout", "0.3"];
+    let output = home.run(Some(&config), &args).await;
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(said.contains("did not finish in time"), "{said}");
+    assert!(!said.contains("cancelled"), "{said}");
+    let output = home.run(Some(&config), &["crawl", &id]).await;
+    let status: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(status["status"], "scraping", "{status}");
+}

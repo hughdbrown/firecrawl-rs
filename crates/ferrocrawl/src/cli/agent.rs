@@ -2,14 +2,12 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
-use anyhow::anyhow;
 use fc_mcp::api::{ApiRequest, segment};
 use serde_json::{Map, Value, json};
 
-use super::jobs::WaitArgs;
-use super::{Ctx, Failure, Outcome, Output, is_job_id, json_arg, list, put, webhook};
+use super::jobs::{Kind, WaitArgs, follow};
+use super::{Ctx, Outcome, Output, is_job_id, json_arg, list, put, webhook};
 
 #[derive(Debug, clap::Args)]
 pub struct AgentArgs {
@@ -78,6 +76,12 @@ pub struct AgentArgs {
     #[command(flatten)]
     out: Output,
 }
+
+const AGENT: Kind = Kind {
+    base: "/v2/agent",
+    command: "agent",
+    noun: "Agent run",
+};
 
 fn exchange(args: &AgentArgs) -> Option<Value> {
     let mut exchange = Map::new();
@@ -148,7 +152,8 @@ pub async fn run(ctx: &Ctx, args: AgentArgs) -> (Outcome, bool) {
 
 fn path(id: &str) -> anyhow::Result<String> {
     Ok(format!(
-        "/v2/agent/{}",
+        "{}/{}",
+        AGENT.base,
         segment(id).map_err(anyhow::Error::msg)?
     ))
 }
@@ -169,12 +174,13 @@ async fn run_inner(ctx: &Ctx, args: AgentArgs) -> Outcome {
         return Ok(ExitCode::SUCCESS);
     }
     if args.status || is_job_id(&input) {
-        let response = if args.wait.wait {
-            follow(ctx, &input, &args.wait).await?
+        let (path, waited) = (path(&input)?, args.wait.wait);
+        let response = if waited {
+            follow(ctx, AGENT, &input, &path, &args.wait, false).await?
         } else {
-            ctx.call(ApiRequest::get(path(&input)?)).await?
+            ctx.call(ApiRequest::get(path)).await?
         };
-        return finish(&args, &response);
+        return finish(&args, &response, waited);
     }
     let started = ctx
         .call(ApiRequest::post("/v2/agent", &body(&args, &input)?))
@@ -188,53 +194,26 @@ async fn run_inner(ctx: &Ctx, args: AgentArgs) -> Outcome {
         return Ok(ExitCode::SUCCESS);
     };
     eprintln!("Job ID: {id}");
-    match follow(ctx, id, &args.wait).await {
-        Ok(response) => finish(&args, &response),
+    let path = path(id)?;
+    match follow(ctx, AGENT, id, &path, &args.wait, ctx.in_process()).await {
+        Ok(response) => finish(&args, &response, true),
         Err(failure) => {
             if ctx.in_process() {
-                let _ = ctx.api.json(ApiRequest::delete(path(id)?)).await;
+                let _ = ctx.api.json(ApiRequest::delete(path)).await;
             }
             Err(failure)
         }
     }
 }
 
-async fn follow(ctx: &Ctx, id: &str, wait: &WaitArgs) -> Result<Value, Failure> {
-    let path = path(id)?;
-    let pause = Duration::from_secs_f64(wait.poll_interval.clamp(0.1, 3600.0));
-    let started = Instant::now();
-    loop {
-        let response = ctx.call(ApiRequest::get(path.as_str())).await?;
-        let state = response
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if matches!(state, "completed" | "failed" | "cancelled") {
-            return Ok(response);
-        }
-        if wait.progress || ctx.in_process() {
-            eprintln!("Agent {state} ({}s)", started.elapsed().as_secs());
-        }
-        if wait
-            .timeout
-            .is_some_and(|t| started.elapsed().as_secs_f64() > t)
-        {
-            return Err(anyhow!("the agent did not finish in time (job {id})").into());
-        }
-        tokio::select! {
-            () = ctx.stop.cancelled() => return Err(Failure::Interrupted),
-            () = tokio::time::sleep(pause) => {}
-        }
-    }
-}
-
-fn finish(args: &AgentArgs, response: &Value) -> Outcome {
+fn finish(args: &AgentArgs, response: &Value, waited: bool) -> Outcome {
     args.out.json(response)?;
-    if response.get("status") == Some(&json!("failed")) {
-        let why = response
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("the agent failed");
+    let state = response.get("status").and_then(Value::as_str);
+    if state == Some("failed") || (waited && state == Some("cancelled")) {
+        let why = response.get("error").and_then(Value::as_str).map_or_else(
+            || format!("the agent {}", state.unwrap_or("failed")),
+            str::to_string,
+        );
         eprintln!("error: {why}");
         return Ok(ExitCode::FAILURE);
     }
