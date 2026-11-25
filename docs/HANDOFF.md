@@ -83,8 +83,9 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
   process, and two monitor schedulers must never run a check twice.
 - wt-mcp and wt-menubar must agree on one macOS data directory.
 - wt-search defines a `SpecializedSearch` trait that wt-index should implement.
-- wt-search creates a `feedback` table and its agent warned that wt-monitor may create one too;
-  `CREATE TABLE IF NOT EXISTS` would hide the clash. Compare both schemas before merging the second.
+- wt-search creates a `feedback` table and wt-monitor creates one too (CONFIRMED:
+  `fc-store/src/search.rs:23` and `fc-store/src/team.rs:31`). `CREATE TABLE IF NOT EXISTS` hides the
+  clash, so whichever runs second silently uses the wrong schema. Rename one before merging both.
 - wt-search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
 - fc-scrape/src/lib.rs is edited by both wt-llmwire and wt-docs; Cargo.lock and parity.toml by all.
 
