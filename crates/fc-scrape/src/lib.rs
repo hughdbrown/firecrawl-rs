@@ -8,8 +8,10 @@
 //! landed are rejected explicitly with `FEATURE_NOT_IMPLEMENTED` naming the field
 //! (`PROMPT.md` §2.15.2); nothing is silently ignored.
 
+mod documents;
 mod llm;
 mod locale;
+mod media;
 mod source_cache;
 
 use std::sync::Arc;
@@ -28,8 +30,10 @@ use fc_core::scrape::{
 use fc_core::{
     ArtifactSink, EffectMarker, ErrorCode, FcError, FcResult, InlineArtifacts, JobId, PrincipalId,
 };
+use fc_docparse::DocumentPool;
 use fc_extract::ExtractOptions;
 use fc_llm::LlmRuntime;
+use fc_media::MediaExtractor;
 use fc_net::{FetchRequest, FetchedResponse, RobotsCache, TargetFetcher};
 use fc_pii::Entity;
 use fc_policy::RobotsVerdict;
@@ -38,6 +42,7 @@ use fc_store::CachedSource;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+pub use documents::Upload;
 pub use locale::accept_language;
 pub use source_cache::{
     ChangeHistory, FLOW_CONTROL, PRIVACY_TRANSFORMS, SOURCE_AFFECTING, SourceCache,
@@ -87,6 +92,8 @@ pub struct Scraper {
     clock: Arc<dyn Clock>,
     source_cache: Option<Arc<dyn SourceCache>>,
     changes: Option<Arc<dyn ChangeHistory>>,
+    documents: DocumentPool,
+    media: Arc<dyn MediaExtractor>,
     llm: Option<LlmRuntime>,
 }
 
@@ -101,6 +108,8 @@ impl Scraper {
         adblock: Option<Arc<AdBlocker>>,
     ) -> Self {
         Self {
+            documents: DocumentPool::in_process(&config),
+            media: Arc::new(fc_media::UnavailableMedia),
             config,
             fetcher,
             robots,
@@ -149,6 +158,33 @@ impl Scraper {
     pub fn with_change_history(mut self, history: Arc<dyn ChangeHistory>) -> Self {
         self.changes = Some(history);
         self
+    }
+
+    /// Parse documents through `documents` (the default parses in-process, where a hung parser
+    /// can't be killed).
+    #[must_use]
+    pub fn with_documents(mut self, documents: DocumentPool) -> Self {
+        self.documents = documents;
+        self
+    }
+
+    /// Extract `audio` and `video` through `media` (by default they are unavailable).
+    #[must_use]
+    pub fn with_media(mut self, media: Arc<dyn MediaExtractor>) -> Self {
+        self.media = media;
+        self
+    }
+
+    /// The media extractor in use.
+    #[must_use]
+    pub fn media(&self) -> &dyn MediaExtractor {
+        self.media.as_ref()
+    }
+
+    /// The document parser pool in use.
+    #[must_use]
+    pub fn documents(&self) -> &DocumentPool {
+        &self.documents
     }
 
     /// Use `llm` for LLM-backed formats and options. Without it they are rejected.
@@ -256,6 +292,7 @@ impl Scraper {
         cancel: &CancellationToken,
     ) -> FcResult<Document> {
         self.fetcher.policy().check_url(&req.url)?;
+        let deadline = tokio::time::Instant::now() + req.options.timeout;
 
         let ua = self.user_agent(&req.options);
         if context.check_robots {
@@ -273,8 +310,11 @@ impl Scraper {
         // requests are never served from or written to the cache; browser scrapes have no
         // replayable source and bypass it too.
         let o = &req.options;
-        let cacheable =
-            o.effective_store_in_cache() && !o.wants("changeTracking") && !o.needs_browser();
+        let needs_browser = documents::needs_browser(req);
+        let cacheable = o.effective_store_in_cache()
+            && !o.wants("changeTracking")
+            && !media::wants_media(o)
+            && !needs_browser;
         let now = self.clock.now_utc();
         let entry = if cacheable && let Some(cache) = &self.source_cache {
             cache
@@ -290,7 +330,7 @@ impl Scraper {
         if o.lockdown {
             // Lockdown is cache-only and never fetches; a miss carries no URL.
             return match entry {
-                Some(source) => self.cached_document(req, source),
+                Some(source) => self.cached_document(req, source, deadline, cancel).await,
                 None => Err(FcError::new(ErrorCode::LockdownCacheMiss, "No cached data")),
             };
         }
@@ -298,7 +338,7 @@ impl Scraper {
             // Cache-only lookup: the cached data must be at least this old, or there is none.
             let min_age = time::Duration::try_from(min_age).unwrap_or(time::Duration::ZERO);
             return match entry.filter(|e| e.created_at <= now.saturating_sub(min_age)) {
-                Some(source) => self.cached_document(req, source),
+                Some(source) => self.cached_document(req, source, deadline, cancel).await,
                 None => Err(FcError::new(ErrorCode::NoCachedData, "No cached data")),
             };
         }
@@ -307,13 +347,20 @@ impl Scraper {
         if !o.max_age.is_zero()
             && let Some(source) = entry.filter(|e| e.created_at >= now.saturating_sub(max_age))
         {
-            return self.cached_document(req, source);
+            return self.cached_document(req, source, deadline, cancel).await;
         }
 
-        if o.needs_browser() {
-            return self
+        if media::only_media(o) && !needs_browser {
+            return self.media_document(req, principal, deadline, cancel).await;
+        }
+
+        if needs_browser {
+            let mut doc = self
                 .browser_scrape(req, principal, &ua, context, cancel)
-                .await;
+                .await?;
+            self.apply_media(req, principal, &mut doc, deadline, cancel)
+                .await?;
+            return Ok(doc);
         }
 
         let mut fetch = FetchRequest::get(req.url.clone());
@@ -357,7 +404,7 @@ impl Scraper {
                 )
                 .await?;
         }
-        let (mut doc, needs_javascript) = self.build_document(req, &response)?;
+        let (mut doc, needs_javascript) = self.build(req, &response, deadline, cancel).await?;
         if needs_javascript && req.options.engine == EngineChoice::Auto {
             // Opportunistic escalation: the caller did not ask for a browser, so when none is
             // available the HTTP result is returned with an explicit warning, never silently.
@@ -385,6 +432,8 @@ impl Scraper {
                 }
             };
         }
+        self.apply_media(req, principal, &mut doc, deadline, cancel)
+            .await?;
         Ok(doc)
     }
 
@@ -400,7 +449,13 @@ impl Scraper {
 
     /// Rebuild a document from a cached source through the same pipeline as a miss, so the
     /// requested privacy transformations are re-applied. `cacheState` reports the hit.
-    fn cached_document(&self, req: &ScrapeRequest, source: CachedSource) -> FcResult<Document> {
+    async fn cached_document(
+        &self,
+        req: &ScrapeRequest,
+        source: CachedSource,
+        deadline: tokio::time::Instant,
+        cancel: &CancellationToken,
+    ) -> FcResult<Document> {
         let url = Url::parse(&source.final_url).unwrap_or_else(|_| req.url.clone());
         let mut headers = http::HeaderMap::new();
         if let Some(content_type) = &source.content_type
@@ -417,7 +472,7 @@ impl Scraper {
             proxy_used: std::borrow::Cow::Borrowed("direct"),
             warnings: source.warnings,
         };
-        let (mut doc, _) = self.build_document(req, &response)?;
+        let (mut doc, _) = self.build(req, &response, deadline, cancel).await?;
         doc.metadata.provider = Some(EngineUsed::Cache.as_str().to_string());
         doc.metadata.cache_state = Some("hit");
         doc.metadata.cached_at = Some(rfc3339(source.created_at));
@@ -544,7 +599,11 @@ impl Scraper {
         resp: &FetchedResponse,
     ) -> FcResult<(Document, bool)> {
         let content_type = resp.content_type().map(str::to_string);
-        let kind = ContentKind::from_response(content_type.as_deref(), &resp.body);
+        let kind = if documents::is_document(content_type.as_deref(), &resp.url, &resp.body) {
+            ContentKind::Document
+        } else {
+            ContentKind::from_response(content_type.as_deref(), &resp.body)
+        };
         let options = &req.options;
         let mut doc = Document {
             metadata: Metadata {
@@ -594,25 +653,11 @@ impl Scraper {
                     doc.highlights = Some(fc_extract::highlights(&text, q, 2000));
                 }
             }
-            ContentKind::Pdf => {
-                return Err(FcError::not_implemented(
-                    "parsers.pdf (document parsing lands in M7)",
-                ));
-            }
-            ContentKind::Image => {
-                return Err(FcError::not_implemented(
-                    "parsers.image (image OCR lands in M7)",
-                ));
-            }
+            // Filled by `Scraper::build`.
+            ContentKind::Document => {}
             ContentKind::Binary => {
                 if !options.wants("rawBase64") {
-                    return Err(FcError::new(
-                        ErrorCode::UnsupportedSite,
-                        format!(
-                            "unsupported content type `{}`; request the rawBase64 format to receive the bytes",
-                            content_type.unwrap_or_default()
-                        ),
-                    ));
+                    return Err(documents::unsupported_content(content_type.as_deref()));
                 }
             }
         }
@@ -712,8 +757,9 @@ fn image_type(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// Explicitly reject options and formats whose milestones have not landed.
+/// Reject option combinations that can't be honored, before any work.
 fn preflight(o: &ScrapeOptions) -> FcResult<()> {
+    media::preflight(o)?;
     if o.wants("changeTracking") {
         if !o.formats.iter().any(|f| matches!(f, Format::Markdown)) {
             return Err(FcError::bad_request(
@@ -725,18 +771,6 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
                 "changeTracking stores content snapshots (storage class 3) and is not available \
                  with zeroDataRetention",
             ));
-        }
-    }
-    for format in &o.formats {
-        let milestone = match format {
-            Format::Audio | Format::Video => Some("M17 (media)"),
-            _ => None,
-        };
-        if let Some(m) = milestone {
-            return Err(FcError::not_implemented(&format!(
-                "formats.{} — lands in {m}",
-                format.name()
-            )));
         }
     }
     if o.zero_data_retention {
@@ -784,8 +818,7 @@ fn preflight(o: &ScrapeOptions) -> FcResult<()> {
 enum ContentKind {
     Html,
     Text,
-    Pdf,
-    Image,
+    Document,
     Binary,
 }
 
@@ -795,9 +828,6 @@ impl ContentKind {
             .and_then(|c| c.split(';').next())
             .map(|c| c.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        if body.starts_with(b"%PDF-") || mime == "application/pdf" {
-            return Self::Pdf;
-        }
         match mime.as_str() {
             "" => {
                 let head =
@@ -817,7 +847,6 @@ impl ContentKind {
             {
                 Self::Text
             }
-            m if m.starts_with("image/") => Self::Image,
             _ => Self::Binary,
         }
     }
@@ -862,23 +891,27 @@ mod tests {
     use fc_core::scrape::RedactPii;
 
     #[test]
-    fn preflight_rejects_unbuilt_features_by_name() {
-        let o = ScrapeOptions {
+    fn preflight_accepts_every_built_feature() {
+        for o in [
+            ScrapeOptions::default(),
+            ScrapeOptions {
+                formats: vec![Format::Audio, Format::Video],
+                ..ScrapeOptions::default()
+            },
+            ScrapeOptions {
+                lockdown: true,
+                ..ScrapeOptions::default()
+            },
+        ] {
+            assert!(preflight(&o).is_ok(), "{o:?}");
+        }
+        // Media files are stored artifacts.
+        let zdr = ScrapeOptions {
             formats: vec![Format::Video],
+            zero_data_retention: true,
             ..ScrapeOptions::default()
         };
-        let err = preflight(&o).unwrap_err();
-        assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
-        assert!(err.message.contains("formats.video"));
-        let o = ScrapeOptions {
-            lockdown: true,
-            ..ScrapeOptions::default()
-        };
-        assert!(
-            preflight(&o).is_ok(),
-            "lockdown is cache-only and built (M8)"
-        );
-        assert!(preflight(&ScrapeOptions::default()).is_ok());
+        assert_eq!(preflight(&zdr).unwrap_err().code, ErrorCode::BadRequest);
     }
 
     #[test]
@@ -958,12 +991,8 @@ mod tests {
             ContentKind::Text
         );
         assert_eq!(
-            ContentKind::from_response(Some("application/octet-stream"), b"%PDF-1.7"),
-            ContentKind::Pdf
-        );
-        assert_eq!(
-            ContentKind::from_response(Some("image/png"), b""),
-            ContentKind::Image
+            ContentKind::from_response(Some("image/heic"), b""),
+            ContentKind::Binary
         );
         assert_eq!(
             ContentKind::from_response(None, b"<!DOCTYPE html><html>"),

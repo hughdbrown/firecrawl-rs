@@ -12,6 +12,7 @@ mod files;
 mod jobs;
 mod llm;
 mod metrics;
+mod parse;
 mod ratelimit;
 mod search;
 mod web_search;
@@ -41,6 +42,7 @@ pub use files::Artifacts;
 pub use jobs::ServerJobs;
 pub use llm::{describe_zdr, load_llm, reassert_zdr, zdr_status};
 pub use metrics::Metrics;
+pub use parse::Uploads;
 pub use ratelimit::RateLimiter;
 pub use search::{SearchMapSupplement, SearchOutcome, SearchService};
 
@@ -61,6 +63,8 @@ pub struct AppState {
     pub jobs: ServerJobs,
     /// Web search; without providers until [`AppState::with_search`].
     pub search: SearchService,
+    /// Bounds `/v2/parse` uploads.
+    pub uploads: Uploads,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -104,6 +108,7 @@ impl AppState {
             scraper,
             jobs,
             search,
+            uploads: Uploads::new(&config),
             artifacts,
             auth: Arc::new(Authenticator::from_config(&config)),
             limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
@@ -154,6 +159,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v2/scrape/{job_id}", get(scrape_status))
         .merge(jobs::routes())
         .merge(search::routes())
+        .merge(parse::routes(&state.config))
         .merge(extract::routes())
         .fallback(fallback)
         .layer(axum::middleware::from_fn_with_state(
@@ -198,6 +204,8 @@ pub const SERVED_OPERATIONS: &[(&str, &str)] = &[
     ("GET", "/v2/batch/scrape/{id}"),
     ("DELETE", "/v2/batch/scrape/{id}"),
     ("GET", "/v2/batch/scrape/{id}/errors"),
+    ("POST", "/v2/parse"),
+    ("GET", "/v2/parse/formats"),
     ("POST", "/v2/crawl/params-preview"),
     ("POST", "/v2/extract"),
     ("GET", "/v2/extract/{id}"),

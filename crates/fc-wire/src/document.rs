@@ -20,8 +20,12 @@ fn metadata_to_wire(meta: &Metadata) -> Value {
     put_opt_str(&mut m, "language", meta.language.as_ref());
     put_opt_str(&mut m, "keywords", meta.keywords.as_ref());
     put_opt_str(&mut m, "favicon", meta.favicon.as_ref());
-    m.insert("sourceURL".into(), Value::String(meta.source_url.clone()));
-    m.insert("url".into(), Value::String(meta.url.clone()));
+    // An uploaded file (`/parse`) has no URL.
+    for (key, url) in [("sourceURL", &meta.source_url), ("url", &meta.url)] {
+        if !url.is_empty() {
+            m.insert(key.into(), Value::String(url.clone()));
+        }
+    }
     m.insert("statusCode".into(), json!(meta.status_code));
     put_opt_str(&mut m, "contentType", meta.content_type.as_ref());
     if let Some(n) = meta.num_pages {

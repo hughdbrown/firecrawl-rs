@@ -84,6 +84,17 @@ pub async fn render(State(state): State<AppState>) -> String {
             limiter.max() - limiter.available(),
         );
     }
+    let _ = write!(
+        out,
+        "# HELP ferrocrawl_parser_processes Document parses running.\n\
+         # TYPE ferrocrawl_parser_processes gauge\n\
+         ferrocrawl_parser_processes {}\n\
+         # HELP ferrocrawl_media_extractions Audio and video extractions running.\n\
+         # TYPE ferrocrawl_media_extractions gauge\n\
+         ferrocrawl_media_extractions {}\n",
+        state.scraper.documents().active(),
+        state.scraper.media().active(),
+    );
     // Totals over all principals: counts only, and only on the admin listener.
     match state.store.unfinished_jobs(state.clock.now_utc()).await {
         Ok(jobs) => {

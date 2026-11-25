@@ -21,6 +21,8 @@ fc-pii.workspace = true
 fc-adblock.workspace = true
 fc-browser.workspace = true
 fc-store.workspace = true
+fc-docparse.workspace = true
+fc-media.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
@@ -37,6 +39,7 @@ async-trait.workspace = true
 futures.workspace = true
 
 [dev-dependencies]
+pdf-writer.workspace = true
 fc-testkit.workspace = true
 fc-wire.workspace = true
 axum.workspace = true

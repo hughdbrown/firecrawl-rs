@@ -208,8 +208,9 @@ async fn text_pdf_and_raw_base64_dispatch() {
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
-    assert!(err.message.contains("parsers.pdf"));
+    // Not really a PDF (`tests/documents.rs` covers real ones).
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(err.message.contains("pdf"), "{}", err.message);
 }
 
 #[tokio::test]

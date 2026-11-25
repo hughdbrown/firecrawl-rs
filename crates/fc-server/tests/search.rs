@@ -711,6 +711,59 @@ async fn results_are_scraped_on_request_and_failures_stay_with_their_result() {
     assert_eq!(job["data"]["markdown"], web[0]["markdown"]);
 }
 
+fn document(name: &str) -> Vec<u8> {
+    let path = format!("{}/../../fixtures/docs/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(path).unwrap()
+}
+
+#[tokio::test]
+async fn document_results_are_parsed_as_the_parsers_option_says() {
+    let file = |kind: &'static str, name: &'static str| {
+        get(move || async move { ([("content-type", kind)], document(name)) })
+    };
+    let site = FixtureServer::start(
+        Router::new()
+            .route("/report.pdf", file("application/pdf", "report.pdf"))
+            .route("/text.png", file("image/png", "text.png")),
+    )
+    .await;
+    let (pdf, png) = (
+        site.url("/report.pdf").to_string(),
+        site.url("/text.png").to_string(),
+    );
+    let sx = provider(results(&[&pdf, &png])).await;
+    let mut config = config(&sx, &[site.port()]);
+    // No OCR engine: an image result must say so, never come back empty.
+    config.ocr.model_dir = "/nonexistent/ocr-models".into();
+    let app = App::new(config).await;
+    let search = |parsers: Value| {
+        app.found(json!({"query": "q", "highlights": false, "scrapeOptions": {
+            "formats": ["markdown"], "parsers": parsers, "maxAge": 0}}))
+    };
+
+    let body = search(json!([{"type": "pdf", "maxPages": 1, "pages": true}, "image"])).await;
+    let web = body["data"]["web"].as_array().unwrap();
+    let markdown = web[0]["markdown"].as_str().unwrap();
+    assert!(
+        markdown.contains("Revenue grew by 12 percent"),
+        "{markdown}"
+    );
+    assert_eq!(web[0]["metadata"]["numPages"], 1, "{}", web[0]);
+    assert_eq!(web[0]["pages"].as_array().unwrap().len(), 1);
+    let error = web[1]["metadata"]["error"].as_str().unwrap();
+    assert!(error.starts_with("SERVICE_UNAVAILABLE"), "{error}");
+    assert!(web[1].get("markdown").is_none());
+
+    // The same request with the parsers turned off: the PDF comes back as the file itself and
+    // the image is refused, each exactly as a direct scrape answers.
+    let body = search(json!([])).await;
+    let web = body["data"]["web"].as_array().unwrap();
+    assert!(web[0].get("markdown").is_none(), "{}", web[0]);
+    assert!(web[0]["rawBase64"].as_str().unwrap().starts_with("JVBERi"));
+    let error = web[1]["metadata"]["error"].as_str().unwrap();
+    assert!(error.starts_with("UNSUPPORTED_SITE"), "{error}");
+}
+
 #[tokio::test]
 async fn news_results_are_scraped_and_images_are_not() {
     let site = site().await;
