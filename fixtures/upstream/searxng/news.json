@@ -1,0 +1,174 @@
+{
+ "query": "rust programming language",
+ "results": [
+  {
+   "url": "https://www.infoworld.com/article/4240528/four-major-changes-coming-to-rust.html",
+   "title": "Four major changes coming to the Rust programming language | InfoWorld",
+   "content": "These four initiatives will make Rust compile faster, handle code more elegantly, and expand its reach into machine learning and other specialized domains.",
+   "thumbnail": null,
+   "metadata": "6 days ago | InfoWorld",
+   "engine": "bing news",
+   "template": "default.html",
+   "parsed_url": [
+    "https",
+    "www.infoworld.com",
+    "/article/4240528/four-major-changes-coming-to-rust.html",
+    "",
+    "",
+    ""
+   ],
+   "img_src": "",
+   "priority": "",
+   "engines": [
+    "bing news",
+    "brave.news",
+    "duckduckgo news"
+   ],
+   "positions": [
+    2,
+    3,
+    1
+   ],
+   "score": 5.5,
+   "category": "news",
+   "publishedDate": null,
+   "iframe_src": null
+  },
+  {
+   "url": "https://www.zdnet.com/article/programming-languages-now-rust-project-looks-for-a-way-into-the-linux-kernel/",
+   "title": "Programming languages: Now Rust project looks for a way into the Linux kernel",
+   "content": "The makers of systems programming language Rust are looking at how to adapt the language for use in the Linux kernel. Josh Triplett, a former Intel engineer and a lead of the Rust language team, says he'd \"love to see a path to incorporating Rust into ...",
+   "thumbnail": null,
+   "metadata": "7/14/2020 | ZDNet",
+   "engine": "bing news",
+   "template": "default.html",
+   "parsed_url": [
+    "https",
+    "www.zdnet.com",
+    "/article/programming-languages-now-rust-project-looks-for-a-way-into-the-linux-kernel/",
+    "",
+    "",
+    ""
+   ],
+   "img_src": "",
+   "priority": "",
+   "engines": [
+    "bing news",
+    "duckduckgo news"
+   ],
+   "positions": [
+    1,
+    1
+   ],
+   "score": 4.0,
+   "category": "news",
+   "publishedDate": null,
+   "iframe_src": null
+  },
+  {
+   "url": "https://www.zdnet.com/article/developers-love-rust-programming-language-heres-why/",
+   "title": "Developers love Rust programming language: Here's why",
+   "content": "The Python programming language might be the fastest track to a tech job in the US, but, according to developer knowledge-sharing site Stack Overflow, the most loved language of all is Rust, an open-source programming language that was hatched by tech ...",
+   "thumbnail": null,
+   "metadata": "1/21/2020 | ZDNet",
+   "engine": "bing news",
+   "template": "default.html",
+   "parsed_url": [
+    "https",
+    "www.zdnet.com",
+    "/article/developers-love-rust-programming-language-heres-why/",
+    "",
+    "",
+    ""
+   ],
+   "img_src": "",
+   "priority": "",
+   "engines": [
+    "bing news",
+    "duckduckgo news"
+   ],
+   "positions": [
+    3,
+    2
+   ],
+   "score": 1.6666666666666665,
+   "category": "news",
+   "publishedDate": null,
+   "iframe_src": null
+  },
+  {
+   "url": "https://en.wikinews.org/wiki/2025_Queens_World_Film_Festival_features_filmmakers_breakfast_and_ceremony_honoring_Warrington_Hudlin",
+   "title": "2025 Queens World Film Festival features filmmakers breakfast and ceremony honoring Warrington Hudlin",
+   "content": "there were two more brief speeches. The first was from Ralph Calle-Schulz of Rise Flix, which he described as a distribution company that wanted to \"be known",
+   "metadata": "",
+   "publishedDate": "2026-01-20T18:53:18",
+   "engine": "wikinews",
+   "template": "default.html",
+   "parsed_url": [
+    "https",
+    "en.wikinews.org",
+    "/wiki/2025_Queens_World_Film_Festival_features_filmmakers_breakfast_and_ceremony_honoring_Warrington_Hudlin",
+    "",
+    "",
+    ""
+   ],
+   "img_src": "",
+   "thumbnail": "",
+   "priority": "",
+   "engines": [
+    "wikinews"
+   ],
+   "positions": [
+    1
+   ],
+   "score": 1.0,
+   "category": "news",
+   "iframe_src": null,
+   "pubdate": "2026-01-20 18:53:18"
+  },
+  {
+   "url": "https://en.wikinews.org/wiki/2008_Tour_de_Taiwan_Stage_3%3A_Varied_changes_at_Changhua_Stage",
+   "title": "2008 Tour de Taiwan Stage 3: Varied changes at Changhua Stage",
+   "content": "for Kam-po Wong 2008 Tour de Taiwan Stage 2: European & American cyclists rise up More information Photo Gallery Stage 1: Kaohsiung City Stage 4: Taichung",
+   "metadata": "",
+   "publishedDate": "2024-12-18T02:54:03",
+   "engine": "wikinews",
+   "template": "default.html",
+   "parsed_url": [
+    "https",
+    "en.wikinews.org",
+    "/wiki/2008_Tour_de_Taiwan_Stage_3%3A_Varied_changes_at_Changhua_Stage",
+    "",
+    "",
+    ""
+   ],
+   "img_src": "",
+   "thumbnail": "",
+   "priority": "",
+   "engines": [
+    "wikinews"
+   ],
+   "positions": [
+    2
+   ],
+   "score": 0.5,
+   "category": "news",
+   "iframe_src": null,
+   "pubdate": "2024-12-18 02:54:03"
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": [
+  [
+   "google news",
+   "access denied"
+  ],
+  [
+   "reuters",
+   "HTTP error"
+  ]
+ ]
+}

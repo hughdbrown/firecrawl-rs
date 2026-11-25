@@ -29,7 +29,7 @@ fc-egress        ← fc-core, fc-policy, fc-net
 fc-media         ← fc-core, fc-net
 fc-llm           ← fc-core, fc-net
 fc-browser       ← fc-core, fc-policy, fc-adblock, fc-extract
-fc-search        ← fc-core, fc-net, fc-extract
+fc-search        ← fc-core, fc-net, fc-policy, fc-extract
 fc-crawl         ← fc-core, fc-policy, fc-net, fc-extract, fc-store
 fc-index         ← fc-core, fc-net, fc-docparse
 fc-tools         ← fc-core, fc-net

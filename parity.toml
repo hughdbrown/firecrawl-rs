@@ -4,6 +4,419 @@
 # referenced test (`crate-dir::fn_name`) exists; otherwise the item is reported missing.
 # Until an endpoint is actually served, its items stay `missing` with the target milestone.
 
+# --- M10: search, search feedback, and search results in map.
+
+[[item]]
+pattern = "op:POST /v2/search"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "req:POST /v2/search#query"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "req:POST /v2/search#limit"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "req:POST /v2/search#sources"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "req:POST /v2/search#categories"
+status = "implemented"
+tests = ["fc-server::web_categories_filter_and_label_results"]
+
+[[item]]
+pattern = "req:POST /v2/search#includeDomains"
+status = "implemented"
+tests = ["fc-server::query_options_reach_the_provider_per_source", "fc-search::domain_filters_are_sent_and_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search#excludeDomains"
+status = "implemented"
+tests = ["fc-server::query_options_reach_the_provider_per_source", "fc-search::domain_filters_are_sent_and_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search#tbs"
+status = "implemented"
+tests = ["fc-server::query_options_reach_the_provider_per_source", "fc-search::documented_forms_parse", "fc-search::time_ranges_are_checked_against_known_dates"]
+
+[[item]]
+pattern = "req:POST /v2/search#safe"
+status = "implemented"
+tests = ["fc-server::query_options_reach_the_provider_per_source"]
+
+[[item]]
+pattern = "req:POST /v2/search#timeout"
+status = "implemented"
+tests = ["fc-server::the_timeout_fails_a_slow_search_but_not_a_slow_page"]
+
+[[item]]
+pattern = "req:POST /v2/search#ignoreInvalidURLs"
+status = "implemented"
+tests = ["fc-server::ignore_invalid_urls_drops_what_other_endpoints_reject"]
+
+[[item]]
+pattern = "req:POST /v2/search#scrapeOptions"
+status = "implemented"
+tests = ["fc-server::results_are_scraped_on_request_and_failures_stay_with_their_result", "fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "req:POST /v2/search#country"
+status = "emulated"
+tests = ["fc-server::query_options_reach_the_provider_per_source", "fc-search::location_and_country_are_emulated_with_warnings"]
+note = "provider locale; results come from the configured engines"
+
+[[item]]
+pattern = "req:POST /v2/search#location"
+status = "emulated"
+tests = ["fc-server::query_options_reach_the_provider_per_source", "fc-search::location_and_country_are_emulated_with_warnings"]
+note = "added to the query, with a warning"
+
+[[item]]
+pattern = "req:POST /v2/search#highlights"
+status = "emulated"
+tests = ["fc-server::highlights_come_from_pages_at_hand_and_never_cause_a_fetch"]
+note = "from pages scraped in the request or the caller's scrape cache; otherwise the provider's description"
+
+[[item]]
+pattern = "req:POST /v2/search#enterprise"
+status = "emulated"
+tests = ["fc-server::zero_data_retention_stores_nothing_and_uses_only_the_vouched_provider", "fc-server::invalid_requests_are_rejected_before_any_provider_is_asked"]
+note = "nothing is stored; needs the operator's statement about the provider"
+
+[[item]]
+pattern = "enum:POST /v2/search#enterprise[]=*"
+status = "emulated"
+tests = ["fc-server::zero_data_retention_stores_nothing_and_uses_only_the_vouched_provider", "fc-server::invalid_requests_are_rejected_before_any_provider_is_asked"]
+note = "nothing is stored; needs the operator's statement about the provider"
+
+[[item]]
+pattern = "enum:POST /v2/search#sources[].type=web"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "enum:POST /v2/search#sources[].type=news"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "enum:POST /v2/search#sources[].type=images"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[].type=research"
+status = "implemented"
+tests = ["fc-server::web_categories_filter_and_label_results"]
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[]=research"
+status = "implemented"
+tests = ["fc-server::web_categories_filter_and_label_results"]
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[].type=pdf"
+status = "implemented"
+tests = ["fc-server::web_categories_filter_and_label_results"]
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[]=pdf"
+status = "implemented"
+tests = ["fc-server::web_categories_filter_and_label_results"]
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[].type=developer"
+status = "missing"
+note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[]=developer"
+status = "missing"
+note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[].type=gov"
+status = "missing"
+note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+
+[[item]]
+pattern = "enum:POST /v2/search#categories[]=gov"
+status = "missing"
+note = "target M15: routed to fc_core::search::SpecializedSearch, 503 until an index is connected"
+
+[[item]]
+pattern = "resp:POST /v2/search#success"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/search#data"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/search#data.web"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/search#id"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/search#creditsUsed"
+status = "implemented"
+tests = ["fc-server::a_web_search_returns_ranked_results_in_the_documented_shape"]
+
+[[item]]
+pattern = "resp:POST /v2/search#data.news"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "resp:POST /v2/search#data.images"
+status = "implemented"
+tests = ["fc-server::sources_are_searched_separately_with_a_limit_each"]
+
+[[item]]
+pattern = "resp:POST /v2/search#warning"
+status = "implemented"
+tests = ["fc-server::a_failing_source_is_a_warning_and_only_total_failure_is_an_error"]
+
+[[item]]
+pattern = "req:POST /v2/search#domainTools"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "req:POST /v2/search#toolDetail"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "enum:POST /v2/search#toolDetail=*"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "enum:POST /v2/search#sources[].type=alexandria"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "resp:POST /v2/search#data.tools"
+status = "missing"
+note = "target M16"
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=markdown"
+status = "implemented"
+tests = ["fc-server::results_are_scraped_on_request_and_failures_stay_with_their_result", "fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=html"
+status = "implemented"
+tests = ["fc-server::results_are_scraped_on_request_and_failures_stay_with_their_result", "fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=rawHtml"
+status = "implemented"
+tests = ["fc-server::results_are_scraped_on_request_and_failures_stay_with_their_result", "fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=links"
+status = "implemented"
+tests = ["fc-server::results_are_scraped_on_request_and_failures_stay_with_their_result", "fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=rawBase64"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=images"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=attributes"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=highlights"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=screenshot"
+status = "implemented"
+tests = ["fc-server::browser_options_pass_through_to_every_result", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=branding"
+status = "implemented"
+tests = ["fc-server::browser_options_pass_through_to_every_result", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.formats[].type=changeTracking"
+status = "implemented"
+tests = ["fc-server::invalid_requests_are_rejected_before_any_provider_is_asked"]
+note = "not available on search, as documented: 400"
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.actions[].type=*"
+status = "implemented"
+tests = ["fc-server::browser_options_pass_through_to_every_result", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs", "fc-browser::emulation_headers_and_ad_blocking_apply_per_page"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.actions[].direction=*"
+status = "implemented"
+tests = ["fc-server::browser_options_pass_through_to_every_result", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.actions[].format=*"
+status = "implemented"
+tests = ["fc-server::browser_options_pass_through_to_every_result", "fc-browser::pdf_paper_sizes_cover_every_contract_format", "fc-browser::renders_spas_runs_actions_and_captures_screenshots_and_pdfs"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.proxy=*"
+status = "emulated"
+tests = ["fc-server::scrape_options_pass_through_to_every_result", "fc-net::auto_proxy_warns_when_blocked_without_enhanced_tier"]
+note = "operator-configured tiers; a warning without one"
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.mode=fast"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.entities[]=EMAIL"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.entities[]=PHONE"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.entities[]=FINANCIAL"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.entities[]=SECRET"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "enum:POST /v2/search#scrapeOptions.redactPII.replaceStyle=*"
+status = "implemented"
+tests = ["fc-server::scrape_options_pass_through_to_every_result"]
+
+[[item]]
+pattern = "op:POST /v2/search/{jobId}/feedback"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+
+[[item]]
+pattern = "param:POST /v2/search/{jobId}/feedback?jobId"
+status = "implemented"
+tests = ["fc-server::feedback_errors_use_the_documented_shape_and_hide_other_principals"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#rating"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#valuableResults"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#valuableSources"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#missingContent"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#querySuggestions"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#origin"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "req:POST /v2/search/{jobId}/feedback#integration"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "enum:POST /v2/search/{jobId}/feedback#*"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search", "fc-wire::each_rating_needs_its_supporting_signal", "fc-wire::bounds_are_enforced"]
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#success"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#feedbackId"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#alreadySubmitted"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#warning"
+status = "implemented"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#creditsRefunded"
+status = "emulated"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+note = "nothing is billed, so nothing is refunded"
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#creditsRefundedToday"
+status = "emulated"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+note = "nothing is billed, so nothing is refunded"
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#dailyCapReached"
+status = "emulated"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+note = "nothing is billed, so nothing is refunded"
+
+[[item]]
+pattern = "resp:POST /v2/search/{jobId}/feedback#dailyRefundCap"
+status = "emulated"
+tests = ["fc-server::feedback_is_stored_once_per_search"]
+note = "nothing is billed, so nothing is refunded"
+
 # --- Phase 4 (M9): durable crawl and batch-scrape jobs.
 
 [[item]]

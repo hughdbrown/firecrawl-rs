@@ -301,16 +301,103 @@ impl Default for AdblockConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct SearchConfig {
+    /// Primary provider: `searxng`, `duckduckgo` or `none`.
     pub provider: String,
     pub searxng_url: String,
+    /// Provider used when the primary fails or finds nothing: `duckduckgo` or `none`. Off by
+    /// default, because it sends queries to a third party.
+    pub fallback: String,
+    /// The DuckDuckGo HTML endpoint.
+    pub duckduckgo_url: String,
+    /// Deadline of one provider request.
+    pub provider_timeout_ms: u64,
+    /// Result pages read from a provider per query.
+    pub max_pages: usize,
+    /// Concurrent page scrapes per search with `scrapeOptions`.
+    pub scrape_concurrency: usize,
+    /// Add search-engine results to `/v2/map`. Off by default, because it sends the mapped host
+    /// to the search provider.
+    pub map_supplement: bool,
+    pub map_supplement_timeout_ms: u64,
+    /// Operator's statement that the primary provider (and what it queries) retains nothing,
+    /// which allows `enterprise: ["zdr"]`.
+    pub zdr_safe: bool,
+    /// Operator's statement that the primary provider's queries carry nothing that identifies
+    /// the user, which allows `enterprise: ["anon"]`.
+    pub anon_safe: bool,
+    pub feedback_retention_days: u64,
 }
 
 impl Default for SearchConfig {
     fn default() -> Self {
         Self {
             provider: "searxng".into(),
-            searxng_url: "http://localhost:8080".into(),
+            searxng_url: "http://localhost:8888".into(),
+            fallback: "none".into(),
+            duckduckgo_url: "https://html.duckduckgo.com/html/".into(),
+            provider_timeout_ms: 15_000,
+            max_pages: 5,
+            scrape_concurrency: 4,
+            map_supplement: false,
+            map_supplement_timeout_ms: 5_000,
+            zdr_safe: false,
+            anon_safe: false,
+            feedback_retention_days: 90,
         }
+    }
+}
+
+impl SearchConfig {
+    fn validate(&self) -> Vec<ConfigError> {
+        let mut errors = Vec::new();
+        if !matches!(self.provider.as_str(), "searxng" | "duckduckgo" | "none") {
+            errors.push(ConfigError::new(
+                "search.provider",
+                "must be `searxng`, `duckduckgo` or `none`",
+            ));
+        }
+        if !matches!(self.fallback.as_str(), "duckduckgo" | "none") {
+            errors.push(ConfigError::new(
+                "search.fallback",
+                "must be `duckduckgo` or `none`",
+            ));
+        }
+        for (key, url) in [
+            ("search.searxng_url", &self.searxng_url),
+            ("search.duckduckgo_url", &self.duckduckgo_url),
+        ] {
+            if !url.starts_with("http://") && !url.starts_with("https://") {
+                errors.push(ConfigError::new(key, "must be an http(s) URL"));
+            }
+        }
+        if !(1..=20).contains(&self.max_pages) {
+            errors.push(ConfigError::new(
+                "search.max_pages",
+                "must be between 1 and 20",
+            ));
+        }
+        if !(1..=64).contains(&self.scrape_concurrency) {
+            errors.push(ConfigError::new(
+                "search.scrape_concurrency",
+                "must be between 1 and 64",
+            ));
+        }
+        for (key, value) in [
+            ("search.provider_timeout_ms", self.provider_timeout_ms),
+            (
+                "search.map_supplement_timeout_ms",
+                self.map_supplement_timeout_ms,
+            ),
+            (
+                "search.feedback_retention_days",
+                self.feedback_retention_days,
+            ),
+        ] {
+            if value == 0 {
+                errors.push(ConfigError::new(key, "must be greater than zero"));
+            }
+        }
+        errors
     }
 }
 
@@ -516,6 +603,7 @@ impl Config {
                 "must be set when `llm.enabled = true`",
             ));
         }
+        errors.extend(self.search.validate());
         if !self.server.public_base_url.starts_with("http://")
             && !self.server.public_base_url.starts_with("https://")
         {
@@ -678,5 +766,21 @@ mod tests {
             cfg.validate().unwrap_err()[0].key,
             "storage.job_max_attempts"
         );
+    }
+
+    #[test]
+    fn search_settings_are_validated() {
+        let mut cfg = Config::default();
+        cfg.validate().unwrap();
+        // Nothing is sent to a third party unless the operator asks for it.
+        assert_eq!(cfg.search.fallback, "none");
+        assert!(!cfg.search.map_supplement);
+        cfg.search.provider = "google".into();
+        cfg.search.fallback = "searxng".into();
+        cfg.search.searxng_url = "localhost:8888".into();
+        cfg.search.max_pages = 0;
+        cfg.search.scrape_concurrency = 0;
+        cfg.search.provider_timeout_ms = 0;
+        assert_eq!(cfg.validate().unwrap_err().len(), 6);
     }
 }

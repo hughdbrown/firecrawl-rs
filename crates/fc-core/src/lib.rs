@@ -12,6 +12,7 @@ pub mod ids;
 pub mod job;
 pub mod jobs;
 pub mod scrape;
+pub mod search;
 
 pub use artifacts::{ArtifactSink, InlineArtifacts};
 pub use clock::{Clock, SystemClock};

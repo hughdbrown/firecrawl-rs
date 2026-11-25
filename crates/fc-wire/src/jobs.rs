@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use fc_core::jobs::{
-    BatchScrapeRequest, CrawlRequest, ExtractRequest, MapRequest, SearchRequest, SearchSource,
-    SitemapMode, Webhook,
+    BatchScrapeRequest, CrawlRequest, ExtractRequest, MapRequest, SearchRequest, SearchRetention,
+    SearchSource, SitemapMode, Webhook,
 };
-use fc_core::scrape::Location;
-use fc_core::{FcError, FcResult};
+use fc_core::scrape::{Location, ScrapeOptions};
+use fc_core::{ErrorCode, FcError, FcResult};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -304,7 +304,7 @@ struct WireSearch {
     ignore_invalid_urls: Option<bool>,
     highlights: Option<bool>,
     #[serde(rename = "scrapeOptions")]
-    scrape_options: Option<WireScrapeOptions>,
+    scrape_options: Option<Value>,
     #[serde(rename = "domainTools")]
     domain_tools: Option<bool>,
     enterprise: Option<Vec<String>>,
@@ -314,15 +314,57 @@ struct WireSearch {
     tool_detail: Option<Value>,
 }
 
+/// Scraping is requested by a `scrapeOptions` object with content: the default is `{}`, and
+/// clients send `formats: []` for "none".
+fn search_scrape_options(value: Option<Value>) -> FcResult<Option<ScrapeOptions>> {
+    let map = match &value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Err(FcError::bad_request("scrapeOptions must be an object")),
+    };
+    let no_formats = map
+        .get("formats")
+        .and_then(Value::as_array)
+        .is_some_and(Vec::is_empty);
+    let options = decode::<WireScrapeOptions>(&Value::Object(map.clone()))?.into_domain()?;
+    if options.wants("changeTracking") {
+        return Err(FcError::bad_request(
+            "scrapeOptions.formats: changeTracking is not available on search",
+        ));
+    }
+    if options.lockdown {
+        return Err(FcError::bad_request(
+            "scrapeOptions.lockdown is not available on search",
+        ));
+    }
+    Ok((!map.is_empty() && !no_formats).then_some(options))
+}
+
+fn search_retention(values: &[String]) -> FcResult<SearchRetention> {
+    let mut retention = SearchRetention::Standard;
+    for value in values {
+        match value.as_str() {
+            "zdr" => retention = SearchRetention::Zero,
+            "anon" if retention == SearchRetention::Standard => {
+                retention = SearchRetention::Anonymized;
+            }
+            // `default` is what the MCP server sends for "neither".
+            "anon" | "default" => {}
+            _ => {
+                return Err(FcError::bad_request(format!(
+                    "unknown enterprise option `{value}`"
+                )));
+            }
+        }
+    }
+    Ok(retention)
+}
+
 /// Parse `POST /v2/search`.
 pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
     let w: WireSearch = decode(body)?;
     reject_unbuilt(&[
         ("domainTools", w.domain_tools == Some(true)),
-        (
-            "enterprise",
-            w.enterprise.as_ref().is_some_and(|e| !e.is_empty()),
-        ),
         ("threatProtection", w.threat_protection.is_some()),
         ("toolDetail", w.tool_detail.is_some()),
     ])?;
@@ -330,6 +372,9 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         .query
         .filter(|q| !q.trim().is_empty())
         .ok_or_else(|| FcError::bad_request("query is required"))?;
+    if query.chars().count() > 500 {
+        return Err(FcError::bad_request("query must be at most 500 characters"));
+    }
     let limit = w.limit.unwrap_or(10);
     if !(1..=100).contains(&limit) {
         return Err(FcError::bad_request("limit must be between 1 and 100"));
@@ -350,7 +395,7 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         };
-        sources.push(match kind {
+        let source = match kind {
             "web" => SearchSource::Web {
                 tbs: field("tbs"),
                 location: field("location"),
@@ -361,7 +406,15 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
                 return Err(FcError::not_implemented(&format!("sources.{kind}")));
             }
             other => return Err(FcError::bad_request(format!("unknown source `{other}`"))),
-        });
+        };
+        // A repeated source could carry options of its own, which would then be dropped.
+        if sources
+            .iter()
+            .any(|s| std::mem::discriminant(s) == std::mem::discriminant(&source))
+        {
+            return Err(FcError::bad_request(format!("source `{kind}` is repeated")));
+        }
+        sources.push(source);
     }
     if sources.is_empty() {
         sources.push(SearchSource::Web {
@@ -380,10 +433,18 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
                 .to_string(),
             _ => String::new(),
         };
+        if name == "github" {
+            return Err(FcError::new(
+                ErrorCode::CategoryRemoved,
+                "the `github` category was removed; use `developer`, or includeDomains: [\"github.com\"]",
+            ));
+        }
         if !matches!(name.as_str(), "developer" | "gov" | "research" | "pdf") {
             return Err(FcError::bad_request(format!("unknown category `{name}`")));
         }
-        categories.push(name);
+        if !categories.contains(&name) {
+            categories.push(name);
+        }
     }
     if categories.len() > 1 && categories.iter().any(|c| c == "developer" || c == "gov") {
         return Err(FcError::bad_request(
@@ -395,10 +456,29 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
             "includeDomains cannot be used with excludeDomains",
         ));
     }
-    let scrape_options = match w.scrape_options {
-        Some(o) => Some(o.into_domain()?),
-        None => None,
-    };
+    if categories.iter().any(|c| c == "developer" || c == "gov")
+        && !sources
+            .iter()
+            .any(|s| matches!(s, SearchSource::Web { .. }))
+    {
+        return Err(FcError::bad_request(
+            "`developer` and `gov` return web results; include the `web` source",
+        ));
+    }
+    let scrape_options = search_scrape_options(w.scrape_options)?;
+    let retention = search_retention(&w.enterprise.unwrap_or_default())?;
+    let country = w
+        .country
+        .unwrap_or_else(|| "US".into())
+        .to_ascii_uppercase();
+    if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return Err(FcError::bad_request(
+            "country must be an ISO 3166-1 alpha-2 code, such as `US`",
+        ));
+    }
+    if w.timeout == Some(0) {
+        return Err(FcError::bad_request("timeout must be positive"));
+    }
     Ok(SearchRequest {
         query,
         limit: usize::try_from(limit).unwrap_or(10),
@@ -408,12 +488,13 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         exclude_domains: w.exclude_domains,
         tbs: w.tbs,
         location: w.location,
-        country: w.country.unwrap_or_else(|| "US".into()),
+        country,
         safe: w.safe,
         timeout: Duration::from_millis(w.timeout.unwrap_or(60_000)),
         ignore_invalid_urls: w.ignore_invalid_urls.unwrap_or(false),
         highlights: w.highlights.unwrap_or(true),
         scrape_options,
+        retention,
     })
 }
 
@@ -584,6 +665,69 @@ mod tests {
         assert!(parse_search_request(&json!({"query": "q", "categories": ["developer"]})).is_ok());
         assert!(parse_search_request(&json!({"query": "q", "includeDomains": ["a.com"]})).is_ok());
         assert!(parse_search_request(&json!({"query": "q", "excludeDomains": ["b.com"]})).is_ok());
+    }
+
+    #[test]
+    fn search_scraping_is_requested_by_non_empty_options() {
+        let scrapes = |options: Value| {
+            parse_search_request(&json!({"query": "q", "scrapeOptions": options}))
+                .unwrap()
+                .scrape_options
+                .is_some()
+        };
+        assert!(!scrapes(json!({})) && !scrapes(json!({"formats": []})) && !scrapes(Value::Null));
+        assert!(scrapes(json!({"formats": ["markdown"]})));
+        assert!(scrapes(json!({"onlyMainContent": false})));
+        for options in [
+            json!({"formats": ["markdown", "changeTracking"]}),
+            json!({"formats": ["markdown"], "lockdown": true}),
+            json!("markdown"),
+        ] {
+            let err = parse_search_request(&json!({"query": "q", "scrapeOptions": options}));
+            assert_eq!(err.unwrap_err().code, ErrorCode::BadRequest, "{options}");
+        }
+    }
+
+    #[test]
+    fn search_limits_and_unions_are_validated() {
+        for body in [
+            json!({"query": "x".repeat(501)}),
+            json!({"query": " "}),
+            json!({"query": "q", "limit": 0}),
+            json!({"query": "q", "limit": 101}),
+            json!({"query": "q", "timeout": 0}),
+            json!({"query": "q", "country": "USA"}),
+            json!({"query": "q", "categories": ["developer"], "sources": ["news"]}),
+            json!({"query": "q", "sources": ["web", {"type": "web", "tbs": "qdr:d"}]}),
+            json!({"query": "q", "sources": ["videos"]}),
+            json!({"query": "q", "enterprise": ["forever"]}),
+        ] {
+            let err = parse_search_request(&body).unwrap_err();
+            assert_eq!(err.code, ErrorCode::BadRequest, "{body}");
+        }
+        for categories in [json!(["github"]), json!([{"type": "github"}])] {
+            let err = parse_search_request(&json!({"query": "q", "categories": categories}));
+            assert_eq!(err.unwrap_err().code, ErrorCode::CategoryRemoved);
+        }
+        let ok = parse_search_request(&json!({"query": "é".repeat(500), "country": "de",
+            "categories": ["pdf", "pdf"]}))
+        .unwrap();
+        assert_eq!((ok.country.as_str(), ok.categories.len()), ("DE", 1));
+    }
+
+    #[test]
+    fn search_retention_is_the_strictest_requested() {
+        let of = |values: Value| {
+            parse_search_request(&json!({"query": "q", "enterprise": values}))
+                .unwrap()
+                .retention
+        };
+        assert_eq!(of(json!([])), SearchRetention::Standard);
+        assert_eq!(of(json!(["default"])), SearchRetention::Standard);
+        assert_eq!(of(json!(["anon"])), SearchRetention::Anonymized);
+        assert_eq!(of(json!(["zdr"])), SearchRetention::Zero);
+        assert_eq!(of(json!(["zdr", "anon"])), SearchRetention::Zero);
+        assert_eq!(of(json!(["anon", "zdr", "default"])), SearchRetention::Zero);
     }
 
     #[test]

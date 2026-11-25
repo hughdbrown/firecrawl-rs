@@ -132,7 +132,14 @@ async fn map(config: Config, args: MapArgs) -> Result<ExitCode> {
         Duration::from_secs(config.storage.past_url_retention_hours.saturating_mul(3600)),
         config.budgets.max_frontier_urls,
     );
-    let mapper = fc_crawl::Mapper::new(fetcher, robots, &config).with_past_urls(Arc::new(history));
+    let mut mapper =
+        fc_crawl::Mapper::new(fetcher.clone(), robots, &config).with_past_urls(Arc::new(history));
+    if config.search.map_supplement {
+        let engine = search_engine(&config, &fetcher)?;
+        mapper = mapper.with_supplement(Arc::new(fc_server::SearchMapSupplement::new(
+            engine, &config,
+        )));
+    }
     let outcome = match mapper
         .map(
             &fc_core::PrincipalId::local(),
@@ -163,6 +170,11 @@ async fn map(config: Config, args: MapArgs) -> Result<ExitCode> {
         println!("{output}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn search_engine(config: &Config, fetcher: &TargetFetcher) -> Result<fc_search::SearchEngine> {
+    let clock = Arc::new(fc_core::SystemClock);
+    fc_search::SearchEngine::from_config(config, fetcher, clock).map_err(anyhow::Error::from)
 }
 
 fn main() -> ExitCode {
@@ -373,6 +385,8 @@ async fn serve(config: Config) -> Result<ExitCode> {
         store.clone(),
         Arc::new(fc_core::SystemClock),
     );
+    let engine = search_engine(&config, &state.scraper.fetcher())?;
+    let state = state.with_search(engine);
 
     let webhooks =
         fc_net::WebhookClient::new(&config, Arc::new(SystemLookup)).map_err(anyhow::Error::from)?;
@@ -414,6 +428,9 @@ async fn serve(config: Config) -> Result<ExitCode> {
                     }
                     if store.purge_expired_cache(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
                         tracing::warn!("source cache retention sweep failed");
+                    }
+                    if store.purge_expired_search(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
+                        tracing::warn!("search retention sweep failed");
                     }
                     if store.purge_expired_jobs(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
                         tracing::warn!("job retention sweep failed");

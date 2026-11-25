@@ -28,7 +28,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "fc-browser",
         &["fc-core", "fc-policy", "fc-adblock", "fc-extract"],
     ),
-    ("fc-search", &["fc-core", "fc-net", "fc-extract"]),
+    (
+        "fc-search",
+        &["fc-core", "fc-net", "fc-policy", "fc-extract"],
+    ),
     (
         "fc-scrape",
         &[

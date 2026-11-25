@@ -105,6 +105,9 @@ impl Drop for FixtureServer {
 #[must_use]
 pub fn test_config(fixture_ports: &[u16]) -> Config {
     let mut config = Config::default();
+    // Tests never search the live web; those that need search point it at a local mock.
+    config.search.provider = "none".into();
+    config.search.fallback = "none".into();
     config
         .security
         .target_allowlist_cidrs
