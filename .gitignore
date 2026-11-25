@@ -8,3 +8,4 @@
 *.db-wal
 .DS_Store
 .kata.local.toml
+.claude/worktrees/
