@@ -108,7 +108,7 @@ test-doc:
 # run explicitly with test-llm; each gate fails if it selects zero tests.
 test-gated: spec
     FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke) & not package(ferrocrawl-menubar) & not test(launchd_runs_the_enabled_service)'
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not test(real_endpoint) & not package(ferrocrawl-menubar) & not test(launchd_runs_the_enabled_service)'
 
 # The menu bar app's GUI self-test and the real-launchd test. Needs a macOS login session;
 # the launchd test takes about a minute. Both use a temporary home and a launchd label of their own.
@@ -120,8 +120,8 @@ test-mac:
 
 # Real local-model smoke test. Set FERROCRAWL_LLM_MODEL and optionally FERROCRAWL_LLM_BASE_URL.
 test-llm:
-    FERROCRAWL_LLM_TESTS=1 cargo {{cargo_config}} nextest run -p fc-llm --locked \
-        --run-ignored only --no-tests=fail -E 'test(real_endpoint_smoke)'
+    FERROCRAWL_LLM_TESTS=1 cargo {{cargo_config}} nextest run -p fc-llm -p ferrocrawl --locked \
+        --run-ignored only --no-tests=fail --no-capture -E 'test(real_endpoint)'
 
 # Pinned official SDKs against a running ferrocrawl (needs uv and node; installs the locked SDKs).
 test-compat: spec
