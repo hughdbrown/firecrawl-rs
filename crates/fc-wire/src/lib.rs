@@ -8,6 +8,7 @@ pub mod document;
 pub mod error;
 pub mod feedback;
 pub mod index;
+pub mod interact;
 pub mod jobs;
 pub mod parse;
 pub mod scrape;
@@ -16,6 +17,10 @@ pub mod tools;
 pub use document::{document_to_wire, scrape_response};
 pub use error::{error_body, success_data};
 pub use feedback::{SearchFeedback, parse_search_feedback};
+pub use interact::{
+    InteractRequest, InteractWork, SessionRequest, parse_execute_request, parse_interact_request,
+    parse_session_request,
+};
 pub use jobs::{
     parse_batch_scrape_request, parse_crawl_preview_request, parse_crawl_request,
     parse_extract_request, parse_map_request, parse_search_request,

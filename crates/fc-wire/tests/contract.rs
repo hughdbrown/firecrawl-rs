@@ -110,6 +110,16 @@ fn parser_for(method: &str, path: &str) -> Option<Parser> {
         ("post", "/batch/scrape") => |v| fc_wire::parse_batch_scrape_request(v).map(|_| ()),
         ("post", "/search") => |v| fc_wire::parse_search_request(v).map(|_| ()),
         ("post", "/extract") => |v| fc_wire::parse_extract_request(v).map(|_| ()),
+        ("post", "/interact" | "/browser") => |v| fc_wire::parse_session_request(v).map(|_| ()),
+        ("post", path) if path.starts_with("/scrape/") && path.ends_with("/interact") => {
+            |v| fc_wire::parse_interact_request(v).map(|_| ())
+        }
+        ("post", path)
+            if (path.starts_with("/interact/") || path.starts_with("/browser/"))
+                && path.ends_with("/execute") =>
+        {
+            |v| fc_wire::parse_execute_request(v).map(|_| ())
+        }
         _ => return None,
     })
 }
