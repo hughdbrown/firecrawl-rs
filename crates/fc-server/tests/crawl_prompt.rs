@@ -100,7 +100,7 @@ async fn preview_returns_generated_options_and_conforms() {
         .post(
             "/v2/crawl/params-preview",
             json!({"url": "https://a.example/docs",
-                   "prompt": "the entire domain, subdomains and external links, no tag pages"}),
+                   "prompt": "the entire domain, subdomains and external links"}),
         )
         .await;
     assert_conforms("POST", "/crawl/params-preview", 200, &wide);

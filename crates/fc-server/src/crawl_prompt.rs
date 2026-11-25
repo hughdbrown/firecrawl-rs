@@ -42,6 +42,15 @@ fn runtime(state: &AppState) -> FcResult<&LlmRuntime> {
 /// Whether the caller's own prompt asks for a wider scope. The model's word is not enough.
 fn corroborated(prompt: &str, words: &[&str]) -> bool {
     let prompt = prompt.to_lowercase();
+    // shortcut: ambiguous English negation cannot widen scope; use explicit flags for exceptions.
+    if prompt.split(|c: char| !c.is_alphabetic()).any(|word| {
+        matches!(
+            word,
+            "no" | "not" | "never" | "without" | "don" | "avoid" | "exclude" | "except"
+        )
+    }) {
+        return false;
+    }
     words.iter().any(|word| prompt.contains(word))
 }
 
@@ -226,6 +235,33 @@ mod tests {
             constrain(narrow, &url(), "p").allow_external_links,
             Some(false)
         );
+    }
+
+    #[test]
+    fn a_negated_scope_request_cannot_be_widened_by_the_model() {
+        for prompt in [
+            "Do not follow external links or subdomains; stay inside this site",
+            "Never crawl the entire domain",
+            "Don't visit external links",
+            "Crawl the blog without subdomains",
+        ] {
+            let wide = DerivedCrawlParams {
+                crawl_entire_domain: Some(true),
+                allow_external_links: Some(true),
+                allow_subdomains: Some(true),
+                ..DerivedCrawlParams::default()
+            };
+            let out = constrain(wide, &url(), prompt);
+            assert_eq!(
+                (
+                    out.crawl_entire_domain,
+                    out.allow_external_links,
+                    out.allow_subdomains
+                ),
+                (None, None, None),
+                "{prompt}"
+            );
+        }
     }
 
     #[test]
