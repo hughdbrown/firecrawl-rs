@@ -568,3 +568,27 @@ async fn a_client_that_does_not_read_can_not_keep_the_server_alive_or_fill_its_m
         stopped.unwrap().unwrap().unwrap();
     }
 }
+
+/// The server has the request but its answer, with the job's ID, is still on its way.
+#[tokio::test]
+async fn cancelling_a_call_that_is_starting_a_job_cancels_the_job() {
+    for (tool, start, job) in [
+        ("firecrawl_crawl", "POST /v2/crawl", "/v2/crawl/j1"),
+        ("firecrawl_agent", "POST /v2/agent", "/v2/agent/j1"),
+    ] {
+        let fake = Arc::new(Fake::default());
+        fake.on(start, 200, json!({"success": true, "id": "j1"}));
+        fake.on(&format!("DELETE {job}"), 200, json!({"success": true}));
+        let go = fake.hold(start);
+        let mut client = Client::start(&fake, settings());
+        client
+            .send(call(1, tool, json!({"url": "x.test", "prompt": "p"})))
+            .await;
+        fake.received(start).await;
+        client.send(cancelled(1)).await;
+        client.silent().await;
+        go.notify_one();
+        fake.received(&format!("DELETE {job}")).await;
+        client.silent().await;
+    }
+}

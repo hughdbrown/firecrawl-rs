@@ -33,6 +33,8 @@ pub struct Fake {
     pub seen: Mutex<Vec<Seen>>,
     /// Calls that never answer.
     pub hang: Mutex<Vec<String>>,
+    /// Calls that answer once they are let go.
+    pub held: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
 }
 
 impl Fake {
@@ -56,6 +58,24 @@ impl Fake {
 
     pub fn hang(&self, call: &str) {
         self.hang.lock().unwrap().push(call.into());
+    }
+
+    /// Make `call` wait, after it was received, until the returned handle is notified.
+    pub fn hold(&self, call: &str) -> Arc<tokio::sync::Notify> {
+        let go = Arc::new(tokio::sync::Notify::new());
+        self.held.lock().unwrap().insert(call.into(), go.clone());
+        go
+    }
+
+    /// Wait until `call` was received.
+    pub async fn received(&self, call: &str) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !self.calls().iter().any(|c| c == call) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no {call} in {:?}", self.calls()));
     }
 
     pub fn calls(&self) -> Vec<String> {
@@ -90,6 +110,10 @@ impl ApiBackend for Fake {
         });
         if self.hang.lock().unwrap().contains(&call) {
             std::future::pending::<()>().await;
+        }
+        let held = self.held.lock().unwrap().get(&call).cloned();
+        if let Some(go) = held {
+            go.notified().await;
         }
         let mut answers = self.answers.lock().unwrap();
         let path_only = call.split('?').next().unwrap_or_default().to_string();

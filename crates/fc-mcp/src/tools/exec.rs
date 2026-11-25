@@ -18,6 +18,8 @@ const MAX_PARSE_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
 /// Longest pause a rate-limited poll honors.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// How long a cancelled call waits to learn the ID of the job it was starting.
+const START_GRACE: Duration = Duration::from_secs(3);
 
 pub(super) async fn run(call: &Call<'_>) -> Output {
     match call.tool {
@@ -386,7 +388,7 @@ async fn crawl(call: &Call<'_>) -> Output {
         );
     }
     let body = Value::Object(without_empty(args));
-    let started = call.json(ApiRequest::post("/v2/crawl", &body)).await?;
+    let started = start_job(call, "/v2/crawl", &body).await?;
     let Some(id) = started.get("id").and_then(Value::as_str) else {
         return Ok(ToolOutput::json(started));
     };
@@ -394,11 +396,7 @@ async fn crawl(call: &Call<'_>) -> Output {
     match wait(call, &path).await {
         Ok(last) => pages(call, &path, id, last).await,
         Err(ToolError::Cancelled) => {
-            // Nobody else knows this crawl's ID, so leaving it running would only waste work.
-            let stop = ApiRequest::delete(path.as_str()).as_caller(call.bearer);
-            if let Err(e) = call.backend.json(stop).await {
-                tracing::warn!(crawl = id, "cancelling the crawl failed: {e}");
-            }
+            stop_job(call, &path).await;
             Err(ToolError::Cancelled)
         }
         Err(ToolError::Api(mut e)) => {
@@ -409,6 +407,31 @@ async fn crawl(call: &Call<'_>) -> Output {
             Err(ToolError::Api(e))
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Start a job, or make sure that it is not left running when the call is cancelled meanwhile.
+async fn start_job(call: &Call<'_>, path: &str, body: &Value) -> Result<Value, ToolError> {
+    let request = ApiRequest::post(path, body).as_caller(call.bearer);
+    let mut starting = call.backend.json(request);
+    tokio::select! {
+        started = &mut starting => return Ok(started?),
+        () = call.cancel.cancelled() => {}
+    }
+    let started = tokio::time::timeout(START_GRACE, starting).await;
+    if let Ok(Ok(started)) = started
+        && let Some(id) = started.get("id").and_then(Value::as_str)
+    {
+        stop_job(call, &format!("{path}/{}", id_segment(id)?)).await;
+    }
+    Err(ToolError::Cancelled)
+}
+
+/// Nobody else knows the job's ID, so leaving it running would only waste work.
+async fn stop_job(call: &Call<'_>, path: &str) {
+    let stop = ApiRequest::delete(path).as_caller(call.bearer);
+    if let Err(e) = call.backend.json(stop).await {
+        tracing::warn!(path, "cancelling the job failed: {e}");
     }
 }
 
@@ -482,7 +505,7 @@ async fn agent(call: &Call<'_>) -> Output {
         ));
     }
     let body = Value::Object(without_empty(call.args.clone()));
-    send_json(call, ApiRequest::post("/v2/agent", &body)).await
+    Ok(ToolOutput::json(start_job(call, "/v2/agent", &body).await?))
 }
 
 fn agent_status(status: Value) -> ToolOutput {
