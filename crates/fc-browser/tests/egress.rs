@@ -19,7 +19,7 @@ use axum::extract::ws::{Message, WebSocketUpgrade};
 use axum::http::header;
 use axum::response::{Html, IntoResponse, Redirect};
 use axum::routing::get;
-use common::{Canary, Site, enabled, host_ip, permissive_backend, settings};
+use common::{Canary, Site, docker, enabled, host_ip, permissive_backend, settings};
 use fc_browser::{BrowserBackend, Page, PageSpec};
 use fc_core::ErrorCode;
 use serde_json::Value;
@@ -246,5 +246,61 @@ async fn browser_side_dns_over_https_cannot_choose_the_connection_address() {
         page.close().await;
     }
     println!("DoH endpoint hits: {}", site.server.hits("/dns-query"));
+    backend.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real Chromium: set FERROCRAWL_BROWSER_TESTS=1 and pass --run-ignored"]
+async fn other_containers_cannot_reach_devtools() {
+    assert!(
+        enabled(),
+        "set FERROCRAWL_BROWSER_TESTS=1 to run the real-Chromium suites"
+    );
+    let host = host_ip();
+    let site = Site::start(router("192.0.2.1")).await;
+    let backend = permissive_backend(settings(site.port, &host));
+    let page = backend.open(&PageSpec::default()).await.unwrap();
+    let devtools: url::Url = page.cdp_access().unwrap().ws_url.parse().unwrap();
+    let port = devtools.port().unwrap();
+    let gateway = docker(&[
+        "ps",
+        "--format",
+        "{{.Names}}",
+        "--filter",
+        &format!("publish={port}"),
+    ]);
+    let bridge = docker(&[
+        "inspect",
+        "--format",
+        "{{.NetworkSettings.Networks.bridge.IPAddress}}",
+        &gateway,
+    ]);
+    // An ordinary container on the default bridge, by the gateway's address there and by the
+    // port published on this machine's loopback (which Docker Desktop's containers reach).
+    let probe = |target: &str, path: &str| {
+        let script = format!(
+            "(printf 'GET {path} HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\n\\r\\n'; sleep 1) | \
+             timeout 5 socat - TCP:{target},connect-timeout=3 || true"
+        );
+        let image = fc_core::config::Config::default().browser.image;
+        docker(&["run", "--rm", "--entrypoint", "sh", &image, "-c", &script])
+    };
+    let inside = format!("{bridge}:9300");
+    for target in [inside.clone(), format!("{host}:{port}")] {
+        for path in [
+            "/json/version",
+            "/json/list",
+            "//json/version",
+            "/x/json/version",
+        ] {
+            let answer = probe(&target, path);
+            assert!(!answer.contains("HTTP/1.1 200"), "{target}{path}: {answer}");
+        }
+    }
+    // The probe does get an answer when it knows what the controller knows.
+    let secret = devtools.path().split('/').nth(1).unwrap().to_string();
+    let answer = probe(&inside, &format!("/{secret}/json/version"));
+    assert!(answer.contains("webSocketDebuggerUrl"), "{answer}");
+    page.close().await;
     backend.shutdown().await;
 }

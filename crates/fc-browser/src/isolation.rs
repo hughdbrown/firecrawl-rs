@@ -21,7 +21,7 @@ use fc_core::{ErrorCode, FcError, FcResult};
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
-use crate::cdp::debugger_url;
+use crate::cdp::{DevTools, debugger_url};
 
 const PROXY_PORT: u16 = 3128;
 const DEVTOOLS_PORT: u16 = 9223;
@@ -108,10 +108,15 @@ pub async fn detect_runtime(sandbox: &str) -> Option<String> {
 }
 
 pub(crate) async fn run(bin: &str, args: &[&str]) -> Result<String, String> {
+    run_with_env(bin, args, &[]).await
+}
+
+async fn run_with_env(bin: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
     let output = tokio::time::timeout(
         COMMAND_TIMEOUT,
         Command::new(bin)
             .args(args)
+            .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output(),
@@ -154,11 +159,24 @@ impl Stack {
     }
 }
 
+/// What the gateway's forwards want to see before they let anyone at DevTools, which any
+/// container and local user can otherwise connect to. `Debug` never shows it.
+struct ForwardSecret(String);
+
+impl std::fmt::Debug for ForwardSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ForwardSecret(..)")
+    }
+}
+
+const FORWARD_SECRET_ENV: &str = "FC_EGRESS_FORWARD_SECRET";
+
 /// A lazily started isolated stack: one network, one gateway and up to `slots` browsers.
 #[derive(Debug)]
 pub struct ContainerIsolation {
     settings: IsolationSettings,
     instance: String,
+    secret: ForwardSecret,
     stack: Mutex<Option<Stack>>,
 }
 
@@ -170,6 +188,7 @@ impl ContainerIsolation {
         Self {
             settings,
             instance,
+            secret: ForwardSecret(format!("{:032x}", rand::random::<u128>())),
             stack: Mutex::new(None),
         }
     }
@@ -261,6 +280,9 @@ impl ContainerIsolation {
             format!("FC_EGRESS_FORWARDS={}", forwards.join(",")),
             "-e".into(),
             format!("FC_EGRESS_FORWARD_DENY_PEERS={base}/27"),
+            // By name only: the runtime takes the value from its own environment.
+            "-e".into(),
+            FORWARD_SECRET_ENV.into(),
         ];
         args.extend(labels);
         if !s.allow_cidrs.is_empty() {
@@ -283,10 +305,14 @@ impl ContainerIsolation {
             args.extend(["--add-host".into(), format!("{name}:{ip}")]);
         }
         args.push(s.egress_image.clone());
+        args.push("--require-forward-secret".into());
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
         let started: FcResult<()> = async {
-            self.cli(&arg_refs).await?;
+            let env = [(FORWARD_SECRET_ENV, self.secret.0.as_str())];
+            run_with_env(&s.runtime, &arg_refs, &env)
+                .await
+                .map_err(|e| egress_unavailable(&e))?;
             let gateway_ip = stack.gateway_ip().to_string();
             self.cli(&[
                 "network",
@@ -353,17 +379,13 @@ impl ContainerIsolation {
         Ok(())
     }
 
-    /// Start (or reuse) the browser in `slot` and return its host-side DevTools address.
+    /// Start (or reuse) the browser in `slot` and return its WebSocket debugger URL.
     ///
     /// `profile_dir`, when given, is mounted as Chromium's user-data directory.
     ///
     /// # Errors
     /// `BROWSER_EGRESS_UNAVAILABLE` when the boundary can't be built.
-    pub async fn start_browser(
-        &self,
-        slot: usize,
-        profile_dir: Option<&Path>,
-    ) -> FcResult<SocketAddr> {
+    pub async fn start_browser(&self, slot: usize, profile_dir: Option<&Path>) -> FcResult<String> {
         let mut guard = self.stack.lock().await;
         self.ensure_stack(&mut guard).await?;
         let stack = guard
@@ -373,10 +395,13 @@ impl ContainerIsolation {
             .host_ports
             .get(slot)
             .ok_or_else(|| FcError::internal(format!("browser slot {slot} does not exist")))?;
-        let addr = SocketAddr::from(([127, 0, 0, 1], host_port));
+        let devtools = DevTools {
+            addr: SocketAddr::from(([127, 0, 0, 1], host_port)),
+            secret: &self.secret.0,
+        };
         if stack.browsers.contains_key(&slot) {
-            if debugger_url(addr).await.is_ok() {
-                return Ok(addr);
+            if let Ok(url) = debugger_url(devtools).await {
+                return Ok(url);
             }
             // The browser died: replace it.
             if let Some(name) = stack.browsers.remove(&slot) {
@@ -428,8 +453,8 @@ impl ContainerIsolation {
 
         let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
         loop {
-            if debugger_url(addr).await.is_ok() {
-                return Ok(addr);
+            if let Ok(url) = debugger_url(devtools).await {
+                return Ok(url);
             }
             if tokio::time::Instant::now() >= deadline {
                 let logs = self

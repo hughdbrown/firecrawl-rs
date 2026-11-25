@@ -16,7 +16,7 @@ use tokio::sync::{Notify, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use url::Url;
 
-use crate::cdp::{CdpClient, CdpEvent, debugger_url};
+use crate::cdp::{CdpClient, CdpEvent};
 use crate::geo;
 use crate::isolation::ContainerIsolation;
 use crate::page::{BrowserBackend, BrowserState, CdpAccess, Navigation, Page, PageSpec};
@@ -1014,8 +1014,7 @@ impl ChromiumBackend {
         {
             return Ok((client.clone(), url.clone()));
         }
-        let addr = self.inner.isolation.start_browser(0, None).await?;
-        let url = debugger_url(addr).await?;
+        let url = self.inner.isolation.start_browser(0, None).await?;
         let client = CdpClient::connect(&url).await?;
         *guard = Some((client.clone(), url.clone()));
         Ok((client, url))
@@ -1097,12 +1096,11 @@ impl ChromiumBackend {
             .map_err(|e| FcError::internal(format!("copying the browser profile: {e}")))?
             .map_err(io)?
         };
-        let addr = self
+        let url = self
             .inner
             .isolation
             .start_browser(slot, Some(scratch.path()))
             .await?;
-        let url = debugger_url(addr).await?;
         let client = CdpClient::connect(&url).await?;
         let save = spec
             .save_changes

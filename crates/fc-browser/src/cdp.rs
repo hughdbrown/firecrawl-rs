@@ -55,21 +55,37 @@ fn lock(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Fetch `http://{addr}/json/version` and return the browser's WebSocket debugger URL.
+/// A browser's DevTools endpoint behind the gateway, whose forward wants `secret` at the start
+/// of every path.
+#[derive(Clone, Copy)]
+pub(crate) struct DevTools<'a> {
+    pub(crate) addr: std::net::SocketAddr,
+    pub(crate) secret: &'a str,
+}
+
+/// Fetch `/json/version` and return the browser's WebSocket debugger URL, as a client of the
+/// forward must use it.
 ///
 /// # Errors
 /// `BAD_GATEWAY` when the endpoint is unreachable or answers something unexpected.
-pub async fn debugger_url(addr: std::net::SocketAddr) -> FcResult<String> {
-    tokio::time::timeout(CONNECT_TIMEOUT, debugger_url_inner(addr))
+pub(crate) async fn debugger_url(devtools: DevTools<'_>) -> FcResult<String> {
+    let addr = devtools.addr;
+    let url = tokio::time::timeout(CONNECT_TIMEOUT, debugger_url_inner(devtools))
         .await
-        .map_err(|_| browser_error(format!("browser DevTools endpoint {addr} did not answer")))?
+        .map_err(|_| browser_error(format!("browser DevTools endpoint {addr} did not answer")))??;
+    // Chromium builds it from the `Host` it was asked with.
+    let path = url
+        .strip_prefix(&format!("ws://{addr}/"))
+        .ok_or_else(|| browser_error("browser DevTools answered for another address"))?;
+    Ok(format!("ws://{addr}/{}/{path}", devtools.secret))
 }
 
-async fn debugger_url_inner(addr: std::net::SocketAddr) -> FcResult<String> {
+async fn debugger_url_inner(devtools: DevTools<'_>) -> FcResult<String> {
+    let DevTools { addr, secret } = devtools;
     let io = |e: std::io::Error| browser_error(format!("browser DevTools endpoint {addr}: {e}"));
     let mut stream = TcpStream::connect(addr).await.map_err(io)?;
     let request =
-        format!("GET /json/version HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        format!("GET /{secret}/json/version HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.map_err(io)?;
     // Chromium keeps the connection open, so read exactly the announced body.
     let mut raw = Vec::new();

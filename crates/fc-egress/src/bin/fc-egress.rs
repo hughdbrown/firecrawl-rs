@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use fc_egress::{EgressProxy, Forward, serve_forward};
 use fc_net::{GuardedResolver, SystemLookup};
@@ -52,6 +52,18 @@ struct Args {
     /// Peers refused by the forwards: the isolated network's CIDRs (comma-separated).
     #[arg(long, env = "FC_EGRESS_FORWARD_DENY_PEERS", value_delimiter = ',')]
     forward_deny_peers: Vec<IpNet>,
+    /// Refuse forward connections that don't name the secret in `FC_EGRESS_FORWARD_SECRET`. The
+    /// controller passes this as an argument, so a gateway image too old to check it fails to
+    /// start; the secret itself stays out of process listings.
+    #[arg(long)]
+    require_forward_secret: bool,
+    #[arg(
+        long,
+        env = "FC_EGRESS_FORWARD_SECRET",
+        hide = true,
+        hide_env_values = true
+    )]
+    forward_secret: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -89,6 +101,10 @@ async fn run(args: Args) -> Result<()> {
     ));
     let resolver = GuardedResolver::new(Arc::new(SystemLookup), policy.clone());
     let shutdown = CancellationToken::new();
+    let secret: Option<Arc<str>> = args.forward_secret.filter(|s| !s.is_empty()).map(Arc::from);
+    if args.require_forward_secret && secret.is_none() {
+        bail!("--require-forward-secret needs FC_EGRESS_FORWARD_SECRET");
+    }
     for forward in args.forward {
         let listener = TcpListener::bind(forward.listen)
             .await
@@ -97,6 +113,7 @@ async fn run(args: Args) -> Result<()> {
             listener,
             forward.target,
             args.forward_deny_peers.clone(),
+            secret.clone(),
             shutdown.clone(),
         ));
     }

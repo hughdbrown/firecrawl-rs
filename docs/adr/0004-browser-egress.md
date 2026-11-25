@@ -21,7 +21,11 @@ ferrocrawl (host) ──127.0.0.1:published──▶ gateway ──forward──
 - The network has no route out, so traffic that ignores the proxy (WebRTC UDP, raw sockets)
   has nowhere to go.
 - ferrocrawl reaches DevTools through inbound forwards on the gateway. A forward drops
-  connections arriving from the isolated network, so a page can't reach DevTools through it.
+  connections arriving from the isolated network, so a page can't reach DevTools through it. It
+  also drops every connection whose first request path does not start with the stack's 128-bit
+  secret, because containers on the runtime's default bridge, containers that reach the host's
+  loopback (Docker Desktop) and other local users can connect to it. A gateway image that is too
+  old to check the secret does not start (run `just images`).
 - CDP `Fetch` interception applies the same policy plus ad blocking inside the page. It is the
   second layer, never the only one.
 - There is no configuration that starts Chromium outside this boundary. With no usable
@@ -54,6 +58,7 @@ default bridge records every TCP connection and UDP datagram it receives.
 | WebRTC | `RTCPeerConnection` with a STUN server on the canary | no candidates, no datagram |
 | DNS-over-HTTPS | DoH-style request to a private resolver; and Chromium forced into secure-DNS mode on a page-author resolver | blocked; rebind names still blocked |
 | Destination's own view | canary hit log after all of the above | empty |
+| DevTools from another container | ordinary container on the default bridge: the gateway's address and the published port, without the secret (control: with it) | dropped |
 | Control | same canary, allowlisted in a second stack | reached, 200 |
 
 The true rebinding sequence (a public answer followed by a private one) is covered at unit

@@ -21,6 +21,7 @@ tracing.workspace = true
 url.workspace = true
 thiserror.workspace = true
 ipnet.workspace = true
+subtle.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 tracing-subscriber.workspace = true
