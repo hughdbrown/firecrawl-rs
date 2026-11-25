@@ -163,14 +163,17 @@ serve config="ferrocrawl.toml":
 run *args:
     cargo {{cargo_config}} run --locked -p ferrocrawl -- {{args}}
 
+# Packages are installed anew every week, not taken from a layer cached earlier.
+fresh_packages := "--build-arg PACKAGES_WEEK=$(( $(date +%s) / 604800 ))"
+
 # Build the isolation images the browser engine needs (fc-egress gateway + headless Chromium).
 images: images-media
-    docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
-    docker build --pull -t ferrocrawl-browser:latest deploy/browser
+    docker build --pull {{fresh_packages}} -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
+    docker build --pull {{fresh_packages}} -t ferrocrawl-browser:latest deploy/browser
 
 # Build the image the media formats need (yt-dlp + ffmpeg).
 images-media:
-    docker build -t ferrocrawl-media:latest deploy/media
+    docker build --pull {{fresh_packages}} -t ferrocrawl-media:latest deploy/media
 
 # Download the two OCR models (about 12 MB) for `[ocr] engine = "ocrs"`. Nothing else ever does.
 ocr-models dir="data/ocr-models":
@@ -184,7 +187,7 @@ ocr-models dir="data/ocr-models":
 
 # Build the sandbox image interact code (node, python, bash) runs in.
 images-sandbox:
-    docker build -t ferrocrawl-sandbox:latest deploy/sandbox
+    docker build --pull {{fresh_packages}} -t ferrocrawl-sandbox:latest deploy/sandbox
 
 # Build, install and (re)start ferrocrawl on this machine (with its menu bar app on macOS).
 deploy: release _install _install-app _images-if-docker

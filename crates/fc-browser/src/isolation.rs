@@ -86,6 +86,49 @@ impl IsolationSettings {
     }
 }
 
+/// What a browser image holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserImage {
+    /// e.g. `156.0.8078.108`.
+    pub chromium: String,
+    /// When it was built, as the runtime reports it (RFC 3339).
+    pub created: String,
+}
+
+/// Ask `image` which Chromium it holds and when it was built.
+///
+/// # Errors
+/// What the runtime said.
+pub async fn browser_image(runtime: &str, image: &str) -> Result<BrowserImage, String> {
+    let created = run(
+        runtime,
+        &["image", "inspect", "--format", "{{.Created}}", image],
+    )
+    .await?;
+    let version = run(
+        runtime,
+        &[
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "chromium",
+            image,
+            "--version",
+        ],
+    )
+    .await?;
+    let chromium = version
+        .split_whitespace()
+        .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+        .ok_or_else(|| format!("unexpected answer {version:?}"))?
+        .to_string();
+    Ok(BrowserImage { chromium, created })
+}
+
 /// Pick the container runtime the configuration asks for, if it is installed and running.
 ///
 /// `sandbox = "auto"` tries Docker then Podman. `none`, and the Linux namespace back ends that

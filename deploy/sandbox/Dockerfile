@@ -5,7 +5,9 @@
 # installed: code drives the session's browser over the filtered CDP endpoint.
 # Build:  docker build -t ferrocrawl-sandbox deploy/sandbox
 FROM node:24-bookworm-slim
-RUN apt-get update \
+# Changes weekly (justfile), so a cached layer never keeps packages longer.
+ARG PACKAGES_WEEK=unset
+RUN : "$PACKAGES_WEEK" && apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates curl jq python3 python3-pip tini \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10003 --no-create-home --home-dir /tmp/home sandbox

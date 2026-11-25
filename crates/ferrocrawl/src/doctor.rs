@@ -16,6 +16,8 @@ pub enum Status {
     Ok,
     /// Optional and not configured: reported, never a failure.
     Disabled,
+    /// Works, and should be seen to.
+    Warning,
     Failed,
 }
 
@@ -30,6 +32,59 @@ pub fn check(name: &'static str, status: Status, detail: impl Into<String>) -> C
         name,
         status,
         detail: detail.into(),
+    }
+}
+
+/// Browser images older than this miss security updates of Chromium.
+const IMAGE_MAX_AGE: time::Duration = time::Duration::days(14);
+
+/// The Chromium that runs, and whether its image is too old.
+async fn browser_check(config: &Config) -> Check {
+    let name = "browser (Chromium behind fc-egress)";
+    let images = format!(
+        "images {} + {}",
+        config.browser.image, config.security.egress_image
+    );
+    let image = match fc_browser::detect_runtime(&config.security.sandbox).await {
+        Some(runtime) => fc_browser::browser_image(&runtime, &config.browser.image).await,
+        None => Err("no container runtime".into()),
+    };
+    match image {
+        Ok(image) => {
+            let now = fc_core::Clock::now_utc(&fc_core::SystemClock);
+            let (status, age) = image_age(&image.created, now);
+            check(
+                name,
+                status,
+                format!("Chromium {}, {age}; {images}", image.chromium),
+            )
+        }
+        Err(e) => check(
+            name,
+            Status::Warning,
+            format!("works, but its Chromium version is unknown ({e}); {images}"),
+        ),
+    }
+}
+
+fn image_age(created: &str, now: time::OffsetDateTime) -> (Status, String) {
+    let format = &time::format_description::well_known::Rfc3339;
+    match time::OffsetDateTime::parse(created, format) {
+        Ok(built) if now - built <= IMAGE_MAX_AGE => {
+            (Status::Ok, format!("image built {}", built.date()))
+        }
+        Ok(built) => (
+            Status::Warning,
+            format!(
+                "image built {}, more than two weeks ago: run `just images` for Chromium's \
+                 security updates",
+                built.date()
+            ),
+        ),
+        Err(_) => (
+            Status::Warning,
+            format!("image built at an unknown time ({created:?})"),
+        ),
     }
 }
 
@@ -180,11 +235,7 @@ pub async fn run(config: Config) -> Result<ExitCode> {
     // Chromium behind fc-egress: actually start the isolated stack and talk to the browser.
     let browser = AutoBackend::new(config.clone(), None);
     checks.push(match browser.availability().await {
-        Ok(()) => check(
-            "browser (Chromium behind fc-egress)",
-            Status::Ok,
-            format!("images {} + {}", config.browser.image, config.security.egress_image),
-        ),
+        Ok(()) => browser_check(&config).await,
         Err(reason) => check(
             "browser (Chromium behind fc-egress)",
             Status::Failed,
@@ -233,6 +284,7 @@ pub async fn run(config: Config) -> Result<ExitCode> {
         let label = match c.status {
             Status::Ok => "ok      ",
             Status::Disabled => "disabled",
+            Status::Warning => "warning ",
             Status::Failed => {
                 failed = true;
                 "FAILED  "
@@ -245,4 +297,36 @@ pub async fn run(config: Config) -> Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_or_undated_browser_image_is_a_warning() {
+        let now = time::macros::datetime!(2026-11-25 12:00 UTC);
+        for (created, status, says) in [
+            (
+                "2026-11-23T03:33:12.447216296Z",
+                Status::Ok,
+                "built 2026-11-23",
+            ),
+            ("2026-11-11T12:00:00Z", Status::Ok, "built 2026-11-11"),
+            ("2026-11-11T11:59:59Z", Status::Warning, "just images"),
+            (
+                "2025-01-01T00:00:00-07:00",
+                Status::Warning,
+                "built 2025-01-01",
+            ),
+            // Built later than this clock says is not old.
+            ("2026-12-01T00:00:00Z", Status::Ok, "built 2026-12-01"),
+            ("", Status::Warning, "unknown time"),
+            ("yesterday", Status::Warning, "unknown time"),
+        ] {
+            let (got, text) = image_age(created, now);
+            assert_eq!(got, status, "{created}");
+            assert!(text.contains(says), "{created}: {text}");
+        }
+    }
 }

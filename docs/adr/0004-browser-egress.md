@@ -74,11 +74,14 @@ requests were observed and refused".
 
 - **Chromium's own sandbox is off (`--no-sandbox`).** The default container seccomp profile
   forbids the namespace calls it needs. The container is the boundary instead: non-root user,
-  `--cap-drop ALL`, `no-new-privileges`, pid and memory limits. Shipping a seccomp profile that
+  `--cap-drop ALL`, `no-new-privileges`, pid and memory limits. A page that exploits the renderer therefore runs as that user and can
+  read other pages of the same container (all sessions without a profile). Shipping a seccomp profile that
   re-enables the renderer sandbox is tracked for M22.
-- **Chromium is Debian's.** Its security updates arrive when `CHROMIUM_MIN` in
-  `deploy/browser/Dockerfile` is raised and the image is rebuilt. Debian's arm64 package can be
-  behind Google's stable release (156 against 158 on 2026-11-25).
+- **Chromium is Debian's.** `just images` (and `just deploy`) installs the current packages at
+  least once a week, and refuses a Chromium older than `CHROMIUM_MIN` in
+  `deploy/browser/Dockerfile`. `doctor` reports the version and warns when the image is more than
+  two weeks old. Debian's arm64 package can be behind Google's stable release (156 against 158 on
+  2026-11-25).
 - **The host's own networks.** The gateway can't see the host's interfaces, so it is told the
   host's public addresses and directly attached public networks when it starts
   (`fc-policy/src/own.rs`). When the host joins another network, the gateway is replaced before

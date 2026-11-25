@@ -6,7 +6,9 @@ FROM debian:bookworm-slim
 # The oldest Chromium with every fix Debian had published when this was last raised. Raising it
 # also makes Docker install the current one instead of reusing a cached layer.
 ARG CHROMIUM_MIN=156.0.8078.108
-RUN apt-get update \
+# Changes weekly (justfile), so a cached layer never keeps packages longer.
+ARG PACKAGES_WEEK=unset
+RUN : "$PACKAGES_WEEK" && apt-get update \
     && apt-get install -y --no-install-recommends \
         chromium socat tini ca-certificates \
         fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \

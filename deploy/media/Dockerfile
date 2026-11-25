@@ -5,7 +5,9 @@
 FROM debian:trixie-slim
 # Sites change often; rebuild with --build-arg YT_DLP_VERSION=... to update.
 ARG YT_DLP_VERSION=2026.10.26
-RUN apt-get update \
+# Changes weekly (justfile), so a cached layer never keeps packages longer.
+ARG PACKAGES_WEEK=unset
+RUN : "$PACKAGES_WEEK" && apt-get update \
     && apt-get install -y --no-install-recommends \
         python3 python3-pip ffmpeg quickjs coreutils ca-certificates \
     # `pin` is yt-dlp's own set of exactly pinned optional dependencies (crypto, websockets, ...).

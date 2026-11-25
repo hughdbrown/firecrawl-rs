@@ -12,7 +12,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/fc-egress /fc-egress
 
 FROM debian:bookworm-slim
-RUN apt-get update \
+# Changes weekly (justfile), so a cached layer never keeps packages longer.
+ARG PACKAGES_WEEK=unset
+RUN : "$PACKAGES_WEEK" && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home egress

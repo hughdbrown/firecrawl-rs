@@ -17,7 +17,8 @@ mod retain;
 pub use auto::AutoBackend;
 pub use chromium::{ChromiumBackend, ChromiumPage};
 pub use isolation::{
-    ContainerIsolation, IsolationSettings, detect_runtime, egress_unavailable, profile_path,
+    BrowserImage, ContainerIsolation, IsolationSettings, browser_image, detect_runtime,
+    egress_unavailable, profile_path,
 };
 pub use page::{
     BrowserBackend, BrowserState, CdpAccess, FakeBackend, FakePage, Navigation, Page, PageSpec,
