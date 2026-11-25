@@ -87,6 +87,12 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
   `fc-store/src/search.rs:23` and `fc-store/src/team.rs:31`). `CREATE TABLE IF NOT EXISTS` hides the
   clash, so whichever runs second silently uses the wrong schema. Rename one before merging both.
 - wt-search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
+- wt-search + wt-llmwire (reported by the search agent, branches never run together): connect extract's
+  web search with a `WebSearch` adapter over
+  `state.search.engine().search(&EngineQuery::web(query, limit), &cancel)` that collects hit URLs, set
+  with `state.jobs.set_web_search(..)`. wt-llmwire also changes `ServiceClient` redirects, so
+  `searxng_redirects_to_another_site_are_refused` (fc-search/tests/providers.rs) will need its
+  expected message updated. The redirect must still be refused.
 - fc-scrape/src/lib.rs is edited by both wt-llmwire and wt-docs; Cargo.lock and parity.toml by all.
 
 ## Environment notes
