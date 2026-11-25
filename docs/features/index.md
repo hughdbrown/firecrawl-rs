@@ -1,5 +1,7 @@
 # Specialized indexes and the tool registry (M15, M16)
 
+Conflicts: C-011 and C-120 to C-129 in `docs/CONFLICTS.md`.
+
 Crates: `fc-index` (research, proteins, developer, gov, local index), `fc-tools` (providers,
 library, skills), `fc-net::PoliteClient` (the client of every upstream), routes in
 `fc-server/src/index.rs` and `fc-server/src/tools.rs`, wire types in `fc-wire/src/index.rs` and
@@ -13,7 +15,7 @@ contract's; the coverage is not Firecrawl's (PROMPT.md §11).
 | Endpoint | Sources |
 |---|---|
 | `GET /v2/search/research/papers` | OpenAlex, arXiv, Europe PMC; Semantic Scholar with a key |
-| `GET /v2/search/research/papers/{id}` | metadata from the same; with `query`, passages from the full text (Europe PMC XML, the arXiv PDF or an open-access PDF, read by the parse pipeline) |
+| `GET /v2/search/research/papers/{id}` | metadata from the same; with `query`, passages from the full text (Europe PMC XML, the arXiv PDF or an open-access PDF, read by the parser process that scrapes use) |
 | `GET /v2/search/research/papers/{id}/similar` | the OpenAlex citation graph; Europe PMC for PubMed seeds |
 | `GET /v2/search/research/proteins` | UniProt (reviewed Swiss-Prot entries): found, ambiguous or not found |
 | `GET`, `POST /v2/search/developer` | GitHub issues, merged pull requests, READMEs and skills; the local index |
@@ -31,8 +33,8 @@ contract's; the coverage is not Firecrawl's (PROMPT.md §11).
   `S. 5`, `H.J.Res. 7`, at most three), in the Congress the query names (`117th Congress`) or
   the current one. GovInfo covers bill text.
 - **Local index** (`indexes.local`): pages of the hosts listed in `indexes.local.sources` are
-  indexed (tantivy, BM25) as a crawl scrapes them. A page belongs to the principal that crawled
-  it and is only returned to that principal; pages expire after `retention_hours`. The writer
+  indexed (tantivy, BM25) as crawl, batch-scrape and extract jobs read them, never under zero data
+  retention or `storeInCache: false`. A page belongs to the principal that crawled it and is only returned to that principal; pages expire after `retention_hours`. The writer
   takes the index lock only while it has pages to write, so a `serve` and an `mcp` process share
   one directory.
 
@@ -58,7 +60,7 @@ set). A provider with an empty base URL, without the key it needs, or listed in
 | `firecrawl` / `find-tools` | `FindToolsOptions` and `FindToolsData`: levels `providers`, `groups` (`provider/first-part-of-the-capability`), `tools`; `next` calls for entries and pages |
 | `firecrawl` / `library` | `{command}`: a pipeline of `ls cat grep find head tail wc sort uniq cut tr sed jq xargs` over an in-memory tree; answers `{stdout, stderr, exitCode, truncated}` |
 | `firecrawl` / `create-skill`, `update-skill` | the principal's skills, with optimistic versions (`baseVersion`) and `tools.max_skills` |
-| `firecrawl` / `search/auto`, `enrich/auto`, `jobs/auto` | the MCP composites, emulated on web search and scrape; every answer has `emulated: true` |
+| `firecrawl` / `search/auto`, `enrich/auto`, `jobs/auto` | the MCP composites, emulated on web search, scrape and JSON extraction; every answer has `emulated: true`. See below |
 
 Errors of one call are in its `error.code`: `unknown_provider`, `unknown_capability`,
 `invalid_options`, `unsupported_option`, `timeout`, `rate_limited`, `upstream_unauthorized`,
@@ -66,6 +68,24 @@ Errors of one call are in its `error.code`: `unknown_provider`, `unknown_capabil
 `search_failed`, `conflict`, `skill_not_found`, `skill_limit_reached`, `internal_error`.
 
 Tools are refused with 403 when `tools.enabled` is false and with zero data retention.
+
+### Composites
+
+`search/auto` and `jobs/auto` return web results as rows; `enrich/auto` the best three per person or
+company. With a model (`[llm]`), the shared runtime also reads pages, and `extraction` is `model`
+instead of `not_configured`:
+
+| Call | Pages read | Added to the row |
+|---|---|---|
+| `search/auto`, `jobs/auto` by query or company | the first 5 results | `details` (null when the page is not about one person, company or posting) |
+| `enrich/auto` | each subject's results in order, until one is about it | `profile` and `profile_url` |
+| `jobs/auto` with `url` or `urls` | every posting | `details`, beside `description` |
+
+Pages are fetched like any scrape (egress policy, robots.txt); nothing the model writes is fetched.
+A page or model failure is its row's `details_error` or `profile_error`. Reading stops at nine
+tenths of the call's `timeout` (default 60 s), so a slow model costs details, not the answer: give a
+larger `timeout` with a slow one. The schema has no contact field, and no free text about a person or
+company that could carry one; a model answer with anything else is refused as a whole.
 
 ### The library tree
 
@@ -105,12 +125,13 @@ commands per pipeline, 256 commands from `xargs`, 64 KiB of output.
 - **Provider-routed URLs** (LinkedIn pages answered by enrichment providers, the
   `THIRD_PARTY_DATA_*` errors) and provider terms are not built: no free provider serves them, and
   PROMPT.md M16 does not list them. A LinkedIn URL is scraped like any other URL.
-- **Composites** are search results, not database records: filters become search words,
+- **Composites** are public web pages, not database records: filters become search words,
   `headcount` and `founded_year` are reported in `unapplied_filters`, contact fields in
   `unavailable_fields`, and `count_only`, `cursor`, `provider`, `group_by`, `boards_only` and
   `include_description` answer `unsupported_option`.
 - **Tool matching** by query is lexical (rarer words count more), not by embeddings.
 - **`jq`** in the library supports paths, `[]`, pipes, `keys` and `length`.
+- A call's `timeout` is at most 300000 ms.
 - A call's `version` may only be `1` or `latest`.
 - `domainTools` is an option of `POST /v2/scrape` and `POST /v2/search` only, as in the contract;
   inside `scrapeOptions` it is a 400.
@@ -124,6 +145,7 @@ commands per pipeline, 256 commands from `xargs`, 64 KiB of output.
 ## Tests
 
 - `cargo nextest run -p fc-index` (upstream fixtures in wiremock), `-p fc-net --test polite`
-- `cargo nextest run -p fc-server --test index --test tools` (routes against the contract)
+- `cargo nextest run -p fc-server --test index --test tools` (routes against the contract;
+  composites with a scripted model)
 - `cargo nextest run -p fc-tools -p fc-store` (interpreter, contracts, skills, request IDs)
 - `cargo nextest run -p ferrocrawl --test index` (CLI commands and MCP tools through the binary)

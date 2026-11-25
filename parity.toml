@@ -673,8 +673,9 @@ tests = ["fc-server::model_formats_work_on_documents_and_uploads"]
 
 [[item]]
 pattern = "resp:POST /v2/parse#data.tools"
-status = "missing"
-note = "target M16"
+status = "implemented"
+tests = ["fc-server::bad_requests_have_the_documented_error_shape"]
+note = "present only with domainTools, which the parse options do not have (400)"
 
 [[item]]
 pattern = "enum:POST /v2/extract#scrapeOptions.parsers*"
@@ -1361,6 +1362,12 @@ tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_provid
 
 [[item]]
 pattern = "enum:POST /v2/scrape#toolDetail=*"
+status = "emulated"
+note = "bundled providers on free public APIs (docs/features/index.md)"
+tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.tools"
 status = "emulated"
 note = "bundled providers on free public APIs (docs/features/index.md)"
 tests = ["fc-server::a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_their_key"]

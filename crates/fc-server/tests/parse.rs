@@ -282,6 +282,10 @@ async fn bad_requests_have_the_documented_error_shape() {
             "proxy",
         ),
         (
+            vec![Part::Options(r#"{"domainTools": true}"#), txt()],
+            "domainTools",
+        ),
+        (
             vec![Part::Options(r#"{"timeout": 300001}"#), txt()],
             "timeout",
         ),

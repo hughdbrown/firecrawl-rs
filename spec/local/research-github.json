@@ -1,0 +1,37 @@
+{
+  "x-ferrocrawl-local": true,
+  "description": "GET /v2/search/research/github (C-011): the deprecated search the pinned SDKs call, answered by the repository half of the developer index.",
+  "type": "object",
+  "required": ["success", "results", "warnings", "replacement"],
+  "properties": {
+    "success": { "const": true },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["resultType", "repo", "url", "segmentCount", "snippet", "contentMd", "scores"],
+        "properties": {
+          "resultType": { "enum": ["github_history", "repo_readme"] },
+          "repo": { "type": "string" },
+          "url": { "type": "string" },
+          "pageType": { "enum": ["issue", "pull"] },
+          "number": { "type": "integer" },
+          "segmentCount": { "type": "integer" },
+          "readmeUrl": { "type": "string" },
+          "snippet": { "type": "string" },
+          "contentMd": { "type": "string" },
+          "scores": {
+            "type": "object",
+            "required": ["rrf"],
+            "properties": { "rrf": { "type": "number" } },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "replacement": { "const": "/v2/search/developer" }
+  },
+  "additionalProperties": false
+}

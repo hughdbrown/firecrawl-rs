@@ -20,7 +20,7 @@ use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
-use fc_testkit::{Contract, FixtureServer, assert_conforms, test_config};
+use fc_testkit::{Contract, FixtureServer, assert_conforms, assert_conforms_local, test_config};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -584,6 +584,7 @@ async fn the_deprecated_github_search_is_the_repository_half() {
         )
         .await;
     assert_eq!(status, 200, "{body}");
+    assert_conforms_local("research-github", &body);
     assert_eq!(body["replacement"], "/v2/search/developer");
     let kinds: Vec<&str> = body["results"]
         .as_array()

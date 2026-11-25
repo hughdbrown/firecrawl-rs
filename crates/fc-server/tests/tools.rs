@@ -194,6 +194,23 @@ impl App {
         )
     }
 
+    async fn get(&self, uri: &str, who: &str) -> Value {
+        let request = Request::builder()
+            .uri(uri)
+            .header("authorization", format!("Bearer {who}"));
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
     /// Run provider calls as alice; the response must be the contract's.
     async fn calls(&self, calls: Value) -> Vec<Value> {
         let (status, body, _) = self
@@ -905,6 +922,11 @@ async fn a_scrape_lists_the_tools_of_its_website_and_operator_providers_keep_the
             "name": "Staff member", "description": "One staff member by badge number.",
             "creditsCost": 0, "perRecord": false, "matchedBy": ["domain"], "matchedUrls": [url]}])
     );
+    // The stored result has them too.
+    let id = with["data"]["metadata"]["scrapeId"].as_str().unwrap();
+    let stored = app.get(&format!("/v2/scrape/{id}"), "alice").await;
+    assert_conforms("GET", "/scrape/{jobId}", 200, &stored);
+    assert_eq!(stored["data"]["tools"], with["data"]["tools"]);
     let compact = json!({"url": url, "domainTools": true, "toolDetail": "compact"});
     let (_, compact, _) = app.post("/v2/scrape", "alice", None, &compact).await;
     assert_eq!(compact["data"]["tools"][0].as_object().unwrap().len(), 3);
