@@ -344,9 +344,16 @@ pub fn generate_key(principal: &str) -> (String, ApiKeyConfig) {
 }
 
 fn holds_secrets(config: &Config) -> bool {
-    !config.llm.api_key.is_empty()
-        || !config.storage.webhook_secret.is_empty()
+    let Ok(values) = serde_json::to_value(config) else {
+        return true;
+    };
+    GROUPS
+        .iter()
+        .flat_map(|g| g.fields)
+        .filter(|f| f.kind == Kind::Secret)
+        .any(|f| values.pointer(&f.pointer()).is_some_and(|v| v != ""))
         || !config.storage.signing_secret.is_empty()
+        || config.tools.providers.iter().any(|p| !p.key.is_empty())
         || !config.server.api_keys.is_empty()
 }
 
@@ -767,11 +774,21 @@ mod tests {
     #[test]
     fn files_with_secrets_become_private_and_others_keep_their_mode() {
         let mode = |f: &Fixture| std::fs::metadata(&f.path).unwrap().permissions().mode() & 0o777;
-        for (text, expected) in [(FILE, 0o600), ("", 0o644)] {
+        let provider = "[[tools.providers]]\nid = \"x\"\nname = \"X\"\ndescription = \"d\"\n\
+                        category = \"c\"\nbase_url = \"https://x.example\"\nkey = \"k\"\n\
+                        key_header = \"x-key\"\n[[tools.providers.capabilities]]\nid = \"a\"\n\
+                        name = \"A\"\ndescription = \"d\"\npath = \"a\"\n";
+        for (text, expected) in [
+            (FILE, 0o600),
+            ("", 0o644),
+            ("[indexes]\ngithub_token = \"t\"\n", 0o600),
+            ("[tools]\nfred_key = \"k\"\n", 0o600),
+            (provider, 0o600),
+        ] {
             let f = Fixture::new(text);
             std::fs::set_permissions(&f.path, std::fs::Permissions::from_mode(0o644)).unwrap();
             f.save(json!({"log.level": "info"}), json!({}));
-            assert_eq!(mode(&f), expected);
+            assert_eq!(mode(&f), expected, "{text}");
         }
     }
 

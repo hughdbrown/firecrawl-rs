@@ -224,6 +224,79 @@ pub const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        title: "Specialized indexes",
+        fields: &[
+            field(
+                "indexes.github_token",
+                Kind::Secret,
+                "GitHub token",
+                "Raises GitHub's limits and adds code and skill search.",
+            ),
+            field(
+                "indexes.api_data_gov_key",
+                Kind::Secret,
+                "api.data.gov key",
+                "Adds GovInfo and Congress.gov to gov search.",
+            ),
+            field(
+                "indexes.courtlistener_token",
+                Kind::Secret,
+                "CourtListener token",
+                "Raises CourtListener's limits.",
+            ),
+            field(
+                "indexes.semantic_scholar_key",
+                Kind::Secret,
+                "Semantic Scholar key",
+                "Adds Semantic Scholar to paper search.",
+            ),
+            field(
+                "indexes.openalex_key",
+                Kind::Secret,
+                "OpenAlex key",
+                "Raises OpenAlex's limits.",
+            ),
+            field(
+                "indexes.deadline_secs",
+                Kind::Number { min: 1, max: 300 },
+                "Time limit",
+                "Seconds for one index request.",
+            ),
+        ],
+    },
+    Group {
+        title: "Tools",
+        fields: &[
+            field(
+                "tools.enabled",
+                Kind::Bool,
+                "Tool registry",
+                "Data providers and skills. Off: tool requests are refused.",
+            ),
+            field(
+                "tools.max_skills",
+                Kind::Number {
+                    min: 0,
+                    max: 10_000,
+                },
+                "Saved skills",
+                "Per API key.",
+            ),
+            field(
+                "tools.fred_key",
+                Kind::Secret,
+                "FRED key",
+                "Adds the FRED provider.",
+            ),
+            field(
+                "tools.sec_user_agent",
+                Kind::Text,
+                "SEC EDGAR user agent",
+                "SEC asks for a contact address. Empty uses the index user agent.",
+            ),
+        ],
+    },
+    Group {
         title: "Storage",
         fields: &[
             hours("storage.job_retention_hours", "Keep job results"),
