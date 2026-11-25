@@ -7,8 +7,8 @@ at it by changing the base URL.
 ferrocrawl is an independent, clean-room implementation of the public API contract. It is not
 affiliated with Firecrawl.
 
-> **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping, search and
-> document parsing work today, and the LLM features work with a model of your own. The rest of the
+> **Status: in development (0.1.0).** Scraping, mapping, crawling, batch scraping, search,
+> document parsing, the specialized indexes and the tool registry work today, and the LLM features work with a model of your own. The rest of the
 > API is not built yet,
 > and calling it returns an explicit `501 FEATURE_NOT_IMPLEMENTED`, never a fake success. See
 > [What works today](#what-works-today).
@@ -53,7 +53,7 @@ It also provides:
 |---|---|
 | `POST /v2/scrape`, `GET /v2/scrape/{jobId}` | Works |
 | `POST /v2/map` | Works (`search.map_supplement = true` adds search-engine results) |
-| `POST /v2/search` and its feedback | Works with a SearXNG server (`just searxng-up`); `developer` and `gov` need an index and return 503. See [docs/features/search.md](docs/features/search.md) |
+| `POST /v2/search` and its feedback | Works with a SearXNG server (`just searxng-up`); the `developer` and `gov` categories come from the indexes below. See [docs/features/search.md](docs/features/search.md) |
 | Screenshots, actions, JavaScript rendering, branding, profiles | Works, needs Docker (see [Install](#3-add-the-browser-engine-optional)) |
 | `GET /v2/files/{id}` (signed artifact downloads) | Works |
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
@@ -62,7 +62,8 @@ It also provides:
 | PDF, Office, EPUB and image parsing (`/v2/parse`, and document URLs anywhere); `audio` and `video` formats | Work. Images and scanned PDFs need OCR models (`just ocr-models`); audio and video need Docker and `just images`. See [docs/features/docs.md](docs/features/docs.md) |
 | Interact, agent, monitors | Not yet |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
-| Research, developer and government indexes; `/v1/*` | Not yet |
+| Research, protein, developer and government indexes; data providers, tool discovery and skills (`alexandria`, `domainTools`) | Work, on free public APIs; optional keys add sources. See [docs/features/index.md](docs/features/index.md) |
+| `/v1/*` | Not yet |
 | Background service (`ferrocrawl service`, `just deploy`) and the macOS menu bar app | Work; see [docs/features/menubar.md](docs/features/menubar.md) |
 | Docker Compose deployment (`just compose-deploy`) | Not yet |
 
@@ -160,7 +161,9 @@ Only the hash is stored. ferrocrawl serves plain HTTP, so put a TLS reverse prox
 | Tool | For |
 |---|---|
 | `ferrocrawl adblock-update` | Downloads the filter lists that `blockAds` uses |
-| Ollama or another OpenAI-compatible server, SearXNG, `yt-dlp`, `ffmpeg` | Features that aren't built yet |
+| SearXNG (`just searxng-up`) | Search |
+| Ollama or another OpenAI-compatible server | LLM features |
+| Free API keys (`[indexes]`, `tools.fred_key`) | More sources and higher limits for the indexes and tools |
 
 Check your setup at any time:
 
@@ -308,7 +311,8 @@ console.log(doc.markdown);
 | `scrape` with `actions` or `screenshot` | Works with the browser engine |
 | `map` | Works |
 | `crawl`, `start_crawl`, `batch_scrape`, status, errors and cancel calls | Works, apart from the same scrape formats. Crawl `prompt` needs `[llm]` |
-| `search` | Works with SearXNG, apart from the `developer` and `gov` categories |
+| `search` | Works with SearXNG; the `developer` and `gov` categories need nothing |
+| `developer_search`, `gov_search`, research calls, provider calls | Work, on free public sources |
 | `extract`, the crawl params preview | Works with `[llm]` |
 | `parse`, `get_parse_formats` | Works |
 | `agent`, `interact`, monitors | `501 FEATURE_NOT_IMPLEMENTED` |
@@ -400,10 +404,9 @@ Clients configured with JSON (Claude Desktop, Cursor and others):
 The official server also works, with `ferrocrawl serve` running: set
 `FIRECRAWL_API_URL=http://127.0.0.1:3002` for `npx -y firecrawl-mcp@3.41.0`.
 
-It advertises all of Firecrawl's tools, but only **`firecrawl_scrape`**, **`firecrawl_map`**,
-**`firecrawl_crawl`** and **`firecrawl_check_crawl_status`** are backed today. Calls to endpoints that aren't built come back as tool errors saying so. If your
-client can restrict tools, allow only those, so that the model doesn't waste turns on the
-others.
+It advertises all of Firecrawl's tools; those for endpoints that aren't built yet (the agent,
+interact, monitors) come back as tool errors saying so. If your client can restrict tools, leave
+those out, so that the model doesn't waste turns on them.
 
 If the hosted Firecrawl MCP server is also connected, remove it or give the two distinct names, or
 the model may send requests to the wrong one.

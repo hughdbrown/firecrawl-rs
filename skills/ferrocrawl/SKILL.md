@@ -38,6 +38,14 @@ ferrocrawl search "<query>" --limit 5                   # needs a SearXNG server
 ferrocrawl crawl <url> --limit 20 -o site.json          # every page, as one job
 ```
 
+Primary sources, no search server needed:
+
+```bash
+ferrocrawl developer "<question>" --json                # GitHub issues, pull requests, READMEs
+ferrocrawl gov "<question>" --json                      # US regulations, courts, Federal Register
+ferrocrawl research search-papers "<topic>" --json
+```
+
 1. Map the site, filtering with `--search`.
 2. Choose the few pages that matter.
 3. Scrape each one with `-o`, and cite the URLs you used.

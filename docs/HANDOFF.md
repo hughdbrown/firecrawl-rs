@@ -18,11 +18,11 @@ no prior context.
 
 - `main` holds everything but the unmerged branches below and M13, M19, M21 and M22: scrape, map, crawl, batch
   scrape, webhooks, the isolated browser, search (M10), LLM features (M11), MCP and CLI (M20), the menu
-  bar app, documents and media (M7, M17), README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
+  bar app, documents and media (M7, M17), indexes and the tool registry (M15, M16), README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
   builds with `--locked` and passes the default tests. Before search was merged, `just images` and
   two consecutive `just test-gated` runs passed (6 of 6, real Chromium and both pinned SDKs; one run
   reported one test as leaky).
-- Parity: 508 implemented, 143 emulated, 1174 missing of 1825 (`docs/PARITY.md`).
+- Parity: 509 implemented, 292 emulated, 1024 missing of 1825 (`docs/PARITY.md`).
 - v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9) and a
   real-browser submit-once test (assigned to wt-interact).
 - `just deploy` builds, installs and starts the per-user background service and, on macOS, the
@@ -50,7 +50,6 @@ one list in `Store::init`.
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
 | wt-interact | M12: sessions, sandbox, live view, submit-once browser test | C-060..069 |
-| wt-index | M15 indexes, M16 tool registry | C-070..079 |
 | wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
 
 Older worktrees (phase-2, phase-3, phase-4, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
@@ -61,8 +60,7 @@ Older worktrees (phase-2, phase-3, phase-4, wt-crawl, wt-docparse, wt-llm) are a
 unmerged. Don't merge it again. Details are in `docs/features/search.md` and
 `docs/handoff/search.md`. Not run on it: the real-Chromium and LLM gates. Gaps:
 
-- `developer` and `gov` give 503 until an index is connected (wt-index); `domainTools`,
-  `toolDetail`, Alexandria sources and `threatProtection` give 501.
+- `threatProtection` gives 501 (wt-monitor).
 - The DuckDuckGo fallback is off by default (C-038), obeys robots.txt (C-031), uses hand-written
   fixtures and was never checked live.
 - `location` and some `tbs` forms are emulated with warnings (C-036).
@@ -74,8 +72,9 @@ An earlier merge commit claimed otherwise. Its `feedback` table no longer clashe
 
 ## Recommended order
 
-1. wt-menubar, wt-mcp, wt-llmwire (M11) and wt-docs (M7, M17; C-110, C-111) are merged.
-2. wt-index, wt-interact, wt-monitor.
+1. wt-menubar, wt-mcp, wt-llmwire (M11), wt-docs (M7, M17; C-110, C-111) and
+   wt-index (M15, M16; C-120 to C-129) are merged.
+2. wt-interact, wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
 For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
@@ -95,7 +94,12 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
 - Tests that load a launchd job or open a window are gated behind `just test-mac`; they use a
   temporary home and their own launchd label. A login item carries `HOME`, or the job would use the
   real home.
-- Search defines a `SpecializedSearch` trait that wt-index should implement.
+- Indexes and tools are `state.indexes` and `state.tools`, built in `AppState::new` from the scraper's
+  fetcher, robots cache and document pool. Anything that builds a `SearchRequest` sets `tools`
+  (`None` for none).
+- `fc_testkit::test_config` turns every index and provider URL off, so a test never reaches a public
+  API by accident.
+- A new secret option belongs in the menu bar's `fields.rs`: that is what makes its file private.
 - Search uses the table `search_feedback` and wt-monitor uses `feedback`, so the tables don't clash.
   Both define `Store::put_feedback`: rename one.
 - A slice that needs a model takes the shared runtime, `state.scraper.llm()` (an
@@ -107,8 +111,7 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
   call wins).
 - Documents and media: `Scraper::with_documents` / `with_media` are set in
   `ferrocrawl/src/media_docs.rs`; a `Scraper` built without them parses in-process and refuses media.
-  `Scraper::parse_upload` parses bytes or a file with scrape options (the research-paper index can
-  use it for open-access PDFs). `ArtifactSink::store_file` stores a large file without loading it.
+  `Scraper::parse_upload` parses bytes or a file with scrape options. `ArtifactSink::store_file` stores a large file without loading it.
   `FERROCRAWL_TEST_*` variables are never configuration keys.
 - fc-scrape/src/lib.rs is also edited by wt-monitor; Cargo.lock and parity.toml by all.
 

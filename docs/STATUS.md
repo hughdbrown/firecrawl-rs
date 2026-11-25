@@ -11,7 +11,7 @@
 | 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); M11 LLM features merged (2026-11-25), `/v1/extract` left to M19 |
 | 6. Documents, parse, media | M7, M17 | merged (2026-11-25) |
 | 7. Interact, agent, monitors | M12–M14 | not started |
-| 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); the rest in unmerged branches |
+| 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); M15, M16 merged (2026-11-25); M18 in an unmerged branch, M19 not started |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
 
 ## Phase 1: what was delivered
@@ -537,4 +537,14 @@ container behind a per-extraction `fc-egress` gateway and ffmpeg with no network
 model redaction work on documents and uploads. Parity is now 508 implemented, 143 emulated, 1174
 missing. Passed: `just test-ocr` (ocrs and tesseract), the real-container media suite with the
 browser suite (`just test-gated`), and the pinned-SDK tests including parse.
-Not built here: v1 `parsePDF` (M19), `/v2/parse` `data.tools` (M16), feedback on parses (M18).
+Not built here: v1 `parsePDF` (M19), feedback on parses (M18).
+
+### Phase 8 checkpoint: indexes and tool registry (M15, M16, 2026-11-25)
+
+The research, protein, developer and gov indexes, the local index fed by opted-in crawls, the
+`developer` and `gov` search categories, provider calls on `/v2/scrape` (`alexandria`), tool discovery
+on scrape and search, the library, skills and the composite MCP tools are merged; see
+`docs/features/index.md` (C-011, C-120 to C-129). Their CLI commands and MCP tools answer. Papers'
+PDFs are read in the parser process, and the composites read result pages through the shared LLM
+runtime. Parity is now 509 implemented, 292 emulated, 1024 missing. Every bundled provider endpoint
+except FRED (needs a key) was called once against the live service when its fixture was recorded.

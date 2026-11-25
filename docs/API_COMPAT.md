@@ -61,7 +61,8 @@ The error shape matches the pinned errors reference: `{ "success": false, "error
 | 502 | `ACTION_OUTCOME_UNKNOWN` | ferrocrawl: browser actions may have run, so the page was not retried (§2.15.5) | no |
 | 502 / 503 / 504 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` / `GATEWAY_TIMEOUT` | Documented | yes |
 
-The `THIRD_PARTY_DATA_*` codes belong to Alexandria. They're added in M16.
+The `THIRD_PARTY_DATA_*` codes are never returned: no free provider serves the URLs they are about
+(C-122).
 
 ## Webhooks (from the pinned webhooks docs and `webhooks-openapi.json`)
 
@@ -149,3 +150,20 @@ extract parse document and image responses with the request's `parsers` (`docs/f
   to the caller. They need a container runtime (`BROWSER_EGRESS_UNAVAILABLE` without one), are
   limited to `media.allowed_hosts`, and are refused with `zeroDataRetention`.
 - **Parser isolation** is a killable, resource-limited process (C-110).
+
+## Indexes and tools (Phase 8)
+
+Response shapes are the contract's; the data comes from free public APIs, so coverage differs from
+Firecrawl's indexes and providers (`docs/features/index.md`).
+
+- **Indexes:** `/v2/search/research/*`, `/v2/search/developer` and `/v2/search/gov` ask their sources
+  concurrently. A source that fails is named in `warning`; only when all fail is it 502 or 504.
+- **Deprecated alias:** `GET /v2/search/research/github` (SDK only) is served (C-011).
+- **Provider calls** (`alexandria`): per-call errors, `creditsCost` 0, `x-request-id` replay and 409s
+  as documented. `request_unresolved` and the `THIRD_PARTY_DATA_*` codes are never returned
+  (C-122, C-125).
+- **Tool discovery** matches by words and by website, not by meaning (C-129). It is refused with 403
+  when `tools.enabled` is false and with zero data retention.
+- **`skills` search source** (SDK only): served (C-120).
+- **Composite MCP tools** (`people_company_search`, `people_company_enrich`, `jobs_search`) are
+  emulated on search, scrape and JSON extraction (C-121).
