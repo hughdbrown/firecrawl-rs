@@ -1,0 +1,21 @@
+{
+ "count": 1,
+ "next": null,
+ "results": [
+  {
+   "absolute_url": "/opinion/2/sample-v-fixture/",
+   "caseName": "Sample v. Fixture",
+   "citation": [
+    "123 F.3d 456"
+   ],
+   "court": "Court of Appeals for the Ninth Circuit",
+   "court_id": "ca9",
+   "dateFiled": "1999-05-06",
+   "opinions": [
+    {
+     "snippet": "qualified <mark>immunity</mark> does not apply"
+    }
+   ]
+  }
+ ]
+}

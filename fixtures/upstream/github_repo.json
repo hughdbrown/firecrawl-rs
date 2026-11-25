@@ -1,0 +1,17 @@
+{
+ "full_name": "acme/httpkit",
+ "description": "An HTTP client with retries",
+ "language": "Rust",
+ "topics": [
+  "async",
+  "http"
+ ],
+ "license": {
+  "key": "mit",
+  "spdx_id": "MIT"
+ },
+ "stargazers_count": 1500,
+ "archived": false,
+ "fork": false,
+ "has_issues": true
+}

@@ -1,0 +1,154 @@
+{
+ "results": [
+  {
+   "entryType": "UniProtKB reviewed (Swiss-Prot)",
+   "primaryAccession": "C0HLS1",
+   "uniProtkbId": "OSCRI_HUMAN",
+   "organism": {
+    "scientificName": "Homo sapiens",
+    "commonName": "Human",
+    "taxonId": 9606
+   },
+   "proteinDescription": {
+    "recommendedName": {
+     "fullName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000305",
+        "source": "PubMed",
+        "id": "34535749"
+       }
+      ],
+      "value": "SCRIB overlapping open reading frame protein"
+     },
+     "shortNames": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000303",
+         "source": "PubMed",
+         "id": "34535749"
+        }
+       ],
+       "value": "oSCRIB"
+      }
+     ]
+    },
+    "alternativeNames": [
+     {
+      "fullName": {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000303",
+         "source": "PubMed",
+         "id": "37725512"
+        }
+       ],
+       "value": "Endogenous microprotein binder of WDR5"
+      },
+      "shortNames": [
+       {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000303",
+          "source": "PubMed",
+          "id": "37725512"
+         }
+        ],
+        "value": "EMBOW"
+       }
+      ]
+     }
+    ]
+   },
+   "genes": [
+    {
+     "geneName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000303",
+        "source": "PubMed",
+        "id": "34535749"
+       }
+      ],
+      "value": "SCRIB"
+     }
+    }
+   ],
+   "extraAttributes": {
+    "uniParcId": "UPI001E25D361"
+   }
+  },
+  {
+   "entryType": "UniProtKB reviewed (Swiss-Prot)",
+   "primaryAccession": "Q14160",
+   "uniProtkbId": "SCRIB_HUMAN",
+   "organism": {
+    "scientificName": "Homo sapiens",
+    "commonName": "Human",
+    "taxonId": 9606
+   },
+   "proteinDescription": {
+    "recommendedName": {
+     "fullName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000305"
+       }
+      ],
+      "value": "Protein scribble homolog"
+     },
+     "shortNames": [
+      {
+       "value": "Scribble"
+      },
+      {
+       "value": "hScrib"
+      }
+     ]
+    },
+    "alternativeNames": [
+     {
+      "fullName": {
+       "value": "Protein LAP4"
+      }
+     }
+    ]
+   },
+   "genes": [
+    {
+     "geneName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000312",
+        "source": "HGNC",
+        "id": "HGNC:30377"
+       }
+      ],
+      "value": "SCRIB"
+     },
+     "synonyms": [
+      {
+       "value": "CRIB1"
+      },
+      {
+       "value": "KIAA0147"
+      },
+      {
+       "value": "LAP4"
+      },
+      {
+       "value": "SCRB1"
+      },
+      {
+       "value": "VARTUL"
+      }
+     ]
+    }
+   ],
+   "extraAttributes": {
+    "uniParcId": "UPI000232E1C0"
+   }
+  }
+ ]
+}

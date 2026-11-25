@@ -1,0 +1,46 @@
+{
+ "count": 114854,
+ "offsetMark": "AoIIRI6xcD8YVVNDT1VSVFMtbm1kLTFfMTktY3YtMDAxODItVVNDT1VSVFMtbm1kLTFfMTktY3YtMDAxODItMg==",
+ "results": [
+  {
+   "title": "Bradley v. Cruz et al",
+   "packageId": "USCOURTS-mad-1_13-cv-12927",
+   "granuleId": "USCOURTS-mad-1_13-cv-12927-4",
+   "lastModified": "2026-10-31T17:41:14Z",
+   "governmentAuthor": [
+    "United States District Court District of Massachusetts"
+   ],
+   "dateIssued": "2017-07-31",
+   "collectionCode": "USCOURTS",
+   "dateIngested": "2017-11-08",
+   "download": {
+    "premisLink": "https://api.govinfo.gov/packages/USCOURTS-mad-1_13-cv-12927/premis",
+    "zipLink": "https://api.govinfo.gov/packages/USCOURTS-mad-1_13-cv-12927/zip",
+    "modsLink": "https://api.govinfo.gov/packages/USCOURTS-mad-1_13-cv-12927/granules/USCOURTS-mad-1_13-cv-12927-4/mods",
+    "pdfLink": "https://api.govinfo.gov/packages/USCOURTS-mad-1_13-cv-12927/granules/USCOURTS-mad-1_13-cv-12927-4/pdf"
+   },
+   "relatedLink": null,
+   "resultLink": "https://api.govinfo.gov/packages/USCOURTS-mad-1_13-cv-12927/granules/USCOURTS-mad-1_13-cv-12927-4/summary"
+  },
+  {
+   "title": "Maho v. Hankins et al",
+   "packageId": "USCOURTS-nmd-1_19-cv-00182",
+   "granuleId": "USCOURTS-nmd-1_19-cv-00182-2",
+   "lastModified": "2026-10-31T17:41:50Z",
+   "governmentAuthor": [
+    "United States District Court District of New Mexico"
+   ],
+   "dateIssued": "2020-05-19",
+   "collectionCode": "USCOURTS",
+   "dateIngested": "2026-05-18",
+   "download": {
+    "premisLink": "https://api.govinfo.gov/packages/USCOURTS-nmd-1_19-cv-00182/premis",
+    "zipLink": "https://api.govinfo.gov/packages/USCOURTS-nmd-1_19-cv-00182/zip",
+    "modsLink": "https://api.govinfo.gov/packages/USCOURTS-nmd-1_19-cv-00182/granules/USCOURTS-nmd-1_19-cv-00182-2/mods",
+    "pdfLink": "https://api.govinfo.gov/packages/USCOURTS-nmd-1_19-cv-00182/granules/USCOURTS-nmd-1_19-cv-00182-2/pdf"
+   },
+   "relatedLink": null,
+   "resultLink": "https://api.govinfo.gov/packages/USCOURTS-nmd-1_19-cv-00182/granules/USCOURTS-nmd-1_19-cv-00182-2/summary"
+  }
+ ]
+}

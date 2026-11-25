@@ -1,0 +1,38 @@
+{
+ "total_count": 2,
+ "incomplete_results": false,
+ "items": [
+  {
+   "full_name": "acme/httpkit",
+   "description": "An HTTP client with retries",
+   "language": "Rust",
+   "topics": [
+    "async",
+    "http"
+   ],
+   "license": {
+    "key": "mit",
+    "spdx_id": "MIT"
+   },
+   "stargazers_count": 1500,
+   "archived": false,
+   "fork": false,
+   "has_issues": true
+  },
+  {
+   "full_name": "acme/legacy",
+   "description": "Old HTTP client",
+   "language": "C",
+   "topics": [
+    "http"
+   ],
+   "license": {
+    "spdx_id": "NOASSERTION"
+   },
+   "stargazers_count": 10,
+   "archived": true,
+   "fork": false,
+   "has_issues": true
+  }
+ ]
+}

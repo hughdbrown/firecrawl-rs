@@ -1,0 +1,23 @@
+{
+ "total": 1,
+ "data": [
+  {
+   "paperId": "abc",
+   "externalIds": {
+    "ArXiv": "2105.05233",
+    "DOI": "10.48550/arXiv.2105.05233"
+   },
+   "title": "Diffusion Models Beat GANs on Image Synthesis",
+   "abstract": null,
+   "authors": [
+    {
+     "name": "Prafulla Dhariwal"
+    }
+   ],
+   "publicationDate": "2021-05-11",
+   "fieldsOfStudy": [
+    "Computer Science"
+   ]
+  }
+ ]
+}

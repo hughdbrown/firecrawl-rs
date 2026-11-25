@@ -1,0 +1,24 @@
+{
+ "total_count": 2,
+ "incomplete_results": false,
+ "items": [
+  {
+   "repository_url": "https://api.github.com/repos/acme/httpkit",
+   "html_url": "https://github.com/acme/httpkit/issues/12",
+   "number": 12,
+   "title": "Retries are not applied to 429 responses",
+   "state": "open",
+   "body": "## What happens\n\nThe client treats 429 as a terminal status, so the retry backoff never runs.\n\n## Steps\n\nSend one request.",
+   "score": 1.0
+  },
+  {
+   "repository_url": "https://api.github.com/repos/acme/other",
+   "html_url": "https://github.com/acme/other/issues/3",
+   "number": 3,
+   "title": "Unrelated crash",
+   "state": "open",
+   "body": "It crashes on startup.",
+   "score": 1.0
+  }
+ ]
+}

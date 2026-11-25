@@ -1,0 +1,19 @@
+{
+ "total_count": 1,
+ "incomplete_results": false,
+ "items": [
+  {
+   "repository_url": "https://api.github.com/repos/acme/httpkit",
+   "html_url": "https://github.com/acme/httpkit/pull/15",
+   "number": 15,
+   "title": "Retry 429 with backoff",
+   "state": "closed",
+   "body": "Adds retry support for 429 responses.",
+   "score": 1.0,
+   "pull_request": {
+    "html_url": "https://github.com/acme/httpkit/pull/15",
+    "merged_at": "2026-01-02T00:00:00Z"
+   }
+  }
+ ]
+}

@@ -7,6 +7,7 @@
 pub mod document;
 pub mod error;
 pub mod feedback;
+pub mod index;
 pub mod jobs;
 pub mod parse;
 pub mod scrape;

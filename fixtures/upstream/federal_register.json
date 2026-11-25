@@ -1,0 +1,69 @@
+{
+ "description": "Documents matching 'food labeling'",
+ "count": 10000,
+ "total_pages": 5000,
+ "results": [
+  {
+   "title": "Food Labeling: Front-of-Package Nutrition Information; Extension of Comment Period",
+   "type": "Proposed Rule",
+   "abstract": "The Food and Drug Administration (FDA or we) is extending the comment period for the proposed rule entitled \"Food Labeling: Front- of-Package Nutrition Information\" that appeared in the Federal Register of January 16, 2025. We are taking this action in response to requests for an extension to allow interested parties additional time to submit comments.",
+   "document_number": "2025-08204",
+   "html_url": "https://www.federalregister.gov/documents/2025/05/09/2025-08204/food-labeling-front-of-package-nutrition-information-extension-of-comment-period",
+   "pdf_url": "https://www.govinfo.gov/content/pkg/FR-2025-05-09/pdf/2025-08204.pdf",
+   "public_inspection_pdf_url": "https://public-inspection.federalregister.gov/2025-08204.pdf?1746708327",
+   "publication_date": "2025-05-09",
+   "agencies": [
+    {
+     "raw_name": "DEPARTMENT OF HEALTH AND HUMAN SERVICES",
+     "name": "Health and Human Services Department",
+     "id": 221,
+     "url": "https://www.federalregister.gov/agencies/health-and-human-services-department",
+     "json_url": "https://www.federalregister.gov/api/v1/agencies/221",
+     "parent_id": null,
+     "slug": "health-and-human-services-department"
+    },
+    {
+     "raw_name": "Food and Drug Administration",
+     "name": "Food and Drug Administration",
+     "id": 199,
+     "url": "https://www.federalregister.gov/agencies/food-and-drug-administration",
+     "json_url": "https://www.federalregister.gov/api/v1/agencies/199",
+     "parent_id": 221,
+     "slug": "food-and-drug-administration"
+    }
+   ],
+   "excerpts": "\n Claudine Kavanaugh, Office of Nutrition and <span class=\"match\">Food</span> <span class=\"match\">Labeling</span>, Human <span class=\"match\">Foods</span> Program, <span class=\"match\">Food</span> and Drug Administration, 5001 Campus Dr., College Park, MD 20740, 301-796-4647; or Deirdre Jurand or Alexandra Beliveau, Office of Policy, Regulations, and Information, Human <span class=\"match\">Foods</span> Program, <span class=\"match\">Food</span> and Drug Administration, 5001 Campus Dr., College Park, MD 20740, 240-402-2378. \n \n \n \n SUPPLEMENTARY INFORMATION: \n \n In the \n Federal Register \n of January 16, 2025, FDA published a proposed rule entitled “<span class=\"match\">Food</span> <span class=\"match\">Labeling</span>: Front-of-Package Nutrition Information” (90 FR"
+  },
+  {
+   "title": "U.S.-Origin Statements on Seafood; Draft Guidance for Industry; Availability",
+   "type": "Notice",
+   "abstract": "The Food and Drug Administration (FDA or we) is announcing the availability of a draft guidance for industry entitled \"U.S.-Origin Statements on Seafood.\" The draft guidance, when finalized, will provide examples of U.S.-origin statements in seafood product labeling that FDA would consider to be truthful and not misleading.",
+   "document_number": "2026-21838",
+   "html_url": "https://www.federalregister.gov/documents/2026/10/27/2026-21838/us-origin-statements-on-seafood-draft-guidance-for-industry-availability",
+   "pdf_url": "https://www.govinfo.gov/content/pkg/FR-2026-10-27/pdf/2026-21838.pdf",
+   "public_inspection_pdf_url": "https://public-inspection.federalregister.gov/2026-21838.pdf?1792786511",
+   "publication_date": "2026-10-27",
+   "agencies": [
+    {
+     "raw_name": "DEPARTMENT OF HEALTH AND HUMAN SERVICES",
+     "name": "Health and Human Services Department",
+     "id": 221,
+     "url": "https://www.federalregister.gov/agencies/health-and-human-services-department",
+     "json_url": "https://www.federalregister.gov/api/v1/agencies/221",
+     "parent_id": null,
+     "slug": "health-and-human-services-department"
+    },
+    {
+     "raw_name": "Food and Drug Administration",
+     "name": "Food and Drug Administration",
+     "id": 199,
+     "url": "https://www.federalregister.gov/agencies/food-and-drug-administration",
+     "json_url": "https://www.federalregister.gov/api/v1/agencies/199",
+     "parent_id": 221,
+     "slug": "food-and-drug-administration"
+    }
+   ],
+   "excerpts": "the draft guidance to the Division of <span class=\"match\">Food</span> <span class=\"match\">Labeling</span>/Office of Nutrition and <span class=\"match\">Food</span> <span class=\"match\">Labeling</span>, Human <span class=\"match\">Foods</span> Program, <span class=\"match\">Food</span> and Drug Administration, 5001 Campus Dr., College Park, MD 20740. Send two self-addressed adhesive <span class=\"match\">labels</span> to help that office process your request. See the \n SUPPLEMENTARY INFORMATION \n section for electronic access to the draft guidance.\n \n \n FOR FURTHER INFORMATION CONTACT: \n \n \n With regard to the draft guidance: \n Pedro Cruz, Office of Nutrition and <span class=\"match\">Food</span> <span class=\"match\">Labeling</span>, Human <span class=\"match\">Foods</span> Program, <span class=\"match\">Food</span> and Drug Administration, 5001 Campus Dr"
+  }
+ ]
+}

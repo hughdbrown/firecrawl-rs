@@ -1,0 +1,26 @@
+{
+  "bill": {
+    "congress": 117,
+    "type": "HR",
+    "number": "3684",
+    "originChamber": "House",
+    "introducedDate": "2021-06-04",
+    "title": "Infrastructure Investment and Jobs Act",
+    "latestAction": {
+      "actionDate": "2022-08-04",
+      "text": "Committee on Banking, Housing, and Urban Affairs. Hearings held. Hearings printed: S.Hrg. 117-741."
+    },
+    "legislationUrl": "https://www.congress.gov/bill/117th-congress/house-bill/3684",
+    "policyArea": {
+      "name": "Transportation and Public Works"
+    },
+    "updateDate": "2026-05-30T10:56:38Z"
+  },
+  "request": {
+    "billNumber": "3684",
+    "billType": "hr",
+    "congress": "117",
+    "contentType": "application/json",
+    "format": "json"
+  }
+}

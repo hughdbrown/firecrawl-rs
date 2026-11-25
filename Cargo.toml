@@ -126,6 +126,9 @@ ocrs = "0.14"
 rten = "0.28"
 pdf-writer = "0.15"
 
+# search index (fc-index local index: BM25 over opted-in crawls)
+tantivy = { version = "0.27", default-features = false, features = ["mmap", "stopwords", "stemmer"] }
+
 # storage / misc
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
 moka = { version = "0.12", features = ["future"] }

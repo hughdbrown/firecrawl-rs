@@ -1,0 +1,534 @@
+{
+ "meta": {
+  "count": 568945,
+  "page": 1,
+  "per_page": 3
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W3162926177",
+   "doi": "https://doi.org/10.48550/arxiv.2105.05233",
+   "ids": {
+    "openalex": "https://openalex.org/W3162926177",
+    "doi": "https://doi.org/10.48550/arxiv.2105.05233",
+    "mag": "3162926177",
+    "arxiv": "https://arxiv.org/abs/2105.05233"
+   },
+   "title": "Diffusion Models Beat GANs on Image Synthesis",
+   "publication_date": "2021-12-06",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Prafulla Dhariwal"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Alex Nichol"
+     }
+    }
+   ],
+   "abstract_inverted_index": {
+    "We": [
+     0,
+     17
+    ],
+    "show": [
+     1
+    ],
+    "that": [
+     2
+    ],
+    "diffusion": [
+     3
+    ],
+    "models": [
+     4
+    ],
+    "can": [
+     5
+    ],
+    "achieve": [
+     6,
+     18
+    ],
+    "image": [
+     7,
+     22,
+     36
+    ],
+    "sample": [
+     8
+    ],
+    "quality": [
+     9
+    ],
+    "superior": [
+     10
+    ],
+    "to": [
+     11
+    ],
+    "the": [
+     12
+    ],
+    "current": [
+     13
+    ],
+    "state-of-the-art": [
+     14
+    ],
+    "generative": [
+     15
+    ],
+    "models.": [
+     16
+    ],
+    "this": [
+     19
+    ],
+    "on": [
+     20
+    ],
+    "unconditional": [
+     21
+    ],
+    "synthesis": [
+     23
+    ],
+    "by": [
+     24
+    ],
+    "finding": [
+     25
+    ],
+    "a": [
+     26,
+     30
+    ],
+    "better": [
+     27
+    ],
+    "architecture": [
+     28
+    ],
+    "through": [
+     29
+    ],
+    "series": [
+     31
+    ],
+    "of": [
+     32
+    ],
+    "ablations.": [
+     33
+    ],
+    "For": [
+     34
+    ],
+    "conditional": [
+     35
+    ],
+    "synthesis,": [
+     37
+    ],
+    "we": [
+     38
+    ],
+    "further": [
+     39
+    ]
+   },
+   "primary_topic": {
+    "display_name": "Generative Adversarial Networks and Image Synthesis",
+    "field": {
+     "id": "https://openalex.org/fields/17",
+     "display_name": "Computer Science"
+    }
+   },
+   "topics": [
+    {
+     "display_name": "Generative Adversarial Networks and Image Synthesis",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    },
+    {
+     "display_name": "Adversarial Robustness in Machine Learning",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "pdf_url": "https://proceedings.neurips.cc/paper_files/paper/2021/file/49ad23d1ec9fa4bd8d77d02681df5cfa-Paper.pdf",
+    "landing_page_url": "https://proceedings.neurips.cc/paper_files/paper/2021/hash/49ad23d1ec9fa4bd8d77d02681df5cfa-Abstract.html"
+   },
+   "referenced_works": [
+    "https://openalex.org/W967544008",
+    "https://openalex.org/W1522301498",
+    "https://openalex.org/W1673923490",
+    "https://openalex.org/W1834627138"
+   ],
+   "related_works": [
+    "https://openalex.org/W7203698794",
+    "https://openalex.org/W6949151269",
+    "https://openalex.org/W4415797660"
+   ],
+   "updated_date": "2026-11-24T14:10:38.155754",
+   "cited_by_count": 6451
+  },
+  {
+   "id": "https://openalex.org/W3212614734",
+   "doi": null,
+   "ids": {
+    "openalex": "https://openalex.org/W3212614734",
+    "mag": "3212614734"
+   },
+   "title": "Diffusion Models Beat GANs on Image Synthesis",
+   "publication_date": "2021-12-06",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Prafulla Dhariwal"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Alex Nichol"
+     }
+    }
+   ],
+   "abstract_inverted_index": {
+    "We": [
+     0,
+     17
+    ],
+    "show": [
+     1
+    ],
+    "that": [
+     2
+    ],
+    "diffusion": [
+     3
+    ],
+    "models": [
+     4
+    ],
+    "can": [
+     5
+    ],
+    "achieve": [
+     6,
+     18
+    ],
+    "image": [
+     7,
+     22,
+     36
+    ],
+    "sample": [
+     8
+    ],
+    "quality": [
+     9
+    ],
+    "superior": [
+     10
+    ],
+    "to": [
+     11
+    ],
+    "the": [
+     12
+    ],
+    "current": [
+     13
+    ],
+    "state-of-the-art": [
+     14
+    ],
+    "generative": [
+     15
+    ],
+    "models.": [
+     16
+    ],
+    "this": [
+     19
+    ],
+    "on": [
+     20
+    ],
+    "unconditional": [
+     21
+    ],
+    "synthesis": [
+     23
+    ],
+    "by": [
+     24
+    ],
+    "finding": [
+     25
+    ],
+    "a": [
+     26,
+     30
+    ],
+    "better": [
+     27
+    ],
+    "architecture": [
+     28
+    ],
+    "through": [
+     29
+    ],
+    "series": [
+     31
+    ],
+    "of": [
+     32
+    ],
+    "ablations.": [
+     33
+    ],
+    "For": [
+     34
+    ],
+    "conditional": [
+     35
+    ],
+    "synthesis,": [
+     37
+    ],
+    "we": [
+     38
+    ],
+    "further": [
+     39
+    ]
+   },
+   "primary_topic": {
+    "display_name": "Generative Adversarial Networks and Image Synthesis",
+    "field": {
+     "id": "https://openalex.org/fields/17",
+     "display_name": "Computer Science"
+    }
+   },
+   "topics": [
+    {
+     "display_name": "Generative Adversarial Networks and Image Synthesis",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    },
+    {
+     "display_name": "Adversarial Robustness in Machine Learning",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "pdf_url": null,
+    "landing_page_url": "https://dblp.uni-trier.de/db/journals/corr/corr2105.html#abs-2105-05233"
+   },
+   "referenced_works": [],
+   "related_works": [
+    "https://openalex.org/W7203698794",
+    "https://openalex.org/W6949151269",
+    "https://openalex.org/W7151077771"
+   ],
+   "updated_date": "2026-11-24T14:10:38.155754",
+   "cited_by_count": 4499
+  },
+  {
+   "id": "https://openalex.org/W4312933868",
+   "doi": "https://doi.org/10.1109/cvpr52688.2022.01042",
+   "ids": {
+    "openalex": "https://openalex.org/W4312933868",
+    "doi": "https://doi.org/10.1109/cvpr52688.2022.01042",
+    "arxiv": "https://arxiv.org/abs/2112.10752"
+   },
+   "title": "High-Resolution Image Synthesis with Latent Diffusion Models",
+   "publication_date": "2022-06-01",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Robin Rombach"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Andreas Blattmann"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Dominik Lorenz"
+     }
+    }
+   ],
+   "abstract_inverted_index": {
+    "By": [
+     0
+    ],
+    "decomposing": [
+     1
+    ],
+    "the": [
+     2,
+     35
+    ],
+    "image": [
+     3,
+     21,
+     36
+    ],
+    "formation": [
+     4
+    ],
+    "process": [
+     5,
+     38
+    ],
+    "into": [
+     6
+    ],
+    "a": [
+     7,
+     30
+    ],
+    "sequential": [
+     8
+    ],
+    "application": [
+     9
+    ],
+    "of": [
+     10
+    ],
+    "denoising": [
+     11
+    ],
+    "autoencoders,": [
+     12
+    ],
+    "diffusion": [
+     13
+    ],
+    "models": [
+     14
+    ],
+    "(DMs)": [
+     15
+    ],
+    "achieve": [
+     16
+    ],
+    "state-of-the-art": [
+     17
+    ],
+    "synthesis": [
+     18
+    ],
+    "results": [
+     19
+    ],
+    "on": [
+     20
+    ],
+    "data": [
+     22
+    ],
+    "and": [
+     23
+    ],
+    "beyond.": [
+     24
+    ],
+    "Additionally,": [
+     25
+    ],
+    "their": [
+     26
+    ],
+    "formulation": [
+     27
+    ],
+    "allows": [
+     28
+    ],
+    "for": [
+     29
+    ],
+    "guiding": [
+     31
+    ],
+    "mechanism": [
+     32
+    ],
+    "to": [
+     33
+    ],
+    "control": [
+     34
+    ],
+    "generation": [
+     37
+    ],
+    "without": [
+     39
+    ]
+   },
+   "primary_topic": {
+    "display_name": "Generative Adversarial Networks and Image Synthesis",
+    "field": {
+     "id": "https://openalex.org/fields/17",
+     "display_name": "Computer Science"
+    }
+   },
+   "topics": [
+    {
+     "display_name": "Generative Adversarial Networks and Image Synthesis",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    },
+    {
+     "display_name": "Image and Signal Denoising Methods",
+     "field": {
+      "id": "https://openalex.org/fields/17",
+      "display_name": "Computer Science"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "pdf_url": "https://arxiv.org/pdf/2112.10752",
+    "landing_page_url": "http://arxiv.org/abs/2112.10752"
+   },
+   "referenced_works": [
+    "https://openalex.org/W967544008",
+    "https://openalex.org/W1583912456",
+    "https://openalex.org/W1686810756",
+    "https://openalex.org/W1861492603"
+   ],
+   "related_works": [
+    "https://openalex.org/W4405145929",
+    "https://openalex.org/W4402158087",
+    "https://openalex.org/W4366289260"
+   ],
+   "updated_date": "2026-11-24T14:10:38.155754",
+   "cited_by_count": 37977
+  }
+ ]
+}

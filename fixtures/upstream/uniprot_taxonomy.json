@@ -1,0 +1,22 @@
+{
+ "results": [
+  {
+   "scientificName": "Homo sapiens",
+   "commonName": "Human",
+   "taxonId": 9606,
+   "rank": "species"
+  },
+  {
+   "scientificName": "Homo sapiens neanderthalensis",
+   "commonName": "Neanderthal",
+   "taxonId": 63221,
+   "rank": "subspecies"
+  },
+  {
+   "scientificName": "Homo sapiens subsp. 'Denisova'",
+   "commonName": "Denisova hominin",
+   "taxonId": 741158,
+   "rank": "subspecies"
+  }
+ ]
+}

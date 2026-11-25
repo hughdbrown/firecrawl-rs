@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "starts_on": "2022-03-09",
+   "ends_on": null,
+   "type": "Section",
+   "hierarchy": {
+    "title": "27",
+    "subtitle": null,
+    "chapter": "I",
+    "subchapter": "A",
+    "part": "7",
+    "subpart": "F",
+    "subject_group": "ECFR4236c604c82bfc7",
+    "section": "7.82",
+    "appendix": null
+   },
+   "hierarchy_headings": {
+    "title": "Title 27",
+    "subtitle": null,
+    "chapter": " Chapter I",
+    "subchapter": "Subchapter A",
+    "part": "Part 7",
+    "subpart": "Subpart F",
+    "subject_group": "Food Allergen Labeling",
+    "section": "§ 7.82",
+    "appendix": null
+   },
+   "headings": {
+    "title": "Alcohol, Tobacco Products and Firearms",
+    "subtitle": null,
+    "chapter": "Alcohol and Tobacco Tax and Trade Bureau, Department of the Treasury",
+    "subchapter": "Alcohol",
+    "part": "<strong>Labeling</strong> and Advertising of Malt Beverages",
+    "subpart": "Restricted <strong>Labeling</strong> Statements",
+    "subject_group": "<strong>Food</strong> <strong>Allergen</strong> <strong>Labeling</strong>",
+    "section": "Voluntary disclosure of major <strong>food</strong> <strong>allergens</strong>.",
+    "appendix": null
+   },
+   "full_text_excerpt": "have the meanings indicated. (1) Major <strong>food</strong> <strong>allergen</strong> means any of the following: (i) Milk<span class=\"elipsis\">…</span>soybeans; or (ii) A <strong>food</strong> ingredient that contains protein derived from a <strong>food</strong> specified in paragraph<span class=\"elipsis\">…</span>(A) Any highly refined oil derived from a <strong>food</strong> specified in paragraph (a)(1)(i) of this",
+   "score": 85.07997,
+   "structure_index": 10299,
+   "reserved": false,
+   "removed": false,
+   "change_types": [
+    "effective",
+    "initial"
+   ]
+  },
+  {
+   "starts_on": "2022-03-09",
+   "ends_on": null,
+   "type": "Section",
+   "hierarchy": {
+    "title": "27",
+    "subtitle": null,
+    "chapter": "I",
+    "subchapter": "A",
+    "part": "7",
+    "subpart": "F",
+    "subject_group": "ECFR4236c604c82bfc7",
+    "section": "7.83",
+    "appendix": null
+   },
+   "hierarchy_headings": {
+    "title": "Title 27",
+    "subtitle": null,
+    "chapter": " Chapter I",
+    "subchapter": "Subchapter A",
+    "part": "Part 7",
+    "subpart": "Subpart F",
+    "subject_group": "Food Allergen Labeling",
+    "section": "§ 7.83",
+    "appendix": null
+   },
+   "headings": {
+    "title": "Alcohol, Tobacco Products and Firearms",
+    "subtitle": null,
+    "chapter": "Alcohol and Tobacco Tax and Trade Bureau, Department of the Treasury",
+    "subchapter": "Alcohol",
+    "part": "<strong>Labeling</strong> and Advertising of Malt Beverages",
+    "subpart": "Restricted <strong>Labeling</strong> Statements",
+    "subject_group": "<strong>Food</strong> <strong>Allergen</strong> <strong>Labeling</strong>",
+    "section": "Petitions for exemption from major <strong>food</strong> <strong>allergen</strong> <strong>labeling</strong>.",
+    "appendix": null
+   },
+   "full_text_excerpt": "product or class of products from the <strong>labeling</strong> requirements of § 7.82. The burden is on<span class=\"elipsis\">…</span>of the <strong>foods</strong> identified in § 7.82(a)(1)(i), even though a major <strong>food</strong> <strong>allergen</strong> was used<span class=\"elipsis\">…</span>the petitioner. TTB may confer with the <strong>Food</strong> and Drug Administration (FDA) on petitions",
+   "score": 84.97759,
+   "structure_index": 10300,
+   "reserved": false,
+   "removed": false,
+   "change_types": [
+    "effective",
+    "initial"
+   ]
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "total_pages": 28,
+  "total_count": 83,
+  "max_score": 85.07997,
+  "description": "Changes to sections matching 'food labeling allergens'"
+ }
+}

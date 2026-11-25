@@ -1,0 +1,15 @@
+{
+ "version": "6.9",
+ "hitCount": 1,
+ "citationList": {
+  "citation": [
+   {
+    "id": "90000002",
+    "source": "MED",
+    "title": "A paper that cites the fixture.",
+    "authorString": "Citer C, Other D.",
+    "pubYear": 2025
+   }
+  ]
+ }
+}

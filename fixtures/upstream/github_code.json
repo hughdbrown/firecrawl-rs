@@ -1,0 +1,14 @@
+{
+ "total_count": 1,
+ "incomplete_results": false,
+ "items": [
+  {
+   "name": "SKILL.md",
+   "path": "skills/retry/SKILL.md",
+   "html_url": "https://github.com/acme/httpkit/blob/main/skills/retry/SKILL.md",
+   "repository": {
+    "full_name": "acme/httpkit"
+   }
+  }
+ ]
+}

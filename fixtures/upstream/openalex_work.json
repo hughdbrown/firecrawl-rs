@@ -1,0 +1,176 @@
+{
+ "id": "https://openalex.org/W3162926177",
+ "doi": "https://doi.org/10.48550/arxiv.2105.05233",
+ "ids": {
+  "openalex": "https://openalex.org/W3162926177",
+  "doi": "https://doi.org/10.48550/arxiv.2105.05233",
+  "mag": "3162926177",
+  "arxiv": "https://arxiv.org/abs/2105.05233"
+ },
+ "title": "Diffusion Models Beat GANs on Image Synthesis",
+ "publication_date": "2021-12-06",
+ "authorships": [
+  {
+   "author": {
+    "display_name": "Prafulla Dhariwal"
+   }
+  },
+  {
+   "author": {
+    "display_name": "Alex Nichol"
+   }
+  }
+ ],
+ "abstract_inverted_index": {
+  "We": [
+   0,
+   17
+  ],
+  "show": [
+   1
+  ],
+  "that": [
+   2
+  ],
+  "diffusion": [
+   3
+  ],
+  "models": [
+   4
+  ],
+  "can": [
+   5
+  ],
+  "achieve": [
+   6,
+   18
+  ],
+  "image": [
+   7,
+   22,
+   36
+  ],
+  "sample": [
+   8
+  ],
+  "quality": [
+   9
+  ],
+  "superior": [
+   10
+  ],
+  "to": [
+   11
+  ],
+  "the": [
+   12
+  ],
+  "current": [
+   13
+  ],
+  "state-of-the-art": [
+   14
+  ],
+  "generative": [
+   15
+  ],
+  "models.": [
+   16
+  ],
+  "this": [
+   19
+  ],
+  "on": [
+   20
+  ],
+  "unconditional": [
+   21
+  ],
+  "synthesis": [
+   23
+  ],
+  "by": [
+   24
+  ],
+  "finding": [
+   25
+  ],
+  "a": [
+   26,
+   30
+  ],
+  "better": [
+   27
+  ],
+  "architecture": [
+   28
+  ],
+  "through": [
+   29
+  ],
+  "series": [
+   31
+  ],
+  "of": [
+   32
+  ],
+  "ablations.": [
+   33
+  ],
+  "For": [
+   34
+  ],
+  "conditional": [
+   35
+  ],
+  "synthesis,": [
+   37
+  ],
+  "we": [
+   38
+  ],
+  "further": [
+   39
+  ]
+ },
+ "primary_topic": {
+  "display_name": "Generative Adversarial Networks and Image Synthesis",
+  "field": {
+   "id": "https://openalex.org/fields/17",
+   "display_name": "Computer Science"
+  }
+ },
+ "topics": [
+  {
+   "display_name": "Generative Adversarial Networks and Image Synthesis",
+   "field": {
+    "id": "https://openalex.org/fields/17",
+    "display_name": "Computer Science"
+   }
+  },
+  {
+   "display_name": "Adversarial Robustness in Machine Learning",
+   "field": {
+    "id": "https://openalex.org/fields/17",
+    "display_name": "Computer Science"
+   }
+  }
+ ],
+ "best_oa_location": {
+  "pdf_url": "https://proceedings.neurips.cc/paper_files/paper/2021/file/49ad23d1ec9fa4bd8d77d02681df5cfa-Paper.pdf",
+  "landing_page_url": "https://proceedings.neurips.cc/paper_files/paper/2021/hash/49ad23d1ec9fa4bd8d77d02681df5cfa-Abstract.html"
+ },
+ "referenced_works": [
+  "https://openalex.org/W967544008",
+  "https://openalex.org/W1522301498",
+  "https://openalex.org/W1673923490",
+  "https://openalex.org/W1834627138"
+ ],
+ "related_works": [
+  "https://openalex.org/W7203698794",
+  "https://openalex.org/W6949151269",
+  "https://openalex.org/W4415797660"
+ ],
+ "updated_date": "2026-11-24T14:10:38.155754",
+ "cited_by_count": 6451
+}

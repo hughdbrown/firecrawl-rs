@@ -1,0 +1,72 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/luV+BncqWXD91fqmngJDdvjDFOo</id>
+  <title>arXiv Query: search_query=all:diffusion AND all:gans&amp;id_list=&amp;start=0&amp;max_results=2</title>
+  <updated>2026-11-24T23:44:19Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=all:diffusion+AND+all:gans&amp;start=0&amp;max_results=2&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>2</opensearch:itemsPerPage>
+  <opensearch:totalResults>1246</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2206.02262v4</id>
+    <title>Diffusion-GAN: Training GANs with Diffusion</title>
+    <updated>2023-08-25T16:33:42Z</updated>
+    <link href="https://arxiv.org/abs/2206.02262v4" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2206.02262v4" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Generative adversarial networks (GANs) are challenging to train stably, and a promising remedy of injecting instance noise into the discriminator input has not been very effective in practice. In this paper, we propose Diffusion-GAN, a novel GAN framework that leverages a forward diffusion chain to generate Gaussian-mixture distributed instance noise. Diffusion-GAN consists of three components, including an adaptive diffusion process, a diffusion timestep-dependent discriminator, and a generator. Both the observed and generated data are diffused by the same adaptive diffusion process. At each diffusion timestep, there is a different noise-to-data ratio and the timestep-dependent discriminator learns to distinguish the diffused real data from the diffused generated data. The generator learns from the discriminator's feedback by backpropagating through the forward diffusion chain, whose length is adaptively adjusted to balance the noise and data levels. We theoretically show that the discriminator's timestep-dependent strategy gives consistent and helpful guidance to the generator, enabling it to match the true data distribution. We demonstrate the advantages of Diffusion-GAN over strong GAN baselines on various datasets, showing that it can produce more realistic images with higher stability and data efficiency than state-of-the-art GANs.</summary>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="stat.ML" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2022-06-05T20:45:01Z</published>
+    <arxiv:comment>Project homepage: https://github.com/Zhendong-Wang/Diffusion-GAN; ICLR 2023 camera ready version</arxiv:comment>
+    <arxiv:primary_category term="cs.LG"/>
+    <author>
+      <name>Zhendong Wang</name>
+    </author>
+    <author>
+      <name>Huangjie Zheng</name>
+    </author>
+    <author>
+      <name>Pengcheng He</name>
+    </author>
+    <author>
+      <name>Weizhu Chen</name>
+    </author>
+    <author>
+      <name>Mingyuan Zhou</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2311.16052v1</id>
+    <title>Exploring Attribute Variations in Style-based GANs using Diffusion Models</title>
+    <updated>2023-11-27T18:14:03Z</updated>
+    <link href="https://arxiv.org/abs/2311.16052v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2311.16052v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Existing attribute editing methods treat semantic attributes as binary, resulting in a single edit per attribute. However, attributes such as eyeglasses, smiles, or hairstyles exhibit a vast range of diversity. In this work, we formulate the task of \textit{diverse attribute editing} by modeling the multidimensional nature of attribute edits. This enables users to generate multiple plausible edits per attribute. We capitalize on disentangled latent spaces of pretrained GANs and train a Denoising Diffusion Probabilistic Model (DDPM) to learn the latent distribution for diverse edits. Specifically, we train DDPM over a dataset of edit latent directions obtained by embedding image pairs with a single attribute change. This leads to latent subspaces that enable diverse attribute editing. Applying diffusion in the highly compressed latent space allows us to model rich distributions of edits within limited computational resources. Through extensive qualitative and quantitative experiments conducted across a range of datasets, we demonstrate the effectiveness of our approach for diverse attribute editing. We also showcase the results of our method applied for 3D editing of various face attributes.</summary>
+    <category term="cs.CV" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-11-27T18:14:03Z</published>
+    <arxiv:comment>Neurips Workshop on Diffusion Models 2023</arxiv:comment>
+    <arxiv:primary_category term="cs.CV"/>
+    <author>
+      <name>Rishubh Parihar</name>
+    </author>
+    <author>
+      <name>Prasanna Balaji</name>
+    </author>
+    <author>
+      <name>Raghav Magazine</name>
+    </author>
+    <author>
+      <name>Sarthak Vora</name>
+    </author>
+    <author>
+      <name>Tejan Karmali</name>
+    </author>
+    <author>
+      <name>Varun Jampani</name>
+    </author>
+    <author>
+      <name>R. Venkatesh Babu</name>
+    </author>
+  </entry>
+</feed>
+

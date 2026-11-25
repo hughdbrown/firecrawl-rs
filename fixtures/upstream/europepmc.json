@@ -1,0 +1,42 @@
+{
+ "version": "6.9",
+ "hitCount": 1,
+ "resultList": {
+  "result": [
+   {
+    "id": "90000001",
+    "source": "MED",
+    "pmid": "90000001",
+    "pmcid": "PMC9000001",
+    "doi": "10.5555/fixture.1",
+    "title": "Base editing of a fixture gene in cultured cells.",
+    "authorString": "Example A, Sample B.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Example A",
+       "firstName": "Ada",
+       "lastName": "Example"
+      },
+      {
+       "fullName": "Sample B"
+      }
+     ]
+    },
+    "pubYear": "2024",
+    "abstractText": "<h4>Background</h4>We describe a diffusion experiment on a fixture gene. <h4>Results</h4>Editing reached 42% of cells.",
+    "meshHeadingList": {
+     "meshHeading": [
+      {
+       "descriptorName": "Gene Editing"
+      }
+     ]
+    },
+    "firstPublicationDate": "2024-03-02",
+    "dateOfRevision": "2024-05-09",
+    "isOpenAccess": "Y",
+    "inEPMC": "Y"
+   }
+  ]
+ }
+}

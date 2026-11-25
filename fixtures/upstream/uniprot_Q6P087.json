@@ -1,0 +1,634 @@
+{
+ "results": [
+  {
+   "entryType": "UniProtKB reviewed (Swiss-Prot)",
+   "primaryAccession": "Q6P087",
+   "secondaryAccessions": [
+    "B4DS39",
+    "Q6P6A9",
+    "Q8N1B2",
+    "Q8NAV3"
+   ],
+   "uniProtkbId": "RUSD3_HUMAN",
+   "organism": {
+    "scientificName": "Homo sapiens",
+    "commonName": "Human",
+    "taxonId": 9606
+   },
+   "proteinDescription": {
+    "recommendedName": {
+     "fullName": {
+      "value": "Mitochondrial mRNA pseudouridine synthase RPUSD3"
+     },
+     "ecNumbers": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "27974379"
+        }
+       ],
+       "value": "5.4.99.-"
+      }
+     ]
+    },
+    "alternativeNames": [
+     {
+      "fullName": {
+       "value": "RNA pseudouridylate synthase domain-containing protein 3"
+      }
+     }
+    ],
+    "flag": "Precursor"
+   },
+   "genes": [
+    {
+     "geneName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000303",
+        "source": "PubMed",
+        "id": "27667664"
+       },
+       {
+        "evidenceCode": "ECO:0000312",
+        "source": "HGNC",
+        "id": "HGNC:28437"
+       }
+      ],
+      "value": "RPUSD3"
+     }
+    }
+   ],
+   "comments": [
+    {
+     "texts": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "27667664"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "27974379"
+        }
+       ],
+       "value": "Catalyzes uridine to pseudouridine isomerization (pseudouridylation) of specific mitochondrial mRNAs (mt-mRNAs), a post-transcriptional modification necessary for their translation. Acts at position 390 in COXI mt-mRNA and at position 697-699 in mitochondrial COXIII mt-mRNA (PubMed:27974379). As a component of a functional protein-RNA module, consisting of RCC1L, NGRN, RPUSD3, RPUSD4, TRUB2, FASTKD2 and 16S mitochondrial ribosomal RNA (16S mt-rRNA), controls 16S mt-rRNA abundance and may play a role in mitochondrial ribosome biogenesis (PubMed:27667664)"
+      }
+     ],
+     "commentType": "FUNCTION"
+    },
+    {
+     "texts": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "27667664"
+        }
+       ],
+       "value": "Forms a regulatory protein-RNA complex, consisting of RCC1L, NGRN, RPUSD3, RPUSD4, TRUB2, FASTKD2 and 16S mt-rRNA"
+      }
+     ],
+     "commentType": "SUBUNIT"
+    },
+    {
+     "commentType": "INTERACTION",
+     "interactions": [
+      {
+       "interactantOne": {
+        "uniProtKBAccession": "Q6P087",
+        "intActId": "EBI-5458784"
+       },
+       "interactantTwo": {
+        "uniProtKBAccession": "A8MQ03",
+        "geneName": "CYSRT1",
+        "intActId": "EBI-3867333"
+       },
+       "numberOfExperiments": 3,
+       "organismDiffer": false
+      },
+      {
+       "interactantOne": {
+        "uniProtKBAccession": "Q6P087",
+        "intActId": "EBI-5458784"
+       },
+       "interactantTwo": {
+        "uniProtKBAccession": "Q15323",
+        "geneName": "KRT31",
+        "intActId": "EBI-948001"
+       },
+       "numberOfExperiments": 3,
+       "organismDiffer": false
+      },
+      {
+       "interactantOne": {
+        "uniProtKBAccession": "Q6P087",
+        "intActId": "EBI-5458784"
+       },
+       "interactantTwo": {
+        "uniProtKBAccession": "Q07627",
+        "geneName": "KRTAP1-1",
+        "intActId": "EBI-11959885"
+       },
+       "numberOfExperiments": 3,
+       "organismDiffer": false
+      },
+      {
+       "interactantOne": {
+        "uniProtKBAccession": "Q6P087",
+        "intActId": "EBI-5458784"
+       },
+       "interactantTwo": {
+        "uniProtKBAccession": "P60409",
+        "geneName": "KRTAP10-7",
+        "intActId": "EBI-10172290"
+       },
+       "numberOfExperiments": 3,
+       "organismDiffer": false
+      }
+     ]
+    },
+    {
+     "commentType": "SUBCELLULAR LOCATION",
+     "note": {
+      "texts": [
+       {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "27974379"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "28082677"
+         }
+        ],
+        "value": "Localizes to mitochondrial RNA granules, platforms for post-transcriptional RNA modification and ribosome assembly"
+       }
+      ]
+     },
+     "subcellularLocations": [
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "27974379"
+         }
+        ],
+        "value": "Mitochondrion matrix",
+        "id": "SL-0170"
+       }
+      }
+     ]
+    }
+   ],
+   "features": [
+    {
+     "type": "Transit peptide",
+     "location": {
+      "start": {
+       "value": 1,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 25,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "Mitochondrion",
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000255"
+      }
+     ]
+    },
+    {
+     "type": "Chain",
+     "location": {
+      "start": {
+       "value": 26,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 351,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "Mitochondrial mRNA pseudouridine synthase RPUSD3",
+     "featureId": "PRO_0000300822"
+    },
+    {
+     "type": "Region",
+     "location": {
+      "start": {
+       "value": 33,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 58,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "Disordered",
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000256",
+       "source": "SAM",
+       "id": "MobiDB-lite"
+      }
+     ]
+    },
+    {
+     "type": "Modified residue",
+     "location": {
+      "start": {
+       "value": 71,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 71,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "Phosphoserine",
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0007744",
+       "source": "PubMed",
+       "id": "23186163"
+      }
+     ]
+    },
+    {
+     "type": "Alternative sequence",
+     "location": {
+      "start": {
+       "value": 1,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 8,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in isoform 4, isoform 5 and isoform 6",
+     "featureId": "VSP_062208",
+     "alternativeSequence": {}
+    },
+    {
+     "type": "Alternative sequence",
+     "location": {
+      "start": {
+       "value": 89,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 103,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in isoform 2 and isoform 6",
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000303",
+       "source": "PubMed",
+       "id": "15489334"
+      }
+     ],
+     "featureId": "VSP_027870",
+     "alternativeSequence": {}
+    },
+    {
+     "type": "Alternative sequence",
+     "location": {
+      "start": {
+       "value": 137,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 351,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in isoform 3 and isoform 4",
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000303",
+       "source": "PubMed",
+       "id": "14702039"
+      }
+     ],
+     "featureId": "VSP_027869",
+     "alternativeSequence": {}
+    },
+    {
+     "type": "Natural variant",
+     "location": {
+      "start": {
+       "value": 34,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 34,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in dbSNP:rs17855991",
+     "featureCrossReferences": [
+      {
+       "database": "dbSNP",
+       "id": "rs17855991"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000269",
+       "source": "PubMed",
+       "id": "15489334"
+      }
+     ],
+     "featureId": "VAR_034885",
+     "alternativeSequence": {
+      "originalSequence": "D",
+      "alternativeSequences": [
+       "H"
+      ]
+     }
+    },
+    {
+     "type": "Natural variant",
+     "location": {
+      "start": {
+       "value": 173,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 173,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in dbSNP:rs34244989",
+     "featureCrossReferences": [
+      {
+       "database": "dbSNP",
+       "id": "rs34244989"
+      }
+     ],
+     "featureId": "VAR_059763",
+     "alternativeSequence": {
+      "originalSequence": "A",
+      "alternativeSequences": [
+       "P"
+      ]
+     }
+    },
+    {
+     "type": "Natural variant",
+     "location": {
+      "start": {
+       "value": 181,
+       "modifier": "EXACT"
+      },
+      "end": {
+       "value": 181,
+       "modifier": "EXACT"
+      }
+     },
+     "description": "in dbSNP:rs34244989",
+     "featureCrossReferences": [
+      {
+       "database": "dbSNP",
+       "id": "rs34244989"
+      }
+     ],
+     "featureId": "VAR_034886",
+     "alternativeSequence": {
+      "originalSequence": "A",
+      "alternativeSequences": [
+       "P"
+      ]
+     }
+    }
+   ],
+   "uniProtKBCrossReferences": [
+    {
+     "database": "IntAct",
+     "id": "Q6P087",
+     "properties": [
+      {
+       "key": "Interactions",
+       "value": "71"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0005759",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "C:mitochondrial matrix"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IDA:FlyBase"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000314",
+       "source": "PubMed",
+       "id": "27974379"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0005739",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "C:mitochondrion"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IDA:FlyBase"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000314",
+       "source": "PubMed",
+       "id": "28082677"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0035770",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "C:ribonucleoprotein granule"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IDA:FlyBase"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000314",
+       "source": "PubMed",
+       "id": "28082677"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0009982",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "F:pseudouridine synthase activity"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IBA:GO_Central"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0003723",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "F:RNA binding"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "HDA:UniProtKB"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0007005",
+       "source": "PubMed",
+       "id": "22658674"
+      },
+      {
+       "evidenceCode": "ECO:0007005",
+       "source": "PubMed",
+       "id": "22681889"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0000455",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "P:enzyme-directed rRNA pseudouridine synthesis"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IBA:GO_Central"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0016556",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "P:mRNA modification"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "TAS:Reactome"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:1990481",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "P:mRNA pseudouridine synthesis"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IMP:FlyBase"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000315",
+       "source": "PubMed",
+       "id": "27974379"
+      }
+     ]
+    },
+    {
+     "database": "GO",
+     "id": "GO:0070131",
+     "properties": [
+      {
+       "key": "GoTerm",
+       "value": "P:positive regulation of mitochondrial translation"
+      },
+      {
+       "key": "GoEvidenceType",
+       "value": "IMP:UniProtKB"
+      }
+     ],
+     "evidences": [
+      {
+       "evidenceCode": "ECO:0000315",
+       "source": "PubMed",
+       "id": "27667664"
+      }
+     ]
+    }
+   ],
+   "sequence": {
+    "length": 351,
+    "molWeight": 38461
+   },
+   "extraAttributes": {
+    "countByCommentType": {
+     "FUNCTION": 1,
+     "CATALYTIC ACTIVITY": 1,
+     "SUBUNIT": 1,
+     "INTERACTION": 4,
+     "SUBCELLULAR LOCATION": 1,
+     "ALTERNATIVE PRODUCTS": 6,
+     "SIMILARITY": 1
+    },
+    "countByFeatureType": {
+     "Transit peptide": 1,
+     "Chain": 1,
+     "Region": 1,
+     "Modified residue": 1,
+     "Alternative sequence": 3,
+     "Natural variant": 3
+    },
+    "uniParcId": "UPI000066D9E0"
+   }
+  }
+ ]
+}
