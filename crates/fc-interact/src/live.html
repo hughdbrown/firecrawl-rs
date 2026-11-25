@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live view</title>
+<style nonce="NONCE">
+  html, body { margin: 0; height: 100%; background: #111; }
+  body { display: grid; place-items: center; font: 14px system-ui, sans-serif; color: #bbb; }
+  img { max-width: 100%; max-height: 100vh; display: none; outline: none; }
+  img.on { display: block; }
+  img.on + p { display: none; }
+</style>
+</head>
+<body data-control="CONTROL">
+<img alt="Live browser view" tabindex="0" draggable="false">
+<p>Connecting</p>
+<script nonce="NONCE">
+'use strict';
+const img = document.querySelector('img');
+const note = document.querySelector('p');
+const control = document.body.dataset.control === 'true';
+const url = new URL(location.href);
+url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+url.pathname = url.pathname.replace(/\/$/, '') + '/ws';
+const ws = new WebSocket(url);
+let size = { width: 1, height: 1 };
+ws.onmessage = (message) => {
+  const frame = JSON.parse(message.data);
+  if (frame.type !== 'frame') return;
+  size = frame;
+  img.src = 'data:image/jpeg;base64,' + frame.data;
+  img.classList.add('on');
+};
+ws.onclose = () => { img.classList.remove('on'); note.textContent = 'The session has ended'; };
+if (control) {
+  const send = (event) => { if (ws.readyState === 1) ws.send(JSON.stringify(event)); };
+  const mods = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  const buttons = ['left', 'middle', 'right'];
+  const mouse = (event, e, extra) => {
+    const box = img.getBoundingClientRect();
+    send({ type: 'mouse', event, modifiers: mods(e),
+      x: (e.clientX - box.left) * size.width / box.width,
+      y: (e.clientY - box.top) * size.height / box.height, ...extra });
+    e.preventDefault();
+  };
+  let moved = 0;
+  img.onmousedown = (e) => { img.focus(); mouse('down', e, { button: buttons[e.button], clickCount: e.detail }); };
+  img.onmouseup = (e) => mouse('up', e, { button: buttons[e.button], clickCount: e.detail });
+  img.onmousemove = (e) => {
+    if (Date.now() - moved < 40) return;
+    moved = Date.now();
+    mouse('move', e, { button: e.buttons & 1 ? 'left' : 'none' });
+  };
+  img.oncontextmenu = (e) => e.preventDefault();
+  img.addEventListener('wheel', (e) => mouse('wheel', e, { deltaX: e.deltaX, deltaY: e.deltaY }), { passive: false });
+  const key = (event, e) => {
+    const text = event === 'down' && !e.ctrlKey && !e.metaKey
+      ? (e.key.length === 1 ? e.key : e.key === 'Enter' ? '\r' : '') : '';
+    send({ type: 'key', event, key: e.key, code: e.code, keyCode: e.keyCode, text, modifiers: mods(e) });
+    e.preventDefault();
+  };
+  img.onkeydown = (e) => key('down', e);
+  img.onkeyup = (e) => key('up', e);
+}
+</script>
+</body>
+</html>
