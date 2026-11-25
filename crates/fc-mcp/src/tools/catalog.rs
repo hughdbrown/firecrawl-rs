@@ -40,8 +40,6 @@ pub struct ToolSpec {
 
 struct Entry(&'static str, &'static str, Probe, bool, &'static str);
 
-const NIL: &str = "00000000-0000-0000-0000-000000000000";
-
 use Probe::{Capability, Route};
 
 /// Pinned order. `(name, title, probe, strict, description)`.
@@ -400,29 +398,22 @@ pub(super) fn find(name: &str) -> Option<&'static ToolSpec> {
 /// provider calls.
 fn accepted(name: &str, input: &Value) -> Value {
     let mut schema = input.clone();
-    match name {
-        "firecrawl_scrape" => {
-            if let Some(Value::Array(formats)) =
-                schema.pointer_mut("/properties/formats/items/enum")
-            {
-                formats.push(json!("json"));
-            }
-            if let Some(Value::Object(properties)) = schema.get_mut("properties") {
-                properties.insert(
-                    "jsonOptions".into(),
-                    json!({"type": "object", "additionalProperties": false, "properties": {
-                        "prompt": {"type": "string"}, "schema": {"type": "object"}}}),
-                );
-                properties.insert("alexandria".into(), json!({}));
-                properties.insert("requestId".into(), json!({"type": "string"}));
-            }
-            if let Some(map) = schema.as_object_mut() {
-                map.remove("required");
-            }
+    if name == "firecrawl_scrape" {
+        if let Some(Value::Array(formats)) = schema.pointer_mut("/properties/formats/items/enum") {
+            formats.push(json!("json"));
         }
-        // Wrapping a single call object happens before validation (see `exec`).
-        "alexandria_library_read" => {}
-        _ => {}
+        if let Some(Value::Object(properties)) = schema.get_mut("properties") {
+            properties.insert(
+                "jsonOptions".into(),
+                json!({"type": "object", "additionalProperties": false, "properties": {
+                        "prompt": {"type": "string"}, "schema": {"type": "object"}}}),
+            );
+            properties.insert("alexandria".into(), json!({}));
+            properties.insert("requestId".into(), json!({"type": "string"}));
+        }
+        if let Some(map) = schema.as_object_mut() {
+            map.remove("required");
+        }
     }
     schema
 }
@@ -612,7 +603,6 @@ pub(super) async fn probe(
 ) -> Result<(&'static str, bool), ApiFailure> {
     let available = match spec.probe {
         Route(path) => {
-            let path = path.replace("{id}", NIL);
             let response = backend
                 .send(ApiRequest::options(path).as_caller(bearer))
                 .await?;
