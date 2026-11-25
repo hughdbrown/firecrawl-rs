@@ -7,7 +7,7 @@ Merging rules are in `docs/DESIGN.md`; contract disagreements are CONFLICTS C-04
 
 | Feature | Where |
 |---|---|
-| Formats `json`, `summary`, `question`, `product`, `menu` | scrape, batch, crawl, CLI (`-f`) |
+| Formats `json`, `summary`, `question`, `query`, `product`, `menu` | scrape, batch, crawl, CLI (`-f`) |
 | `changeTracking` with `modes: ["json"]` (schema and/or prompt) | scrape, batch, crawl |
 | `onlyCleanContent`, `checkPromptInjection`, `redactPII` (`accurate`, `aggressive`) | scrape, batch, crawl, extract pages |
 | Crawl `prompt`, `POST /v2/crawl/params-preview` | REST |
@@ -76,8 +76,9 @@ never reach another host.
   interrupted job runs again and produces one result; pages whose browser actions may have run are
   not repeated.
 - `enableWebSearch` uses `fc_core::WebSearch`. Wire a provider with
-  `state.jobs.set_web_search(...)`; until then the request is a 503. The query is the caller's
-  prompt; results are fetched through the ordinary egress policy.
+  `state.jobs.set_web_search(...)`; `AppState::with_search` does this for the configured provider.
+  The query is the first 500 characters of the caller's prompt; results are fetched through the
+  ordinary egress policy. ZDR requires `search.zdr_safe` and never uses the fallback provider.
 - Jobs end as `cancelled` through `ServerJobs::cancel`; the contract has no cancel route.
 
 ## Limitations
@@ -85,8 +86,11 @@ never reach another host.
 - `params-preview` never returns `maxDepth`, `deduplicateSimilarURLs`, `ignoreRobotsTxt` or
   `robotsUserAgent`: robots handling can't be derived, and the other two have no crawl option here.
 - A resumed extract job repeats its page reads (usually from the cache) and its model calls.
-- Widening crawl options are recognized in English prompts only; in other languages set them
-  explicitly.
+- Widening crawl options are recognized in English prompts only. Prompts containing negation
+  conservatively keep the narrow scope; set widening options explicitly for these or other languages.
+- `query` accepts `prompt` and `mode: "freeform" | "directQuote"`, returning `answer`.
+  A direct-quote response whose words are absent from the page carries a warning. `question` and
+  `query` cannot be combined because both populate the same field.
 - `creditsUsed` on documents stays 0; tokens are reported separately.
 - `/v1/extract` is M19.
 
