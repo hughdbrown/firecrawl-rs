@@ -32,7 +32,7 @@ def main():
                             show_sources=True, poll_interval=1)
     assert result.status == "completed" and result.success, result
     assert result.data["name"] == "Ferro Widget", result
-    assert result.sources["/name"] == [target], result.sources
+    assert result.sources["name"] == [target], result.sources
     assert result.tokens_used > 0 and result.expires_at is not None, result
 
     started = client.start_extract(urls=[target], prompt="the widget")

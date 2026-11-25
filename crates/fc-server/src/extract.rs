@@ -261,6 +261,28 @@ async fn status(
     Ok(axum::Json(body))
 }
 
+/// Sources keyed the documented way, by field name (`siteName`, nested `address.city`), rather
+/// than by JSON pointer.
+fn field_sources(sources: Value) -> Value {
+    let Value::Object(map) = sources else {
+        return sources;
+    };
+    map.into_iter()
+        .map(|(pointer, urls)| {
+            let Some(path) = pointer.strip_prefix('/') else {
+                return (pointer, urls);
+            };
+            let name = path
+                .split('/')
+                .map(|part| part.replace("~1", "/").replace("~0", "~"))
+                .collect::<Vec<_>>()
+                .join(".");
+            (name, urls)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// A page the job read.
 struct Read {
     url: String,
@@ -434,7 +456,7 @@ impl ExtractEngine {
             "tokensUsed": tokens,
         });
         if let Some(sources) = extraction.sources {
-            result["sources"] = sources;
+            result["sources"] = field_sources(sources);
         }
         if !warnings.is_empty() {
             result["warning"] = json!(warnings.join(" "));
@@ -745,6 +767,14 @@ impl ExtractEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sources_are_keyed_by_field_name() {
+        assert_eq!(
+            field_sources(json!({"/name": ["u"], "/a/city": ["v"], "/x~1y": [], "": ["w"]})),
+            json!({"name": ["u"], "a.city": ["v"], "x/y": [], "": ["w"]})
+        );
+    }
 
     #[test]
     fn globs_become_a_start_page_and_a_pattern() {

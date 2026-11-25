@@ -34,6 +34,10 @@ const ITEMS: [(&str, &str); 6] = [
 /// The buckets patterns find without a model.
 const PATTERNS: [&str; 4] = ["EMAIL", "PHONE", "FINANCIAL", "SECRET"];
 
+const PAPER: [&str; 11] = [
+    "A0", "A1", "A2", "A3", "A4", "A5", "A6", "Letter", "Legal", "Tabloid", "Ledger",
+];
+
 async fn site() -> FixtureServer {
     let version = Arc::new(AtomicUsize::new(0));
     FixtureServer::start(
@@ -241,7 +245,10 @@ async fn scrape_options_apply_to_extracted_pages() {
     let scripted = llm();
     let html = "<html><body><main><p>Rendered for Ada Lovelace.</p></main></body></html>";
     let mut setup = Setup::new(test_config(&[site.port()]), Arc::new(scripted.clone()));
-    let backend = Arc::new(FakeBackend::new(vec![FakePage::with_html(html)]));
+    let pages = (0..=PAPER.len())
+        .map(|_| FakePage::with_html(html))
+        .collect();
+    let backend = Arc::new(FakeBackend::new(pages));
     setup.browser = Some(backend.clone());
     let app = setup.start().await;
     let extract = async |options: Value| {
@@ -283,9 +290,34 @@ async fn scrape_options_apply_to_extracted_pages() {
         extract(json!({"proxy": proxy})).await;
     }
     // Pages are always read as Markdown: other formats cost nothing and return nothing.
-    let before = scripted.requests().len();
-    extract(json!({"formats": ["summary", {"type": "json", "prompt": "x"}], "maxAge": 0})).await;
-    assert_eq!(scripted.requests().len(), before + 1);
+    for format in [
+        json!("markdown"),
+        json!("html"),
+        json!("rawHtml"),
+        json!("rawBase64"),
+        json!("links"),
+        json!("images"),
+        json!("screenshot"),
+        json!("summary"),
+        json!("branding"),
+        json!("product"),
+        json!("menu"),
+        json!("audio"),
+        json!("video"),
+        json!({"type": "attributes", "selectors": [{"selector": "p", "attribute": "id"}]}),
+        json!({"type": "json", "prompt": "x"}),
+        json!({"type": "question", "question": "x"}),
+        json!({"type": "highlights", "query": "x"}),
+        json!({"type": "changeTracking", "modes": ["git-diff", "json"]}),
+    ] {
+        let before = scripted.requests().len();
+        extract(json!({"formats": [format]})).await;
+        assert_eq!(scripted.requests().len(), before + 1, "{format}");
+    }
+    assert!(
+        backend.opened.lock().unwrap().is_empty(),
+        "no format needs a browser here"
+    );
     // Browser actions run, in order.
     let prompt = extract(json!({"actions": [
         {"type": "wait", "milliseconds": 1},
@@ -295,10 +327,15 @@ async fn scrape_options_apply_to_extracted_pages() {
         {"type": "scroll", "direction": "down"},
         {"type": "scroll", "direction": "up"},
         {"type": "scrape"},
+        {"type": "screenshot"},
         {"type": "executeJavascript", "script": "1"}
     ]}))
     .await;
     assert!(prompt.contains("Rendered for Ada Lovelace"), "{prompt}");
     assert_eq!(backend.opened.lock().unwrap().len(), 1);
+    for format in PAPER {
+        extract(json!({"actions": [{"type": "pdf", "format": format}]})).await;
+    }
+    assert_eq!(backend.opened.lock().unwrap().len(), 1 + PAPER.len());
     app.shut_down().await;
 }

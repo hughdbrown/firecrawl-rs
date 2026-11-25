@@ -18,7 +18,7 @@ assert.equal(doc.summary, "A forged bottle opener.");
 const result = await client.extract({ urls: [target], prompt: "the widget", schema, showSources: true, pollInterval: 1 });
 assert.equal(result.status, "completed", JSON.stringify(result));
 assert.equal(result.data.name, "Ferro Widget");
-assert.deepEqual(result.sources["/name"], [target]);
+assert.deepEqual(result.sources["name"], [target]);
 
 const started = await client.startExtract({ urls: [target], prompt: "the widget" });
 assert.ok(started.id);

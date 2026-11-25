@@ -20,7 +20,7 @@ use fc_core::{Clock, SystemClock};
 use fc_llm::{
     ApprovalLedger, ChatRequest, ChatResponse, LlmClient, LlmError, LlmRuntime, ZdrApprovals,
 };
-use fc_net::{RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
+use fc_net::{DnsLookup, RobotsCache, SystemLookup, TargetFetcher, WebhookClient};
 use fc_scrape::Scraper;
 use fc_server::{AppState, router};
 use fc_store::Store;
@@ -36,6 +36,7 @@ pub struct Setup {
     pub llm: Option<Arc<dyn LlmClient>>,
     pub browser: Option<Arc<dyn BrowserBackend>>,
     pub clock: Arc<dyn Clock>,
+    pub dns: Arc<dyn DnsLookup>,
 }
 
 impl Setup {
@@ -49,6 +50,7 @@ impl Setup {
             llm: Some(llm),
             browser: None,
             clock: Arc::new(SystemClock),
+            dns: Arc::new(SystemLookup),
         }
     }
 
@@ -59,6 +61,7 @@ impl Setup {
             llm: None,
             browser: None,
             clock: Arc::new(SystemClock),
+            dns: Arc::new(SystemLookup),
         }
     }
 
@@ -75,7 +78,7 @@ impl Setup {
             Some(store) => store,
             None => Store::in_memory().await.unwrap(),
         };
-        let fetcher = TargetFetcher::new(&self.config, Arc::new(SystemLookup)).unwrap();
+        let fetcher = TargetFetcher::new(&self.config, self.dns).unwrap();
         let robots = RobotsCache::new(fetcher.clone(), Duration::from_secs(60));
         let webhooks = WebhookClient::new(&self.config, Arc::new(SystemLookup)).unwrap();
         let config = Arc::new(self.config);

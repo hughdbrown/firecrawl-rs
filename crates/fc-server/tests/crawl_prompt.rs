@@ -91,6 +91,24 @@ async fn preview_returns_generated_options_and_conforms() {
                "includePaths": ["^/blog/.*", "^/docs$"], "maxDiscoveryDepth": 2,
                "sitemap": "skip", "ignoreQueryParameters": true, "delay": 1500, "limit": 7})
     );
+    // Options that widen the crawl appear when the prompt asks for them.
+    llm.push_reply(
+        r#"{"excludePaths": ["^/tags"], "crawlEntireDomain": true, "allowExternalLinks": true,
+            "allowSubdomains": true}"#,
+    );
+    let (_, wide) = app
+        .post(
+            "/v2/crawl/params-preview",
+            json!({"url": "https://a.example/docs",
+                   "prompt": "the entire domain, subdomains and external links, no tag pages"}),
+        )
+        .await;
+    assert_conforms("POST", "/crawl/params-preview", 200, &wide);
+    assert_eq!(
+        wide["data"],
+        json!({"url": "https://a.example/docs", "excludePaths": ["^/tags"],
+               "crawlEntireDomain": true, "allowExternalLinks": true, "allowSubdomains": true})
+    );
     // The prompt and URL are delimited data; nothing was fetched and no job exists.
     assert!(
         llm.transcript()

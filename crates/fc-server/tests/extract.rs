@@ -18,6 +18,7 @@ use axum::routing::get;
 use fc_browser::{FakeBackend, FakePage};
 use fc_core::{Clock, FcResult, PrincipalId, WebSearch};
 use fc_llm::testing::ScriptedLlm;
+use fc_net::StaticLookup;
 use fc_store::Store;
 use fc_testkit::{FixtureServer, assert_conforms, test_config};
 use serde_json::{Value, json};
@@ -90,6 +91,27 @@ async fn site_with_sitemap() -> FixtureServer {
     FixtureServer::start(router).await
 }
 
+/// `/blog/` links to the same port on `docs.<host>`.
+async fn subdomain_site() -> FixtureServer {
+    FixtureServer::start(
+        Router::new()
+            .route(
+                "/blog/",
+                get(|headers: axum::http::HeaderMap| async move {
+                    let host = headers["host"].to_str().unwrap().to_string();
+                    Html(format!(
+                        "<html><body><a href=\"http://docs.{host}/blog/sub\">s</a></body></html>"
+                    ))
+                }),
+            )
+            .route(
+                "/blog/sub",
+                get(|| async { page("Sub", "A subdomain page.") }),
+            ),
+    )
+    .await
+}
+
 fn company_llm() -> ScriptedLlm {
     ScriptedLlm::new()
         .when(
@@ -153,7 +175,7 @@ async fn an_extraction_merges_every_page_and_conforms() {
     assert!(body["tokensUsed"].as_u64().unwrap() > 0);
     assert!(body["expiresAt"].is_string());
     assert_eq!(
-        body["sources"]["/founder"],
+        body["sources"]["founder"],
         json!([site.url("/founder").as_str()])
     );
     // A URL the model wrote is data, never a fetch.
@@ -234,6 +256,31 @@ async fn wildcards_use_links_and_sitemaps_within_the_page_budget() {
         "{body}"
     );
     app.shut_down().await;
+}
+
+#[tokio::test]
+async fn wildcards_reach_subdomains_unless_told_otherwise() {
+    for (include, hits) in [(true, 1), (false, 0)] {
+        let site = subdomain_site().await;
+        let mut setup = Setup::new(test_config(&[site.port()]), Arc::new(company_llm()));
+        let local = ["127.0.0.1".parse().unwrap()];
+        setup.dns = Arc::new(
+            StaticLookup::new()
+                .with("a.example", &local)
+                .with("docs.a.example", &local),
+        );
+        let app = setup.start().await;
+        let body = app
+            .run(
+                "/v2/extract",
+                json!({"urls": [site.url_on("a.example", "/blog/*").as_str()], "prompt": "p",
+                       "includeSubdomains": include}),
+            )
+            .await;
+        assert_eq!(body["status"], "completed", "{body}");
+        assert_eq!(site.hits("/blog/sub"), hits, "includeSubdomains: {include}");
+        app.shut_down().await;
+    }
 }
 
 #[tokio::test]

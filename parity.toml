@@ -417,6 +417,455 @@ status = "emulated"
 tests = ["fc-server::feedback_is_stored_once_per_search"]
 note = "nothing is billed, so nothing is refunded"
 
+# --- M11: LLM-backed features (formats, privacy tiers, crawl prompts, extract).
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=json"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=summary"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=question"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=product"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].type=menu"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/scrape#formats[].modes[]=*"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_json_compares_extracted_fields", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+
+[[item]]
+pattern = "enum:POST /v2/scrape#redactPII.*"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/scrape#redactPII"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/scrape#onlyCleanContent"
+status = "emulated"
+tests = ["fc-scrape::only_clean_content_removes_boilerplate_and_skips_with_a_warning", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/scrape#checkPromptInjection"
+status = "emulated"
+tests = ["fc-scrape::a_detected_injection_is_a_403_before_any_other_model_call", "fc-scrape::the_injection_check_is_re_applied_on_a_cache_hit", "fc-server::llm_options_work_in_crawl_and_batch_jobs_and_on_cache_hits"]
+note = "heuristics plus a classifier on the operator's endpoint"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=json"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=summary"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=question"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=product"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].type=menu"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#formats[].modes[]=*"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_json_compares_extracted_fields", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+
+[[item]]
+pattern = "enum:POST /v2/batch/scrape#redactPII.*"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#redactPII"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#onlyCleanContent"
+status = "emulated"
+tests = ["fc-scrape::only_clean_content_removes_boilerplate_and_skips_with_a_warning", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/batch/scrape#checkPromptInjection"
+status = "emulated"
+tests = ["fc-scrape::a_detected_injection_is_a_403_before_any_other_model_call", "fc-scrape::the_injection_check_is_re_applied_on_a_cache_hit", "fc-server::llm_options_work_in_crawl_and_batch_jobs_and_on_cache_hits"]
+note = "heuristics plus a classifier on the operator's endpoint"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=json"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=summary"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=question"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=product"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].type=menu"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.formats[].modes[]=*"
+status = "implemented"
+tests = ["fc-scrape::change_tracking_json_compares_extracted_fields", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+
+[[item]]
+pattern = "enum:POST /v2/crawl#scrapeOptions.redactPII.*"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/crawl#scrapeOptions.redactPII"
+status = "emulated"
+tests = ["fc-server::every_redaction_option_works_in_scrapes_batches_and_crawls"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/crawl#scrapeOptions.onlyCleanContent"
+status = "emulated"
+tests = ["fc-scrape::only_clean_content_removes_boilerplate_and_skips_with_a_warning", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/crawl#scrapeOptions.checkPromptInjection"
+status = "emulated"
+tests = ["fc-scrape::a_detected_injection_is_a_403_before_any_other_model_call", "fc-scrape::the_injection_check_is_re_applied_on_a_cache_hit", "fc-server::llm_options_work_in_crawl_and_batch_jobs_and_on_cache_hits"]
+note = "heuristics plus a classifier on the operator's endpoint"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.summary"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.answer"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.product"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:POST /v2/scrape#data.menu"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.summary"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.answer"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.product"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "resp:GET /v2/scrape/{jobId}#data.menu"
+status = "emulated"
+tests = ["fc-scrape::every_llm_format_is_produced_and_conforms", "fc-server::every_llm_format_works_in_jobs_and_stored_scrapes"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/crawl#prompt"
+status = "emulated"
+tests = ["fc-server::a_crawl_prompt_narrows_the_crawl_and_is_stored_with_the_job", "fc-server::explicit_fields_override_derived_ones_and_the_model_cannot_widen_scope"]
+note = "widening options only when the prompt itself asks for them"
+
+[[item]]
+pattern = "op:POST /v2/crawl/params-preview"
+status = "emulated"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "req:POST /v2/crawl/params-preview#*"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms", "fc-server::preview_reports_its_documented_errors"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#success"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.url"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.includePaths"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.excludePaths"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.maxDiscoveryDepth"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.sitemap"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.ignoreQueryParameters"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.delay"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.limit"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.crawlEntireDomain"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.allowExternalLinks"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/crawl/params-preview#data.allowSubdomains"
+status = "implemented"
+tests = ["fc-server::preview_returns_generated_options_and_conforms"]
+
+[[item]]
+pattern = "op:POST /v2/extract"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "op:GET /v2/extract/{id}"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "param:GET /v2/extract/{id}?id"
+status = "implemented"
+tests = ["fc-server::jobs_belong_to_their_principal_and_honor_idempotency_keys"]
+
+[[item]]
+pattern = "resp:GET /v2/extract/{id}#data"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:GET /v2/extract/{id}#expiresAt"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:GET /v2/extract/{id}#status"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:GET /v2/extract/{id}#success"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:GET /v2/extract/{id}#tokensUsed"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/extract#id"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/extract#invalidURLs"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "resp:POST /v2/extract#success"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "req:POST /v2/extract#urls"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "req:POST /v2/extract#prompt"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "req:POST /v2/extract#schema"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "req:POST /v2/extract#showSources"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms"]
+
+[[item]]
+pattern = "req:POST /v2/extract#ignoreInvalidURLs"
+status = "implemented"
+tests = ["fc-server::an_extraction_merges_every_page_and_conforms", "fc-server::requests_that_cannot_be_honored_are_rejected_before_a_job_exists"]
+
+[[item]]
+pattern = "req:POST /v2/extract#ignoreSitemap"
+status = "implemented"
+tests = ["fc-server::wildcards_use_links_and_sitemaps_within_the_page_budget"]
+
+[[item]]
+pattern = "req:POST /v2/extract#scrapeOptions"
+status = "implemented"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.actions[].type=*"
+status = "implemented"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.actions[].direction=*"
+status = "implemented"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.proxy=*"
+status = "emulated"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+note = "operator-configured proxy tiers"
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.redactPII.*"
+status = "emulated"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+note = "LLM-backed through the operator's OpenAI-compatible endpoint (§2.12)"
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.formats[].type=*"
+status = "emulated"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+note = "accepted; pages are always read as Markdown"
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.actions[].format=*"
+status = "implemented"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+
+[[item]]
+pattern = "req:POST /v2/extract#includeSubdomains"
+status = "implemented"
+tests = ["fc-server::wildcards_reach_subdomains_unless_told_otherwise"]
+
+[[item]]
+pattern = "req:POST /v2/extract#enableWebSearch"
+status = "emulated"
+tests = ["fc-server::web_search_adds_pages_through_the_egress_policy"]
+note = "through the configured search provider, once one is wired (M10)"
+
+[[item]]
+pattern = "enum:POST /v2/extract#scrapeOptions.formats[].modes[]=*"
+status = "emulated"
+tests = ["fc-server::scrape_options_apply_to_extracted_pages"]
+note = "accepted; pages are always read as Markdown"
+
 # --- Phase 4 (M9): durable crawl and batch-scrape jobs.
 
 [[item]]
