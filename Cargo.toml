@@ -58,7 +58,7 @@ fc-testkit = { path = "crates/fc-testkit" }
 
 # async / runtime
 tokio = { version = "1.54", features = ["full"] }
-tokio-util = { version = "0.7.20", features = ["rt"] }
+tokio-util = { version = "0.7.20", features = ["rt", "io"] }
 futures = "0.3.34"
 async-trait = "0.1.92"
 bytes = "1.12"
@@ -138,7 +138,7 @@ rand = "0.10"
 dashmap = "6.2"
 croner = "4.0"
 
-# service control and the macOS menu bar app
+# service control, the macOS menu bar app, parser-worker rlimits and group kill
 rustix = { version = "1.1", features = ["process", "stdio"] }
 toml_edit = "0.25"
 tray-icon = { version = "0.26", default-features = false }
@@ -153,7 +153,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-
 wiremock = "0.6"
 insta = { version = "1.49", features = ["json"] }
 proptest = "1.12"
-tempfile = "3.27"
+tempfile = "3.27" # also spools large /v2/parse uploads
 assert_cmd = "2.2"
 
 [profile.dev]

@@ -3,11 +3,12 @@
 //!
 //! # Entry points
 //!
-//! - [`DocParser::parse_bytes`] / [`DocParser::parse_path`] turn a document into a
-//!   [`ParsedDocument`]. The scrape orchestrator calls `parse_bytes` on a fetched body; the
-//!   multipart `/v2/parse` handler streams the upload to a temp file and calls `parse_path`.
+//! - [`DocumentPool::parse`] parses one document in a resource-limited [`worker`] process, killed
+//!   at the request's deadline (the server and CLI), or in this process (embedding and tests).
+//!   The scrape orchestrator calls it for fetched bodies and for `/v2/parse` uploads.
+//! - [`DocParser::parse_bytes`] is the parser itself, which the worker runs.
 //! - [`detect_format`] identifies a document from its bytes, file name and content type.
-//! - [`supported_formats`] / [`supported_formats_json`] back `GET /v2/parse/formats`.
+//! - [`supported_formats`] backs `GET /v2/parse/formats`.
 //! - [`ParseOptions::from_request`] maps the wire `parsers` field (already validated into
 //!   [`fc_core::scrape::Parsers`]) and the operator's budgets onto parse options.
 //! - [`ocr::OcrEngine`] is the OCR seam; [`ocr::engine_from_config`] builds the configured
@@ -19,10 +20,9 @@
 //! [`ParseLimits`]: input size, PDF pages, inflated archive bytes and entry count, image
 //! pixels, spreadsheet cells and nesting depth. ZIP entries are inflated through counting
 //! readers, never trusting declared sizes. A [`CancelFlag`] stops a parse between pages,
-//! sheets and archive entries. The only child process is the optional `tesseract` engine,
-//! run without a shell. Callers run parses on a bounded blocking pool; a parser that must be
-//! killable (a pathological PDF content stream cannot be interrupted mid-page) belongs behind
-//! a process boundary, which is the caller's choice.
+//! sheets and archive entries. A pathological PDF content stream cannot be interrupted
+//! mid-page, which is why the pool's worker is a process: it can be killed on cancellation or
+//! timeout. The optional `tesseract` engine runs as a child without a shell.
 //!
 //! # Formats
 //!
@@ -52,29 +52,30 @@ mod odf;
 mod ole;
 mod ooxml;
 mod options;
+mod output;
 mod pdf;
+mod pool;
 mod ppt;
 mod pptx;
 mod rtf;
 mod sheet;
 mod text;
+pub mod worker;
 mod xml;
 
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
 
 pub use document::{
     Block, BlockType, DocMetadata, PageBlocks, PageMarkdown, PageStatus, ParsedDocument,
 };
 pub use error::ParseError;
-pub use format::{
-    DocFormat, FormatInfo, FormatKind, detect_format, supported_formats, supported_formats_json,
-};
+pub use format::{DocFormat, FormatInfo, FormatKind, detect_format, supported_formats};
 pub use ocr::{OcrEngine, OcrError, OcrImage, OcrLine, OcrPage};
 pub use options::{CancelFlag, ParseLimits, ParseOptions, SourceHint};
+pub use output::ParsedOutput;
 pub use pdf::RENDER_SCALE;
+pub use pool::{DocumentPool, DocumentSource, ParseRequest};
+pub use worker::{FailureKind, ParseFailure};
 
 /// The document parser. Cheap to clone; share one per process.
 #[derive(Debug, Clone, Default)]
@@ -94,19 +95,6 @@ impl DocParser {
     #[must_use]
     pub fn with_ocr(engine: Arc<dyn OcrEngine>) -> Self {
         Self { ocr: Some(engine) }
-    }
-
-    /// Whether an OCR engine is attached (the `ocr_available` input of
-    /// [`supported_formats`]).
-    #[must_use]
-    pub fn has_ocr(&self) -> bool {
-        self.ocr.is_some()
-    }
-
-    /// The supported-formats list for this parser's configuration.
-    #[must_use]
-    pub fn formats(&self) -> Vec<FormatInfo> {
-        supported_formats(self.has_ocr())
     }
 
     /// Parse a document held in memory.
@@ -145,42 +133,8 @@ impl DocParser {
         self.parse_as(bytes, format, hint, opts)
     }
 
-    /// Parse a document from a file (for example a streamed upload in a temp directory).
-    ///
-    /// The file size is checked against [`ParseLimits::max_input_bytes`] before anything is
-    /// read, and no more than that many bytes are ever loaded.
-    pub fn parse_path(
-        &self,
-        path: &Path,
-        hint: SourceHint<'_>,
-        opts: &ParseOptions,
-    ) -> Result<ParsedDocument, ParseError> {
-        let io = |source: std::io::Error| ParseError::Io {
-            path: path.display().to_string(),
-            source,
-        };
-        let file = File::open(path).map_err(io)?;
-        let size = file.metadata().map_err(io)?.len();
-        let limit = opts.limits.max_input_bytes;
-        if size > limit {
-            return Err(ParseError::InputTooLarge { size, limit });
-        }
-        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
-        // The file can grow between the size check and the read; never read past the limit.
-        file.take(limit.saturating_add(1))
-            .read_to_end(&mut bytes)
-            .map_err(io)?;
-        let hint = SourceHint {
-            filename: hint
-                .filename
-                .or_else(|| path.file_name().and_then(|n| n.to_str())),
-            content_type: hint.content_type,
-        };
-        self.parse_bytes(&bytes, hint, opts)
-    }
-
-    /// Parse bytes as a known format, skipping detection.
-    pub fn parse_as(
+    /// Parse bytes as a known format.
+    fn parse_as(
         &self,
         bytes: &[u8],
         format: DocFormat,

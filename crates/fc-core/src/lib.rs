@@ -9,6 +9,7 @@ pub mod config;
 pub mod dirs;
 pub mod effects;
 pub mod error;
+pub mod hosts;
 pub mod ids;
 pub mod job;
 pub mod jobs;

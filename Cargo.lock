@@ -1547,6 +1547,7 @@ name = "fc-docparse"
 version = "0.1.0"
 dependencies = [
  "avif-decode",
+ "bytes",
  "calamine",
  "csv",
  "encoding_rs",
@@ -1559,9 +1560,14 @@ dependencies = [
  "ocrs",
  "quick-xml",
  "rten",
+ "rustix 1.1.6",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "zip",
 ]
 

@@ -4,6 +4,8 @@
 //! response. The server stores them in the artifact storage class and returns a signed
 //! `/v2/files/{id}` URL; the CLI has no store and inlines them.
 
+use std::path::Path;
+
 use base64::Engine as _;
 
 use crate::{FcResult, PrincipalId};
@@ -18,6 +20,17 @@ pub trait ArtifactSink: Send + Sync + std::fmt::Debug {
         content_type: &str,
         bytes: Vec<u8>,
     ) -> FcResult<String>;
+
+    /// Store the file at `path` (which stays the caller's to delete) without loading it into
+    /// memory. `None` means this sink can't, and the caller should use [`ArtifactSink::store`].
+    async fn store_file(
+        &self,
+        _owner: &PrincipalId,
+        _content_type: &str,
+        _path: &Path,
+    ) -> FcResult<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// Returns each artifact as a `data:` URL. Nothing is persisted.

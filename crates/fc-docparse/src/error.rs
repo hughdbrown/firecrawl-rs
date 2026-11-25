@@ -61,15 +61,6 @@ pub enum ParseError {
     /// The cancellation flag in [`crate::ParseOptions`] was raised.
     #[error("parsing was cancelled")]
     Cancelled,
-    /// Reading the input file failed.
-    #[error("could not read the input file {path}: {source}")]
-    Io {
-        /// Path that was read.
-        path: String,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
 }
 
 impl ParseError {
@@ -96,10 +87,9 @@ impl From<ParseError> for FcError {
             ParseError::NoText(_) => ErrorCode::Unprocessable,
             ParseError::OcrUnavailable(_) => ErrorCode::ServiceUnavailable,
             ParseError::Cancelled => ErrorCode::RequestTimeout,
-            ParseError::Ocr(_) | ParseError::Io { .. } => ErrorCode::Internal,
+            ParseError::Ocr(_) => ErrorCode::Internal,
         };
         let message = match &err {
-            ParseError::Io { .. } => "could not read the uploaded file".to_owned(),
             ParseError::OcrUnavailable(why) => {
                 format!("OCR is required but not available: {why} (run `ferrocrawl doctor`)")
             }
@@ -114,16 +104,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn maps_to_wire_codes_without_leaking_paths() {
+    fn maps_to_wire_codes() {
         let too_big: FcError = ParseError::InputTooLarge { size: 9, limit: 1 }.into();
         assert_eq!(too_big.code, ErrorCode::PayloadTooLarge);
-        let io: FcError = ParseError::Io {
-            path: "/tmp/secret-upload".into(),
-            source: std::io::Error::other("boom"),
-        }
-        .into();
-        assert_eq!(io.code, ErrorCode::Internal);
-        assert!(!io.message.contains("secret-upload"));
         let ocr: FcError = ParseError::OcrUnavailable("no engine".into()).into();
         assert_eq!(ocr.code, ErrorCode::ServiceUnavailable);
         let fast: FcError = ParseError::NoText("scanned".into()).into();

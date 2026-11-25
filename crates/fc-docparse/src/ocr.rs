@@ -3,7 +3,7 @@
 //! [`OcrEngine`] is what the parsers call for image files and image-only PDF pages. Two
 //! implementations ship:
 //!
-//! - [`OcrsEngine`] (feature `ocrs`, default): the pure-Rust `ocrs` engine. Its two model
+//! - [`OcrsEngine`] (feature `ocrs`, default): the pure-Rust `ocrs` engine. Its two ONNX model
 //!   files are supplied by the operator; this crate never downloads anything.
 //! - [`TesseractEngine`] (feature `tesseract`): runs a locally installed `tesseract` binary
 //!   directly (no shell), feeding the image on stdin and reading TSV from stdout, with a
@@ -104,39 +104,59 @@ pub trait OcrEngine: Send + Sync + fmt::Debug {
     fn recognize(&self, image: &OcrImage<'_>) -> Result<OcrPage, OcrError>;
 }
 
-/// Build the engine `[ocr] engine` names.
+/// Build the engine the `[ocr]` section configures.
 ///
-/// - `ocrs` needs `ocrs_model_dir`, a directory holding `text-detection.rten` and
-///   `text-recognition.rten` (or the same names with `.onnx`).
-/// - `tesseract` needs the `tesseract` cargo feature and binary.
+/// - `ocrs` needs `text-detection.onnx` and `text-recognition.onnx` in `ocr.model_dir`. The files
+///   are read here; the models are only built when a page actually needs OCR.
+/// - `tesseract` needs the `tesseract` cargo feature and the `ocr.tesseract` binary.
 ///
-/// Returns [`OcrError::Unavailable`] with the reason when the engine cannot be built; callers
-/// then run without OCR (documents still parse, image formats report `available: false`).
-pub fn engine_from_config(
-    config: &OcrConfig,
-    ocrs_model_dir: Option<&Path>,
-) -> Result<Arc<dyn OcrEngine>, OcrError> {
+/// # Errors
+/// [`OcrError::Unavailable`] with the reason when the engine cannot be built; callers then run
+/// without OCR (documents still parse, image formats report `available: false`).
+pub fn engine_from_config(config: &OcrConfig) -> Result<Arc<dyn OcrEngine>, OcrError> {
     match config.engine.as_str() {
-        "ocrs" => ocrs_engine(ocrs_model_dir),
-        "tesseract" => tesseract_engine(),
-        other => Err(OcrError::Unavailable {
-            engine: other.to_owned(),
-            reason: "unknown engine; `[ocr] engine` must be `ocrs` or `tesseract`".into(),
-        }),
+        "ocrs" => ocrs_engine(Path::new(&config.model_dir)),
+        "tesseract" => tesseract_engine(config),
+        other => Err(unknown_engine(other)),
+    }
+}
+
+/// Whether [`engine_from_config`] would succeed, without reading any model.
+///
+/// # Errors
+/// As [`engine_from_config`].
+pub fn probe(config: &OcrConfig) -> Result<(), OcrError> {
+    match config.engine.as_str() {
+        "ocrs" => probe_ocrs(Path::new(&config.model_dir)),
+        "tesseract" => tesseract_engine(config).map(drop),
+        other => Err(unknown_engine(other)),
+    }
+}
+
+fn unknown_engine(name: &str) -> OcrError {
+    OcrError::Unavailable {
+        engine: name.to_owned(),
+        reason: "unknown engine; `[ocr] engine` must be `ocrs` or `tesseract`".into(),
     }
 }
 
 #[cfg(feature = "ocrs")]
-fn ocrs_engine(model_dir: Option<&Path>) -> Result<Arc<dyn OcrEngine>, OcrError> {
-    let dir = model_dir.ok_or_else(|| OcrError::Unavailable {
-        engine: "ocrs".into(),
-        reason: "no model directory is configured".into(),
-    })?;
-    Ok(Arc::new(OcrsEngine::from_dir(dir)?))
+fn ocrs_engine(model_dir: &Path) -> Result<Arc<dyn OcrEngine>, OcrError> {
+    Ok(Arc::new(ocrs_impl::LazyOcrs::read(model_dir)?))
+}
+
+#[cfg(feature = "ocrs")]
+fn probe_ocrs(model_dir: &Path) -> Result<(), OcrError> {
+    ocrs_impl::model_files(model_dir).map(drop)
 }
 
 #[cfg(not(feature = "ocrs"))]
-fn ocrs_engine(_model_dir: Option<&Path>) -> Result<Arc<dyn OcrEngine>, OcrError> {
+fn ocrs_engine(_model_dir: &Path) -> Result<Arc<dyn OcrEngine>, OcrError> {
+    probe_ocrs(_model_dir).and(Err(unknown_engine("ocrs")))
+}
+
+#[cfg(not(feature = "ocrs"))]
+fn probe_ocrs(_model_dir: &Path) -> Result<(), OcrError> {
     Err(OcrError::Unavailable {
         engine: "ocrs".into(),
         reason: "this build was compiled without the `ocrs` feature".into(),
@@ -144,12 +164,15 @@ fn ocrs_engine(_model_dir: Option<&Path>) -> Result<Arc<dyn OcrEngine>, OcrError
 }
 
 #[cfg(feature = "tesseract")]
-fn tesseract_engine() -> Result<Arc<dyn OcrEngine>, OcrError> {
-    Ok(Arc::new(TesseractEngine::locate()?))
+fn tesseract_engine(config: &OcrConfig) -> Result<Arc<dyn OcrEngine>, OcrError> {
+    Ok(Arc::new(
+        TesseractEngine::with_binary(config.tesseract.clone().into())?
+            .with_languages(&config.languages)?,
+    ))
 }
 
 #[cfg(not(feature = "tesseract"))]
-fn tesseract_engine() -> Result<Arc<dyn OcrEngine>, OcrError> {
+fn tesseract_engine(_config: &OcrConfig) -> Result<Arc<dyn OcrEngine>, OcrError> {
     Err(OcrError::Unavailable {
         engine: "tesseract".into(),
         reason: "this build was compiled without the `tesseract` feature".into(),
@@ -163,6 +186,7 @@ pub use ocrs_impl::OcrsEngine;
 mod ocrs_impl {
     use std::fmt;
     use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
 
     use ocrs::{ImageSource, OcrEngineParams, TextItem};
 
@@ -193,12 +217,29 @@ mod ocrs_impl {
         }
     }
 
+    /// The detection and recognition model files in `dir`.
+    pub(super) fn model_files(dir: &Path) -> Result<(PathBuf, PathBuf), OcrError> {
+        let find = |stem: &str| -> Result<PathBuf, OcrError> {
+            let path = dir.join(format!("{stem}.onnx"));
+            if path.is_file() {
+                Ok(path)
+            } else {
+                Err(unavailable(format!(
+                    "model file {stem}.onnx not found in `ocr.model_dir` ({}); \
+                     see docs/features/docs.md for how to get it",
+                    dir.display()
+                )))
+            }
+        };
+        Ok((find("text-detection")?, find("text-recognition")?))
+    }
+
     impl OcrsEngine {
-        /// Load the two model files.
-        pub fn from_files(detection: &Path, recognition: &Path) -> Result<Self, OcrError> {
-            let load = |path: &Path| {
-                rten::Model::load_file(path)
-                    .map_err(|e| unavailable(format!("cannot load model {}: {e}", path.display())))
+        /// Build the engine from the two ONNX models.
+        pub fn from_models(detection: Vec<u8>, recognition: Vec<u8>) -> Result<Self, OcrError> {
+            let load = |bytes: Vec<u8>| {
+                rten::Model::load(bytes)
+                    .map_err(|e| unavailable(format!("cannot load a model: {e}")))
             };
             let engine = ocrs::OcrEngine::new(OcrEngineParams {
                 detection_model: Some(load(detection)?),
@@ -208,22 +249,52 @@ mod ocrs_impl {
             .map_err(|e| unavailable(format!("cannot initialize the engine: {e}")))?;
             Ok(Self { engine })
         }
+    }
 
-        /// Load `text-detection.{rten,onnx}` and `text-recognition.{rten,onnx}` from `dir`.
-        pub fn from_dir(dir: &Path) -> Result<Self, OcrError> {
-            let find = |stem: &str| -> Result<PathBuf, OcrError> {
-                ["rten", "onnx"]
-                    .iter()
-                    .map(|ext| dir.join(format!("{stem}.{ext}")))
-                    .find(|p| p.is_file())
-                    .ok_or_else(|| {
-                        unavailable(format!(
-                            "{stem}.rten (or .onnx) not found in {}",
-                            dir.display()
-                        ))
-                    })
+    /// The model bytes, built into an engine the first time a page needs OCR.
+    ///
+    /// Reading happens up front because a resource-limited parser process can open no files later.
+    pub(super) struct LazyOcrs {
+        models: Mutex<Option<(Vec<u8>, Vec<u8>)>>,
+        engine: OnceLock<Result<OcrsEngine, String>>,
+    }
+
+    impl fmt::Debug for LazyOcrs {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("LazyOcrs").finish_non_exhaustive()
+        }
+    }
+
+    impl LazyOcrs {
+        pub(super) fn read(dir: &Path) -> Result<Self, OcrError> {
+            let (detection, recognition) = model_files(dir)?;
+            let read = |path: &Path| {
+                std::fs::read(path)
+                    .map_err(|e| unavailable(format!("cannot read {}: {e}", path.display())))
             };
-            Self::from_files(&find("text-detection")?, &find("text-recognition")?)
+            Ok(Self {
+                models: Mutex::new(Some((read(&detection)?, read(&recognition)?))),
+                engine: OnceLock::new(),
+            })
+        }
+    }
+
+    impl OcrEngine for LazyOcrs {
+        fn name(&self) -> &'static str {
+            "ocrs"
+        }
+
+        fn recognize(&self, image: &OcrImage<'_>) -> Result<OcrPage, OcrError> {
+            let engine = self.engine.get_or_init(|| {
+                let models = self.models.lock().ok().and_then(|mut m| m.take());
+                let (detection, recognition) =
+                    models.ok_or_else(|| "the models were not loaded".to_owned())?;
+                OcrsEngine::from_models(detection, recognition).map_err(|e| e.to_string())
+            });
+            match engine {
+                Ok(engine) => engine.recognize(image),
+                Err(reason) => Err(unavailable(reason.clone())),
+            }
         }
     }
 
@@ -309,11 +380,6 @@ mod tesseract_impl {
     }
 
     impl TesseractEngine {
-        /// Use `tesseract` from `PATH`, checking that it runs.
-        pub fn locate() -> Result<Self, OcrError> {
-            Self::with_binary(PathBuf::from("tesseract"))
-        }
-
         /// Use a specific binary, checking that it runs.
         pub fn with_binary(binary: PathBuf) -> Result<Self, OcrError> {
             let probe = Command::new(&binary)
@@ -351,13 +417,6 @@ mod tesseract_impl {
             }
             self.languages = languages.to_owned();
             Ok(self)
-        }
-
-        /// Wall-clock limit for one image (default 120 s).
-        #[must_use]
-        pub fn with_timeout(mut self, timeout: Duration) -> Self {
-            self.timeout = timeout;
-            self
         }
     }
 
@@ -535,21 +594,27 @@ mod tests {
 
     #[test]
     fn unknown_or_unconfigured_engines_are_unavailable_not_panics() {
-        let unknown = OcrConfig {
-            engine: "magic".into(),
-        };
-        assert!(matches!(
-            engine_from_config(&unknown, None),
-            Err(OcrError::Unavailable { .. })
-        ));
-        let ocrs = OcrConfig::default();
-        assert!(matches!(
-            engine_from_config(&ocrs, None),
-            Err(OcrError::Unavailable { .. })
-        ));
-        assert!(matches!(
-            engine_from_config(&ocrs, Some(Path::new("/nonexistent/ocrs-models"))),
-            Err(OcrError::Unavailable { .. })
-        ));
+        for config in [
+            OcrConfig {
+                engine: "magic".into(),
+                ..OcrConfig::default()
+            },
+            OcrConfig {
+                model_dir: "/nonexistent/ocrs-models".into(),
+                ..OcrConfig::default()
+            },
+            OcrConfig {
+                engine: "tesseract".into(),
+                tesseract: "/nonexistent/tesseract".into(),
+                ..OcrConfig::default()
+            },
+        ] {
+            for result in [engine_from_config(&config).map(drop), probe(&config)] {
+                assert!(
+                    matches!(result, Err(OcrError::Unavailable { .. })),
+                    "{config:?}"
+                );
+            }
+        }
     }
 }

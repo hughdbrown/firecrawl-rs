@@ -222,6 +222,14 @@ pub struct BudgetConfig {
     pub max_sitemap_urls: usize,
     /// Pages one `/v2/extract` job may read.
     pub max_extract_urls: usize,
+    /// Largest file accepted by `/v2/parse`.
+    pub max_upload_bytes: u64,
+    /// `/v2/parse` uploads being received at once.
+    pub max_concurrent_uploads: usize,
+    /// Bytes inflated out of one Office/OpenDocument/EPUB container.
+    pub max_document_expanded_bytes: u64,
+    /// Address-space limit of one parser process (enforced on Linux).
+    pub max_parser_memory_bytes: u64,
 }
 
 impl Default for BudgetConfig {
@@ -243,6 +251,10 @@ impl Default for BudgetConfig {
             max_sitemap_depth: 4,
             max_sitemap_urls: 100_000,
             max_extract_urls: 50,
+            max_upload_bytes: 50 * 1024 * 1024,
+            max_concurrent_uploads: 8,
+            max_document_expanded_bytes: 256 * 1024 * 1024,
+            max_parser_memory_bytes: 4 * 1024 * 1024 * 1024,
         }
     }
 }
@@ -468,8 +480,20 @@ impl Default for LlmConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct MediaConfig {
+    /// `yt-dlp` command inside the media image.
     pub yt_dlp: String,
+    /// `ffmpeg` command inside the media image.
     pub ffmpeg: String,
+    /// Container image holding both (built by `just images`).
+    pub image: String,
+    /// Hosts (and their subdomains) media may come from: pages and the CDNs behind them.
+    pub allowed_hosts: Vec<String>,
+    /// Largest media file downloaded or produced.
+    pub max_bytes: u64,
+    /// Longest one extraction may run, whatever the request's `timeout`.
+    pub max_duration_secs: u64,
+    /// Extractions running at once.
+    pub max_concurrent: usize,
 }
 
 impl Default for MediaConfig {
@@ -477,6 +501,24 @@ impl Default for MediaConfig {
         Self {
             yt_dlp: "yt-dlp".into(),
             ffmpeg: "ffmpeg".into(),
+            image: "ferrocrawl-media:latest".into(),
+            allowed_hosts: [
+                "youtube.com",
+                "youtu.be",
+                "youtube-nocookie.com",
+                "googlevideo.com",
+                "vimeo.com",
+                "vimeocdn.com",
+                "dailymotion.com",
+                "dmcdn.net",
+                "soundcloud.com",
+                "sndcdn.com",
+            ]
+            .map(String::from)
+            .to_vec(),
+            max_bytes: 512 * 1024 * 1024,
+            max_duration_secs: 300,
+            max_concurrent: 2,
         }
     }
 }
@@ -485,6 +527,13 @@ impl Default for MediaConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct OcrConfig {
     pub engine: String,
+    /// Directory holding the `ocrs` models (`text-detection.onnx`, `text-recognition.onnx`).
+    /// Nothing is ever downloaded automatically.
+    pub model_dir: String,
+    /// `tesseract` binary (`engine = "tesseract"`).
+    pub tesseract: String,
+    /// Tesseract language codes, `+`-joined.
+    pub languages: String,
 }
 
 impl Default for OcrConfig {
@@ -492,6 +541,9 @@ impl Default for OcrConfig {
         Self {
             // §5 pins `ocrs` (pure Rust) as the default; `tesseract` is the optional feature.
             engine: "ocrs".into(),
+            model_dir: "./data/ocr-models".into(),
+            tesseract: "tesseract".into(),
+            languages: "eng".into(),
         }
     }
 }
@@ -772,6 +824,33 @@ impl Config {
                 errors.push(ConfigError::new(key, "must be greater than zero"));
             }
         }
+        if !matches!(self.ocr.engine.as_str(), "ocrs" | "tesseract") {
+            errors.push(ConfigError::new(
+                "ocr.engine",
+                "must be `ocrs` or `tesseract`",
+            ));
+        }
+        for (key, zero) in [
+            (
+                "budgets.max_parser_processes",
+                self.budgets.max_parser_processes == 0,
+            ),
+            (
+                "budgets.max_concurrent_uploads",
+                self.budgets.max_concurrent_uploads == 0,
+            ),
+            (
+                "budgets.max_upload_bytes",
+                self.budgets.max_upload_bytes == 0,
+            ),
+            ("media.max_concurrent", self.media.max_concurrent == 0),
+            ("media.max_bytes", self.media.max_bytes == 0),
+            ("media.max_duration_secs", self.media.max_duration_secs == 0),
+        ] {
+            if zero {
+                errors.push(ConfigError::new(key, "must be greater than zero"));
+            }
+        }
         if self.storage.job_lease_secs == 0 {
             errors.push(ConfigError::new(
                 "storage.job_lease_secs",
@@ -942,6 +1021,41 @@ mod tests {
         let cfg: Config = toml::from_str("[mcp]\ntool_prefix = \"local_\"\n").unwrap();
         assert!(cfg.validate().is_ok() && cfg.mcp.hide_unavailable);
         assert!(toml::from_str::<Config>("[mcp]\nbnd = 1\n").is_err());
+    }
+
+    #[test]
+    fn document_and_media_settings_are_checked() {
+        for (text, key) in [
+            ("[ocr]\nengine = \"cloud\"\n", "ocr.engine"),
+            (
+                "[budgets]\nmax_parser_processes = 0\n",
+                "budgets.max_parser_processes",
+            ),
+            (
+                "[budgets]\nmax_concurrent_uploads = 0\n",
+                "budgets.max_concurrent_uploads",
+            ),
+            (
+                "[budgets]\nmax_upload_bytes = 0\n",
+                "budgets.max_upload_bytes",
+            ),
+            ("[media]\nmax_concurrent = 0\n", "media.max_concurrent"),
+            ("[media]\nmax_bytes = 0\n", "media.max_bytes"),
+            (
+                "[media]\nmax_duration_secs = 0\n",
+                "media.max_duration_secs",
+            ),
+        ] {
+            let cfg: Config = toml::from_str(text).unwrap();
+            let keys: Vec<_> = cfg
+                .validate()
+                .unwrap_err()
+                .into_iter()
+                .map(|e| e.key)
+                .collect();
+            assert_eq!(keys, [key]);
+        }
+        assert_eq!(Config::default().ocr.engine, "ocrs");
     }
 
     #[test]

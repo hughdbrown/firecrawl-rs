@@ -50,6 +50,8 @@ impl ParseLimits {
         Self {
             max_pdf_pages: budgets.max_pdf_pages,
             max_image_pixels: budgets.max_screenshot_pixels,
+            max_input_bytes: budgets.max_upload_bytes,
+            max_expanded_bytes: budgets.max_document_expanded_bytes,
             ..Self::default()
         }
     }

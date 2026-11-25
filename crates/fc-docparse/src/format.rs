@@ -308,7 +308,9 @@ impl DocFormat {
             .map(|s| s.format)
     }
 
-    fn from_mime(mime: &str) -> Option<Self> {
+    /// The format a MIME type names.
+    #[must_use]
+    pub fn from_mime(mime: &str) -> Option<Self> {
         SPECS
             .iter()
             .find(|s| s.mime_types.iter().any(|m| m.eq_ignore_ascii_case(mime)))
@@ -349,7 +351,7 @@ impl FormatInfo {
 }
 
 /// Every format this crate parses. `ocr_available` says whether the caller has an OCR engine
-/// ([`crate::DocParser::has_ocr`]); image formats are listed either way and flagged
+/// ([`crate::DocumentPool::ocr_status`]); image formats are listed either way and flagged
 /// `available: false` without one.
 #[must_use]
 pub fn supported_formats(ocr_available: bool) -> Vec<FormatInfo> {
@@ -370,16 +372,6 @@ pub fn supported_formats(ocr_available: bool) -> Vec<FormatInfo> {
             }
         })
         .collect()
-}
-
-/// The `data` object of `GET /v2/parse/formats`: `{ "formats": [...] }`.
-#[must_use]
-pub fn supported_formats_json(ocr_available: bool) -> Value {
-    let formats: Vec<Value> = supported_formats(ocr_available)
-        .iter()
-        .map(FormatInfo::to_json)
-        .collect();
-    json!({ "formats": formats })
 }
 
 /// Identify a document. Returns `None` when neither the bytes nor the hint name a supported
@@ -503,7 +495,8 @@ fn sniff_zip(bytes: &[u8]) -> Option<DocFormat> {
     if let Ok(mut entry) = zip.by_name("mimetype") {
         use std::io::Read;
         let mut mime = String::new();
-        if entry.size() <= 256 && entry.read_to_string(&mut mime).is_ok() {
+        // `size()` is declared by the archive, so bound the read itself as well.
+        if entry.size() <= 256 && (&mut entry).take(256).read_to_string(&mut mime).is_ok() {
             match mime.trim() {
                 "application/epub+zip" => return Some(DocFormat::Epub),
                 m if m.starts_with("application/vnd.oasis.opendocument.text") => {
@@ -665,8 +658,8 @@ mod tests {
                 f.format
             );
         }
-        let json = supported_formats_json(false);
-        assert_eq!(json["formats"][1]["format"], "pdf");
-        assert_eq!(json["formats"][1]["mimeTypes"][0], "application/pdf");
+        let json = formats[1].to_json();
+        assert_eq!(json["format"], "pdf");
+        assert_eq!(json["mimeTypes"][0], "application/pdf");
     }
 }

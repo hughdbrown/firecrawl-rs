@@ -1,12 +1,12 @@
 //! The parse result and its projection onto the wire-facing domain types.
 
-use fc_core::scrape::Document;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::format::DocFormat;
 
 /// Document properties read from the file itself.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocMetadata {
     /// Document title.
     pub title: Option<String>,
@@ -222,50 +222,6 @@ impl ParsedDocument {
                 })
                 .collect(),
         ))
-    }
-
-    /// Copy the parse result into a domain [`Document`]: `markdown`, `pages`, `blocks`,
-    /// warnings and the metadata this crate knows (`title`, `description`, `language`,
-    /// `keywords`, `numPages`, `contentType`, and `totalPages` / `author` in `extra`). Fields
-    /// already set on `doc` are overwritten only where the file provides a value. `html` is
-    /// left to the caller, which decides whether the request asked for it.
-    pub fn apply_to(&self, doc: &mut Document) {
-        doc.markdown = Some(self.markdown.clone());
-        doc.pages = self.pages.as_ref().map(|pages| {
-            pages
-                .iter()
-                .map(|p| (p.page_number, p.markdown.clone()))
-                .collect()
-        });
-        doc.blocks = self.blocks_json();
-        doc.warnings.extend(self.warnings.iter().cloned());
-        let meta = &mut doc.metadata;
-        let set = |slot: &mut Option<String>, value: &Option<String>| {
-            if let Some(v) = value.as_ref().filter(|v| !v.trim().is_empty()) {
-                *slot = Some(v.clone());
-            }
-        };
-        set(&mut meta.title, &self.metadata.title);
-        set(&mut meta.description, &self.metadata.description);
-        set(&mut meta.language, &self.metadata.language);
-        set(&mut meta.keywords, &self.metadata.keywords);
-        if meta.content_type.is_none() {
-            meta.content_type = Some(self.format.mime_type().to_owned());
-        }
-        if let Some(n) = self.metadata.num_pages {
-            meta.num_pages = Some(n);
-        }
-        if let Some(n) = self.metadata.total_pages {
-            meta.extra.insert("totalPages".into(), json!(n));
-        }
-        if let Some(author) = self
-            .metadata
-            .author
-            .as_ref()
-            .filter(|a| !a.trim().is_empty())
-        {
-            meta.extra.insert("author".into(), json!(author));
-        }
     }
 }
 
