@@ -6,6 +6,7 @@
 //! Every row is owned by a principal. Lookups take the caller's principal and return `None` for
 //! both unknown IDs and IDs owned by someone else, so callers can't probe for existence.
 
+mod interact;
 mod jobs;
 mod operator;
 mod past_urls;
@@ -16,6 +17,7 @@ mod tools;
 mod unfinished;
 mod work;
 
+pub use interact::{InteractRecord, ReplaySealer};
 pub use past_urls::KnownUrl;
 pub use search::{NewFeedback, RecordedFeedback, SearchRecord};
 pub use source_cache::{CachedSource, ContentSnapshot};
@@ -173,6 +175,7 @@ impl Store {
             work::SCHEMA,
             search::SCHEMA,
             tools::SCHEMA,
+            interact::SCHEMA,
         ]
         .into_iter()
         .flat_map(|schema| schema.split(';'))
