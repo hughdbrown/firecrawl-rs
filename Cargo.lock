@@ -1711,6 +1711,7 @@ dependencies = [
  "encoding_rs",
  "fc-core",
  "htmd",
+ "html5ever",
  "insta",
  "proptest",
  "scraper",

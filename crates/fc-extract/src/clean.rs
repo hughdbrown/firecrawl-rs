@@ -16,6 +16,8 @@ use crate::dom::{
     max_depth, push_escaped_text, resolve, serialize_children, serialize_node, srcset_candidates,
     text_content, text_lengths, write_attr,
 };
+use crate::page::Page;
+use crate::parse::parse;
 use crate::{ExtractError, ExtractOptions};
 
 /// How `only_main_content` picks the main content.
@@ -158,17 +160,26 @@ pub fn clean_html_with_strategy(
     opts: &ExtractOptions,
     strategy: MainContentStrategy,
 ) -> Result<String, ExtractError> {
+    Page::parse(html, &|| false)?.clean_with(page_url, opts, strategy)
+}
+
+pub(crate) fn clean_page(
+    page: &Page<'_>,
+    page_url: &Url,
+    opts: &ExtractOptions,
+    strategy: MainContentStrategy,
+) -> Result<String, ExtractError> {
     let include = compile(&opts.include_tags)?;
     let exclude = compile(&opts.exclude_tags)?;
-    let doc = Html::parse_document(html);
-    let base = base_url(&doc, page_url);
-    let mut removed = base_removals(&doc, &exclude, opts.remove_base64_images);
-    let body = body_or_root(&doc);
+    let (doc, stop) = (page.doc(), page.stop);
+    let base = base_url(doc, page_url);
+    let mut removed = base_removals(doc, &exclude, opts.remove_base64_images, stop)?;
+    let body = body_or_root(doc);
 
     if !include.is_empty() {
         let mut out = String::new();
         let mut hook = CleanHook::new(&removed, &base);
-        for root in topmost_matches(&doc, &include) {
+        for root in topmost_matches(doc, &include, stop)? {
             serialize_node(root, &mut hook, &mut out);
         }
         return Ok(out);
@@ -182,12 +193,12 @@ pub fn clean_html_with_strategy(
 
     let body_text = visible_text(body, &removed);
     let ctx = ReadabilityCtx {
-        html,
+        page,
         page_url,
         exclude: &exclude,
         opts,
         base: &base,
-        too_deep: max_depth(doc.tree.root()) > MAX_READABILITY_DEPTH,
+        unsafe_source: page.hard_to_parse() || max_depth(doc.tree.root()) > MAX_READABILITY_DEPTH,
     };
     match strategy {
         MainContentStrategy::Heuristic => {
@@ -244,12 +255,13 @@ fn first_h1(body: NodeRef<'_>, removed: &HashSet<NodeId>) -> Option<String> {
 
 /// Inputs to strategy (b).
 struct ReadabilityCtx<'a> {
-    html: &'a str,
+    page: &'a Page<'a>,
     page_url: &'a Url,
     exclude: &'a [Selector],
     opts: &'a ExtractOptions,
     base: &'a Url,
-    too_deep: bool,
+    /// Readability has a parser of its own, without limits: it only gets pages that need none.
+    unsafe_source: bool,
 }
 
 /// Strategy (b), cleaned like everything else: the article HTML and its visible text length.
@@ -260,12 +272,18 @@ fn readability_clean(
     ctx: &ReadabilityCtx<'_>,
     headline: Option<String>,
 ) -> Option<(String, usize)> {
-    if ctx.too_deep {
+    if ctx.unsafe_source {
         return None;
     }
-    let article = readability_html(ctx.html, ctx.page_url)?;
-    let doc = Html::parse_document(&article);
-    let removed = base_removals(&doc, ctx.exclude, ctx.opts.remove_base64_images);
+    let article = readability_html(ctx.page.html, ctx.page_url)?;
+    let doc = parse(&article, ctx.page.stop)?.doc;
+    let removed = base_removals(
+        &doc,
+        ctx.exclude,
+        ctx.opts.remove_base64_images,
+        ctx.page.stop,
+    )
+    .ok()?;
     let body = body_or_root(&doc);
     let mut out = String::new();
     if let Some(headline) = headline
@@ -305,7 +323,12 @@ fn compile(selectors: &[String]) -> Result<Vec<Selector>, ExtractError> {
 }
 
 /// Removals that apply regardless of main-content selection.
-fn base_removals(doc: &Html, exclude: &[Selector], remove_base64_images: bool) -> HashSet<NodeId> {
+fn base_removals(
+    doc: &Html,
+    exclude: &[Selector],
+    remove_base64_images: bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<HashSet<NodeId>, ExtractError> {
     let mut removed = HashSet::new();
     for el in doc.tree.root().descendants().filter_map(ElementRef::wrap) {
         let v = el.value();
@@ -319,11 +342,14 @@ fn base_removals(doc: &Html, exclude: &[Selector], remove_base64_images: bool) -
         }
     }
     for sel in exclude {
+        if stop() {
+            return Err(ExtractError::Stopped);
+        }
         for el in doc.select(sel) {
             removed.insert(el.id());
         }
     }
-    removed
+    Ok(removed)
 }
 
 /// A `data:` image with no lazy-load `data-src` to fall back to.
@@ -335,11 +361,18 @@ fn is_unusable_base64_img(img: &Element) -> bool {
 }
 
 /// Topmost elements matching any selector, in document order.
-fn topmost_matches<'a>(doc: &'a Html, selectors: &[Selector]) -> Vec<NodeRef<'a>> {
-    let matched: HashSet<NodeId> = selectors
-        .iter()
-        .flat_map(|s| doc.select(s).map(|e| e.id()))
-        .collect();
+fn topmost_matches<'a>(
+    doc: &'a Html,
+    selectors: &[Selector],
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<NodeRef<'a>>, ExtractError> {
+    let mut matched: HashSet<NodeId> = HashSet::new();
+    for sel in selectors {
+        if stop() {
+            return Err(ExtractError::Stopped);
+        }
+        matched.extend(doc.select(sel).map(|e| e.id()));
+    }
     let mut roots = Vec::new();
     let mut open_matches = 0usize;
     for edge in doc.tree.root().traverse() {
@@ -356,7 +389,7 @@ fn topmost_matches<'a>(doc: &'a Html, selectors: &[Selector]) -> Vec<NodeRef<'a>
             _ => {}
         }
     }
-    roots
+    Ok(roots)
 }
 
 fn is_content_container(el: &Element) -> bool {

@@ -37,7 +37,7 @@ const NOSCRIPT_PHRASES: &[&str] = &[
 /// text-rich page never scores above 0.25. Callers treat `>= 0.5` as "render it".
 #[must_use]
 pub fn looks_client_rendered(html: &str) -> f32 {
-    let doc = Html::parse_document(html);
+    let doc = crate::parse::parse_whole(html);
     client_rendered_score(&doc, html.len())
 }
 

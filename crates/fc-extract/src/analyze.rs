@@ -12,6 +12,7 @@ use crate::dom::{
     base_url, collapse_whitespace, is_data_uri, is_html, is_http, resolve, srcset_urls,
     text_content,
 };
+use crate::parse::parse_whole;
 
 /// Page metadata read from `<head>` (and `<html lang>`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -59,8 +60,11 @@ pub struct Analysis {
 /// browser would parse it.
 #[must_use]
 pub fn analyze(html: &str, page_url: &Url) -> Analysis {
-    let doc = Html::parse_document(html);
-    let base = base_url(&doc, page_url);
+    analyze_doc(&parse_whole(html), html.len(), page_url)
+}
+
+pub(crate) fn analyze_doc(doc: &Html, total_bytes: usize, page_url: &Url) -> Analysis {
+    let base = base_url(doc, page_url);
     let elements: Vec<ElementRef<'_>> = doc
         .tree
         .root()
@@ -72,7 +76,7 @@ pub fn analyze(html: &str, page_url: &Url) -> Analysis {
     let metadata = metadata(&elements, &base);
     let links = links(&elements, &base);
     let images = images(&elements, &base);
-    let client_rendered_score = client_rendered_score(&doc, html.len());
+    let client_rendered_score = client_rendered_score(doc, total_bytes);
     Analysis {
         metadata,
         base_url: base,
@@ -86,7 +90,10 @@ pub fn analyze(html: &str, page_url: &Url) -> Analysis {
 /// An invalid selector yields an entry with no values; this never fails.
 #[must_use]
 pub fn extract_attributes(html: &str, selectors: &[AttributeSelector]) -> Vec<AttributeResult> {
-    let doc = Html::parse_document(html);
+    attributes(&parse_whole(html), selectors)
+}
+
+pub(crate) fn attributes(doc: &Html, selectors: &[AttributeSelector]) -> Vec<AttributeResult> {
     selectors
         .iter()
         .map(|sel| {

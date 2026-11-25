@@ -12,6 +12,9 @@
 //! 6. [`to_markdown`] converts cleaned HTML to Markdown ([`normalize_markdown`] is its final,
 //!    separately testable whitespace pass).
 //!
+//! HTML is parsed under limits (`parse.rs`) that keep the cost of a hostile page near linear.
+//! [`Page`] parses a page once for all of these steps and lets the caller end them early.
+//!
 //! [`highlights`] (BM25 ranking over Markdown chunks) and [`branding_from_styles`] (a pure
 //! function over a browser computed-style dump) complete the format set.
 //!
@@ -25,6 +28,8 @@ mod decode;
 mod dom;
 mod highlights;
 mod markdown;
+mod page;
+mod parse;
 
 pub use analyze::{Analysis, PageMetadata, analyze, extract_attributes};
 pub use branding::branding_from_styles;
@@ -33,6 +38,7 @@ pub use client_rendered::looks_client_rendered;
 pub use decode::decode_html;
 pub use highlights::highlights;
 pub use markdown::{normalize_markdown, to_markdown};
+pub use page::Page;
 
 /// Options for [`clean_html`] (steps 4 and 5 of the pipeline).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +70,9 @@ pub enum ExtractError {
     /// An `includeTags` / `excludeTags` entry is not a valid CSS selector.
     #[error("invalid CSS selector: {0:?}")]
     InvalidSelector(String),
+    /// The caller's `stop` ended the work (see [`Page`]).
+    #[error("the extraction was stopped")]
+    Stopped,
 }
 
 /// Main-content strategies, exposed only so the ADR 0003 spike (`examples/main_content_spike.rs`)

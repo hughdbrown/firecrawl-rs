@@ -16,16 +16,21 @@
 
 use htmd::HtmlToMarkdown;
 use htmd::options::{BrStyle, BulletListMarker, HrStyle, Options};
+use scraper::ElementRef;
 use scraper::node::Element;
-use scraper::{ElementRef, Html};
 
 use crate::dom::{
     Hook, MAX_ELEMENT_DEPTH, NodeRef, Open, body_or_root, push_escaped_text, serialize_children,
     serialize_children_at, write_attr,
 };
 
+use crate::parse::parse;
+
 /// Upper bound for `colspan` expansion.
 const MAX_COLSPAN: usize = 64;
+
+/// Empty cells any table may have, besides a multiple of the cells it holds.
+const MAX_EMPTY_CELLS: usize = 10_000;
 
 /// Convert cleaned HTML (a fragment or a document) to Markdown: ATX headings, `-` bullets,
 /// fenced code with the language from its class, GFM tables, inline links and images (made
@@ -33,7 +38,11 @@ const MAX_COLSPAN: usize = 64;
 /// result is passed through [`normalize_markdown`].
 #[must_use]
 pub fn to_markdown(clean_html: &str) -> String {
-    let doc = Html::parse_document(clean_html);
+    markdown_within(clean_html, &|| false).unwrap_or_default()
+}
+
+pub(crate) fn markdown_within(clean_html: &str, stop: &dyn Fn() -> bool) -> Option<String> {
+    let doc = parse(clean_html, stop)?.doc;
     let mut prepared = String::with_capacity(clean_html.len());
     serialize_children(
         body_or_root(&doc),
@@ -54,8 +63,11 @@ pub fn to_markdown(clean_html: &str) -> String {
             "embed",
         ])
         .build();
+    if stop() {
+        return None;
+    }
     let markdown = converter.convert(&prepared).unwrap_or_default();
-    normalize_markdown(&markdown)
+    Some(normalize_markdown(&markdown))
 }
 
 /// Whitespace normalizer for Markdown:
@@ -317,6 +329,9 @@ fn write_table(
         .map(|r| row_cells(*r).into_iter().map(colspan).sum::<usize>())
         .max()
         .unwrap_or(0);
+    // A Markdown table writes every row as wide as the widest one.
+    let cells: usize = rows.iter().map(|r| row_cells(*r).len()).sum();
+    let sparse = rows.len().saturating_mul(columns) > cells.saturating_mul(8) + MAX_EMPTY_CELLS;
     let nested = table
         .descendants()
         .skip(1)
@@ -331,8 +346,8 @@ fn write_table(
             .is_some_and(|e| e.name() == "caption")
     });
 
-    if columns <= 1 || nested || presentation {
-        // A layout table: keep its content as blocks.
+    if columns <= 1 || nested || presentation || sparse {
+        // A layout table, or one that would be almost all empty cells: keep its content as blocks.
         for caption in captions {
             out.push_str("<p>");
             serialize_children_at(caption, prep, out, depth + 1);

@@ -10,9 +10,7 @@ use fc_extract::{
 };
 use url::Url;
 
-/// Generous for unoptimized builds. Note: html5ever tree building is itself O(depth^2) (each
-/// start tag scans the open-element stack; browsers cap depth, html5ever does not), so depth
-/// here is kept to 10k levels: about 0.35 s per parse in a dev build, ~1.7 s at 20k.
+/// Generous for unoptimized builds.
 const BUDGET: Duration = Duration::from_secs(30);
 
 fn run_all(html: &str) -> String {
@@ -68,4 +66,66 @@ fn deep_content_containers_and_boilerplate() {
 fn many_siblings() {
     let html = "<p class=\"ad\">x</p><nav>n</nav><a href=\"/l\">link</a>".repeat(20_000);
     run_all(&html);
+}
+
+/// Far past the parser's limits. Without them each of these takes far longer than this allows.
+fn bounded(html: &str) -> String {
+    let started = Instant::now();
+    let md = run_all(html);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(10), "took {took:?}");
+    md
+}
+
+#[test]
+fn nesting_past_the_limit_is_flattened_and_keeps_its_text() {
+    let html = "<div>".repeat(30_000) + "bottom text" + &"</div>".repeat(30_000) + "<p>after</p>";
+    let md = bounded(&html);
+    assert!(md.contains("bottom text") && md.contains("after"), "{md}");
+    let html = "<ul><li>".repeat(20_000) + "bottom text";
+    assert!(bounded(&html).contains("bottom text"));
+}
+
+#[test]
+fn attributes_past_the_limit_are_dropped_and_the_page_goes_on() {
+    let many = |before: &str, after: &str| {
+        (0..100_000)
+            .map(|i| format!("{before}a{i}{after}"))
+            .collect::<String>()
+    };
+    // Quoted values that always span two pieces, and names the parser reports errors about.
+    for (before, after) in [(" ", "='x y <b'"), ("/", ""), ("\n\"", "")] {
+        let attrs = many(before, after);
+        let html = format!("<p>before</p><div{attrs}>inside</div><p>after</p>");
+        let md = bounded(&html);
+        for text in ["before", "inside", "after"] {
+            assert!(md.contains(text), "{before:?}: {md}");
+        }
+    }
+    let html = format!("<p>x</p></div{}><p>after</p>", many(" ", ""));
+    assert!(bounded(&html).contains("after"));
+    let html: String = (0..60_000)
+        .map(|i| format!("<html a{i}><body b{i}>"))
+        .collect();
+    assert!(bounded(&(html + "<p>after</p>")).contains("after"));
+}
+
+#[test]
+fn a_sparse_table_is_not_padded_to_its_widest_row() {
+    // 100 KB that would be 60 million cells, and 2.5 million from `colspan`.
+    let html = format!(
+        "<table><tr>{}{}</table>",
+        "<th>h".repeat(4_000),
+        "<tr><td>a".repeat(15_000)
+    );
+    let md = bounded(&html);
+    assert!(md.contains('h') && md.contains('a') && md.len() < 400_000);
+    let html = format!("<table>{}</table>", "<tr><td colspan=999>a".repeat(5_000));
+    assert!(bounded(&html).len() < 100_000);
+    // Uneven rows alone do not make a table sparse.
+    let html = format!(
+        "<table><tr><th>h<th>i<th>j{}</table>",
+        "<tr><td>a".repeat(500)
+    );
+    assert!(to_markdown(&html).starts_with("| h"));
 }
