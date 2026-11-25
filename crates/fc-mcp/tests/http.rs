@@ -367,3 +367,59 @@ async fn abandoned_sessions_give_way_to_new_ones_of_the_same_principal() {
     }
     assert_eq!(status, [404, 200, 200]);
 }
+
+/// What a browser does: a preflight without credentials, then the request, whose answer the page
+/// sees only with the right headers.
+#[tokio::test]
+async fn a_page_of_an_allowed_origin_can_use_the_server() {
+    let fake = Arc::new(Fake::default());
+    let app = app(&fake, settings(), keyed());
+    let preflight = |origin: &str| {
+        Request::builder()
+            .method("OPTIONS")
+            .uri("/mcp")
+            .header("host", "localhost:3004")
+            .header("origin", origin)
+            .header("access-control-request-method", "POST")
+            .header(
+                "access-control-request-headers",
+                "authorization,content-type",
+            )
+            .body(Body::empty())
+            .unwrap()
+    };
+    let origin = "http://localhost:6274";
+    let response = send(&app, preflight(origin)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let header = |response: &Response, name: &str| {
+        response
+            .headers()
+            .get(name)
+            .map(|v| v.to_str().unwrap().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    assert_eq!(header(&response, "access-control-allow-origin"), origin);
+    assert_eq!(header(&response, "vary"), "origin");
+    assert!(header(&response, "access-control-allow-methods").contains("delete"));
+    let allowed = header(&response, "access-control-allow-headers");
+    for name in [
+        "authorization",
+        "content-type",
+        "mcp-session-id",
+        "mcp-protocol-version",
+    ] {
+        assert!(allowed.contains(name), "{name}: {allowed}");
+    }
+    let sent = [("origin", origin), ("authorization", "Bearer alice-key")];
+    let response = send(&app, request(&sent, &init())).await;
+    assert_eq!(header(&response, "access-control-allow-origin"), origin);
+    assert!(header(&response, "access-control-expose-headers").contains("mcp-session-id"));
+    // Errors too, or the page could not tell why.
+    let response = send(&app, request(&sent[..1], &init())).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(header(&response, "access-control-allow-origin"), origin);
+    // Nothing is granted to other origins, and credentials (cookies) to none.
+    let response = send(&app, preflight("https://evil.example")).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(header(&response, "access-control-allow-origin"), "");
+}

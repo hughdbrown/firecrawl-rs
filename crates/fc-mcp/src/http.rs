@@ -2,7 +2,8 @@
 //!
 //! Every request passes three checks before anything is parsed: the `Host` header must name this
 //! server (DNS rebinding), a browser's `Origin` must be allowed, and the API key must be valid
-//! when keys are configured. Sessions belong to the principal that opened them.
+//! when keys are configured (a browser's preflight carries none). Sessions belong to the principal
+//! that opened them.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -132,13 +133,14 @@ impl Shared {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The caller's principal, or the refusal to send.
-    fn admit(&self, headers: &HeaderMap) -> Result<String, Refusal> {
+    /// The caller's origin, when it is a browser, or the refusal to send.
+    fn known_caller(&self, headers: &HeaderMap) -> Result<Option<HeaderValue>, Refusal> {
         let host = text(headers, "host").map(bare_host);
         if !host.is_some_and(|h| self.settings.allowed_hosts.contains(&h)) {
             return Err(Refusal(StatusCode::FORBIDDEN, "Forbidden: unknown Host"));
         }
-        if let Some(origin) = headers.get(header::ORIGIN) {
+        let origin = headers.get(header::ORIGIN);
+        if let Some(origin) = origin {
             let known = origin.to_str().is_ok_and(|o| {
                 self.settings
                     .allowed_origins
@@ -149,6 +151,11 @@ impl Shared {
                 return Err(Refusal(StatusCode::FORBIDDEN, "Forbidden: unknown Origin"));
             }
         }
+        Ok(origin.cloned())
+    }
+
+    /// The caller's principal, or the refusal to send.
+    fn principal(&self, headers: &HeaderMap) -> Result<String, Refusal> {
         (self.settings.authorize)(text(headers, "authorization")).ok_or(Refusal(
             StatusCode::UNAUTHORIZED,
             "Unauthorized: Invalid token",
@@ -202,19 +209,62 @@ impl Shared {
 }
 
 async fn endpoint(State(shared): State<Arc<Shared>>, request: Request<Body>) -> Response {
-    let principal = match shared.admit(request.headers()) {
+    let origin = match shared.known_caller(request.headers()) {
+        Ok(origin) => origin,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let response = match &origin {
+        // A preflight carries no credentials.
+        Some(_) if request.method() == Method::OPTIONS => preflight(),
+        _ => dispatch(&shared, request).await,
+    };
+    match origin {
+        Some(origin) => readable_by(origin, response),
+        None => response,
+    }
+}
+
+async fn dispatch(shared: &Shared, request: Request<Body>) -> Response {
+    let principal = match shared.principal(request.headers()) {
         Ok(principal) => principal,
         Err(refusal) => return refusal.into_response(),
     };
     let method = request.method().clone();
     if method == Method::POST {
-        post(&shared, request, &principal).await
+        post(shared, request, &principal).await
     } else if method == Method::DELETE {
-        delete(&shared, request.headers(), &principal)
+        delete(shared, request.headers(), &principal)
     } else {
         // No server-initiated messages, so there is nothing to GET.
         refuse(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
     }
+}
+
+/// What a page of an allowed origin may send.
+fn preflight() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [
+            (header::ACCESS_CONTROL_ALLOW_METHODS, "POST, DELETE"),
+            (
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                "authorization, content-type, mcp-protocol-version, mcp-session-id",
+            ),
+        ],
+    )
+        .into_response()
+}
+
+/// Let the page that sent the request read the answer. The key is in a header, so no cookies.
+fn readable_by(origin: HeaderValue, mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    headers.insert(header::VARY, HeaderValue::from_static("origin"));
+    headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static(SESSION_HEADER),
+    );
+    response
 }
 
 fn delete(shared: &Shared, headers: &HeaderMap, principal: &str) -> Response {
