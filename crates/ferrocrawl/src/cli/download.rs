@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use super::scrape::{DIRECTORY, PARALLEL, PageArgs, readable, safe_name};
-use super::{Ctx, Failure, Outcome, Output, list, put, write_file};
+use super::{Ctx, Failure, Outcome, Output, distinct, list, put, write_contained};
 
 #[derive(Debug, clap::Args)]
 pub struct DownloadArgs {
@@ -56,16 +56,18 @@ fn wanted(url: &Url, include: &[String], exclude: &[String]) -> bool {
     (include.is_empty() || matches(include)) && !matches(exclude)
 }
 
-/// Where a page goes. Every part is a safe name, so it is always inside `root`.
+/// Where a page goes. Every part is a safe name, so it is always inside `root`, and none can be
+/// the name of a page's file.
 fn location(root: &Path, url: &Url, extension: &str) -> PathBuf {
     let mut path = root.join(safe_name(url.host_str().unwrap_or("site")));
-    for part in url.path_segments().into_iter().flatten() {
-        if !part.is_empty() {
-            path.push(safe_name(part));
+    let parts = url.path_segments().into_iter().flatten().chain(url.query());
+    for part in parts.filter(|p| !p.is_empty()) {
+        let mut name = safe_name(part);
+        let file = name.to_ascii_lowercase();
+        if file.starts_with("index") && file.ends_with(&format!(".{extension}")) {
+            name.push('_');
         }
-    }
-    if let Some(query) = url.query() {
-        path.push(safe_name(query));
+        path.push(name);
     }
     path.join(format!("index.{extension}"))
 }
@@ -136,24 +138,29 @@ async fn run_inner(ctx: &Ctx, args: &DownloadArgs) -> Outcome {
         return Ok(ExitCode::FAILURE);
     }
     let (root, body) = (Path::new(DIRECTORY), &body);
-    let mut results = futures::stream::iter(&urls)
-        .map(|url| async move {
+    let files = distinct(urls.iter().map(|url| location(root, url, extension)));
+    let mut results = futures::stream::iter(urls.iter().zip(&files))
+        .map(|(url, file)| async move {
             let mut body = body.clone();
             body.insert("url".into(), json!(url.as_str()));
             let sent = ApiRequest::post("/v2/scrape", &Value::Object(body));
-            (url, ctx.call(sent).await)
+            (url, file, ctx.call(sent).await)
         })
         .buffer_unordered(PARALLEL);
     let (mut done, mut failed) = (0, 0);
-    while let Some((url, result)) = results.next().await {
+    while let Some((url, file, result)) = results.next().await {
         done += 1;
         match result {
             Ok(response) => {
                 let document = response.get("data").unwrap_or(&response);
                 let content = readable(document, &names, &args.page, &Output::default());
-                let file = location(root, url, extension);
-                write_file(&file, content.as_bytes())?;
-                eprintln!("[{done}/{total}] Saved: {}", file.display());
+                match write_contained(file, content.as_bytes()) {
+                    Ok(()) => eprintln!("[{done}/{total}] Saved: {}", file.display()),
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("[{done}/{total}] Error: {url} - {e:#}");
+                    }
+                }
             }
             Err(Failure::Api(e)) => {
                 failed += 1;

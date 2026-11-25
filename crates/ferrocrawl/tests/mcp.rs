@@ -460,3 +460,137 @@ async fn the_data_directory_is_private_whichever_command_creates_it() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// A server that knows `pages` (URL and Markdown/HTML content) and answers `map` with them.
+async fn scripted(pages: &[(&str, &str)]) -> wiremock::MockServer {
+    use wiremock::matchers::{body_partial_json, method, path};
+    let server = wiremock::MockServer::start().await;
+    let links: Vec<Value> = pages.iter().map(|(url, _)| json!({"url": url})).collect();
+    wiremock::Mock::given(method("POST"))
+        .and(path("/v2/map"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({"success": true, "links": links})),
+        )
+        .mount(&server)
+        .await;
+    for (url, content) in pages {
+        let data = json!({"markdown": content, "html": content});
+        wiremock::Mock::given(method("POST"))
+            .and(path("/v2/scrape"))
+            .and(body_partial_json(json!({"url": url})))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_json(json!({"success": true, "data": data})),
+            )
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+/// The content of every file below `dir`.
+fn saved(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(saved(&path));
+        } else {
+            found.push(std::fs::read_to_string(path).unwrap());
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A project can hold links that lead out of it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn results_are_not_written_through_links_found_in_the_working_directory() {
+    use std::os::unix::fs::symlink;
+    let pages = [("https://x.test/a", "one"), ("https://x.test/b", "two")];
+    let server = scripted(&pages).await;
+    let uri = server.uri();
+    let download = ["--api-url", &uri, "download", "https://x.test", "-y"];
+    let scrape = ["--api-url", &uri, "scrape", pages[0].0, pages[1].0];
+    let cases = [
+        (&download, ".firecrawl"),
+        (&download, ".firecrawl/x.test"),
+        (&download, ".firecrawl/x.test/a/index.md"),
+        (&scrape, ".firecrawl"),
+        (&scrape, ".firecrawl/x.test-a.md"),
+    ];
+    for (args, link) in cases {
+        let home = Home::new();
+        let outside = tempfile::tempdir().unwrap();
+        let link = home.0.path().join(link);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        if link.extension().is_some_and(|e| e == "md") {
+            std::fs::write(outside.path().join("mine"), "mine").unwrap();
+            symlink(outside.path().join("mine"), &link).unwrap();
+        } else {
+            symlink(outside.path(), &link).unwrap();
+        }
+        let before = saved(outside.path());
+        let output = home.run(None, args).await;
+        assert_eq!(saved(outside.path()), before, "{link:?}");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(said.contains("symbolic link"), "{link:?}: {said}");
+    }
+    // The user's own -o may lead anywhere.
+    let home = Home::new();
+    let outside = tempfile::tempdir().unwrap();
+    symlink(outside.path(), home.0.path().join("out")).unwrap();
+    let args = [&scrape[..], &["-o", "out"]].concat();
+    stdout(&home.run(None, &args).await);
+    assert_eq!(saved(outside.path()), ["one", "two"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_page_gets_its_own_file() {
+    let long = format!("https://x.test/{}", "a".repeat(200));
+    let longer = format!("{long}b");
+    let pages = [
+        ("https://x.test/", "1"),
+        ("https://x.test/index.html", "2"),
+        ("https://x.test/docs", "3"),
+        ("https://x.test/Docs", "4"),
+        ("https://x.test/docs?p=1", "5"),
+        ("https://x.test/docs/p_1", "6"),
+        ("http://x.test:8080/docs", "7"),
+        (&long, "8"),
+        (&longer, "9"),
+        ("https://x.test/a/b", "A"),
+        ("https://x.test/a-b", "B"),
+        ("https://www.x.test/a-b", "C"),
+        ("https://x.test/index.html/deep", "D"),
+    ];
+    let want: Vec<&str> = pages.iter().map(|(_, content)| *content).collect();
+    let server = scripted(&pages).await;
+    let uri = server.uri();
+    let home = Home::new();
+    let base = ["--api-url", &uri];
+    let download = ["download", "https://x.test", "-y", "-f", "html"];
+    stdout(&home.run(None, &[&base[..], &download].concat()).await);
+    assert_eq!(saved(&home.0.path().join(".firecrawl")), want);
+    let urls: Vec<&str> = pages.iter().map(|(url, _)| *url).collect();
+    let args = [&base[..], &["scrape", "-o", "out"], &urls].concat();
+    stdout(&home.run(None, &args).await);
+    assert_eq!(saved(&home.0.path().join("out")), want);
+}
+
+/// A path can be too long for the file system. That is one page's problem.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_can_not_be_saved_does_not_end_a_download() {
+    let deep = format!("https://x.test{}", "/part-of-a-long-path".repeat(400));
+    let server = scripted(&[(&deep, "lost"), ("https://x.test/a", "kept")]).await;
+    let home = Home::new();
+    let uri = server.uri();
+    let args = ["--api-url", &uri, "download", "https://x.test", "-y"];
+    let output = home.run(None, &args).await;
+    stdout(&output);
+    assert_eq!(saved(&home.0.path().join(".firecrawl")), ["kept"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(said.contains("1/2 succeeded, 1 failed"), "{said}");
+}

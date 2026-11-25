@@ -190,6 +190,40 @@ impl Output {
     }
 }
 
+/// Write below a directory that the working directory may already have, without following a link
+/// out of it: a project can contain one.
+pub fn write_contained(path: &Path, content: &[u8]) -> Result<()> {
+    for part in path.ancestors() {
+        if std::fs::symlink_metadata(part).is_ok_and(|m| m.is_symlink()) {
+            anyhow::bail!(
+                "{} is a symbolic link, which is not followed here",
+                part.display()
+            );
+        }
+    }
+    write_file(path, content)
+}
+
+/// Make the paths differ, also where file names ignore case, by numbering later ones.
+pub fn distinct(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut taken = std::collections::HashSet::new();
+    let mut free = |path: &Path| taken.insert(path.to_string_lossy().to_ascii_lowercase());
+    paths
+        .into_iter()
+        .map(|first| {
+            let stem = first.with_extension("").display().to_string();
+            let extension = first.extension().unwrap_or_default().to_string_lossy();
+            let mut path = first.clone();
+            let mut n = 1;
+            while !free(&path) {
+                n += 1;
+                path = PathBuf::from(format!("{stem}-{n}.{extension}"));
+            }
+            path
+        })
+        .collect()
+}
+
 pub fn write_file(path: &Path, content: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -337,6 +371,13 @@ mod tests {
             webhook(Some("{\"url\":\"u\"}")).unwrap(),
             Some(json!({"url": "u"}))
         );
+    }
+
+    #[test]
+    fn paths_are_numbered_apart() {
+        let paths = ["a/x.md", "A/X.md", "a/x-2.md", "a/y.md"].map(PathBuf::from);
+        let want = ["a/x.md", "A/X-2.md", "a/x-2-2.md", "a/y.md"].map(PathBuf::from);
+        assert_eq!(distinct(paths), want);
     }
 
     #[test]

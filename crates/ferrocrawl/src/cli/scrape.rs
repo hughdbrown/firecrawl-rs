@@ -1,6 +1,6 @@
 //! `ferrocrawl scrape`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -9,7 +9,10 @@ use fc_mcp::api::ApiRequest;
 use futures::StreamExt as _;
 use serde_json::{Map, Value, json};
 
-use super::{Ctx, Failure, Outcome, Output, interact, library, lists, put, write_file};
+use super::{
+    Ctx, Failure, Outcome, Output, distinct, interact, library, lists, put, write_contained,
+    write_file,
+};
 
 /// Scrapes of one command that run at once.
 pub const PARALLEL: usize = 5;
@@ -424,14 +427,20 @@ async fn several(
     urls: &[String],
     body: &Map<String, Value>,
 ) -> Outcome {
-    let dir = args.out.output.clone().unwrap_or_else(|| DIRECTORY.into());
+    let own = args.out.output.clone();
+    let write = match own {
+        Some(_) => write_file,
+        None => write_contained,
+    };
+    let dir = own.unwrap_or_else(|| DIRECTORY.into());
+    let files = distinct(urls.iter().map(|url| dir.join(file_name(url))));
     let total = urls.len();
     eprintln!("Scraping {total} URLs...");
-    let mut results = futures::stream::iter(urls)
-        .map(|url| async move { (url, fetch(ctx, url, body).await) })
+    let mut results = futures::stream::iter(urls.iter().zip(&files))
+        .map(|(url, file)| async move { (url, file, fetch(ctx, url, body).await) })
         .buffer_unordered(PARALLEL);
     let (mut done, mut failed) = (0, 0);
-    while let Some((url, result)) = results.next().await {
+    while let Some((url, file, result)) = results.next().await {
         done += 1;
         match result {
             Ok(response) => {
@@ -440,9 +449,13 @@ async fn several(
                     Some(markdown) => markdown.to_string(),
                     None => document.to_string(),
                 };
-                let file = dir.join(file_name(url));
-                write_file(&file, content.as_bytes())?;
-                eprintln!("[{done}/{total}] Saved: {}", file.display());
+                match write(file, content.as_bytes()) {
+                    Ok(()) => eprintln!("[{done}/{total}] Saved: {}", file.display()),
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("[{done}/{total}] Error: {url} - {e:#}");
+                    }
+                }
             }
             Err(Failure::Interrupted) => return Err(Failure::Interrupted),
             Err(Failure::Api(e)) => {
@@ -505,7 +518,7 @@ pub fn safe_name(raw: &str) -> String {
 }
 
 /// Read a file of URLs, one per line; blank lines and `#` comments are ignored.
-pub fn urls_file(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
+pub fn urls_file(path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?
         .lines()
