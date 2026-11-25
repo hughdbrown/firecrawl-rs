@@ -1,0 +1,139 @@
+{
+  "cik": "0000320193",
+  "entityType": "operating",
+  "sic": "3571",
+  "sicDescription": "Electronic Computers",
+  "ownerOrg": "06 Technology",
+  "insiderTransactionForOwnerExists": 0,
+  "insiderTransactionForIssuerExists": 1,
+  "name": "Apple Inc.",
+  "tickers": [
+    "AAPL"
+  ],
+  "exchanges": [
+    "Nasdaq"
+  ],
+  "ein": "942404110",
+  "lei": null,
+  "description": "",
+  "website": "",
+  "investorWebsite": "",
+  "category": "Large accelerated filer",
+  "fiscalYearEnd": "0925",
+  "stateOfIncorporation": "CA",
+  "stateOfIncorporationDescription": "CA",
+  "addresses": {
+    "mailing": {
+      "street1": "ONE APPLE PARK WAY",
+      "street2": null,
+      "city": "CUPERTINO",
+      "stateOrCountry": "CA",
+      "zipCode": "95014",
+      "stateOrCountryDescription": "CA",
+      "isForeignLocation": 0,
+      "foreignStateTerritory": null,
+      "country": null,
+      "countryCode": null
+    },
+    "business": {
+      "street1": "ONE APPLE PARK WAY",
+      "street2": null,
+      "city": "CUPERTINO",
+      "stateOrCountry": "CA",
+      "zipCode": "95014",
+      "stateOrCountryDescription": "CA",
+      "isForeignLocation": null,
+      "foreignStateTerritory": null,
+      "country": null,
+      "countryCode": null
+    }
+  },
+  "phone": "(408) 996-1010",
+  "flags": "",
+  "formerNames": [
+    {
+      "name": "APPLE INC",
+      "from": "2007-01-10T05:00:00.000Z",
+      "to": "2019-08-05T04:00:00.000Z"
+    },
+    {
+      "name": "APPLE COMPUTER INC",
+      "from": "1994-01-26T05:00:00.000Z",
+      "to": "2007-01-04T05:00:00.000Z"
+    },
+    {
+      "name": "APPLE COMPUTER INC/ FA",
+      "from": "1997-07-28T04:00:00.000Z",
+      "to": "1997-07-28T04:00:00.000Z"
+    }
+  ],
+  "filings": {
+    "recent": {
+      "accessionNumber": [
+        "0001140361-26-044952",
+        "0001140361-26-044773"
+      ],
+      "filingDate": [
+        "2026-11-19",
+        "2026-11-18"
+      ],
+      "reportDate": [
+        "2026-11-17",
+        "2026-11-16"
+      ],
+      "acceptanceDateTime": [
+        "2026-11-19T23:30:21.000Z",
+        "2026-11-18T23:30:10.000Z"
+      ],
+      "act": [
+        "",
+        ""
+      ],
+      "form": [
+        "4",
+        "4"
+      ],
+      "fileNumber": [
+        "",
+        ""
+      ],
+      "filmNumber": [
+        "",
+        ""
+      ],
+      "items": [
+        "",
+        ""
+      ],
+      "core_type": [
+        "4",
+        "4"
+      ],
+      "size": [
+        4822,
+        8927
+      ],
+      "isXBRL": [
+        0,
+        0
+      ],
+      "isInlineXBRL": [
+        0,
+        0
+      ],
+      "isXBRLNumeric": [
+        0,
+        0
+      ],
+      "primaryDocument": [
+        "xslF345X06/form4.xml",
+        "xslF345X06/form4.xml"
+      ],
+      "primaryDocDescription": [
+        "FORM 4",
+        "FORM 4"
+      ]
+    },
+    "files": []
+  }
+}

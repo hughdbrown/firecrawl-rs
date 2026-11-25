@@ -1960,6 +1960,7 @@ dependencies = [
  "fc-search",
  "fc-store",
  "fc-testkit",
+ "fc-tools",
  "fc-wire",
  "futures",
  "hmac",

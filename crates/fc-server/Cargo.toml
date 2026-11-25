@@ -20,6 +20,7 @@ fc-scrape.workspace = true
 fc-store.workspace = true
 fc-jobs.workspace = true
 fc-index.workspace = true
+fc-tools.workspace = true
 fc-net.workspace = true
 fc-policy.workspace = true
 fc-search.workspace = true

@@ -1,0 +1,14 @@
+{
+  "entities": {
+    "Q42": {
+      "id": "Q42",
+      "type": "item",
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "British science fiction writer and humorist (1952–2001)"
+        }
+      }
+    }
+  }
+}

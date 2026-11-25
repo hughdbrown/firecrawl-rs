@@ -11,6 +11,7 @@ pub mod index;
 pub mod jobs;
 pub mod parse;
 pub mod scrape;
+pub mod tools;
 
 pub use document::{document_to_wire, scrape_response};
 pub use error::{error_body, success_data};
@@ -21,3 +22,4 @@ pub use jobs::{
 };
 pub use parse::parse_parse_options;
 pub use scrape::{WireScrapeOptions, WireScrapeRequest, parse_scrape_request};
+pub use tools::{ToolRequest, parse_tool_request, take_domain_tools};

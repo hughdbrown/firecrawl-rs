@@ -95,10 +95,6 @@ pub struct WireScrapeRequest {
 pub fn parse_scrape_request(body: &Value) -> FcResult<ScrapeRequest> {
     let wire: WireScrapeRequest = serde_json::from_value(body.clone())
         .map_err(|e| FcError::bad_request(format!("Bad Request: {e}")))?;
-    // Alexandria provider calls need no `url`; report the unbuilt feature, not a missing URL.
-    if wire.options.alexandria.is_some() {
-        return Err(FcError::not_implemented("alexandria"));
-    }
     let url = parse_target_url(wire.url.as_deref())?;
     let options = wire.options.into_domain()?;
     Ok(ScrapeRequest { url, options })
@@ -136,11 +132,20 @@ impl WireScrapeOptions {
     /// Validate and translate into domain options.
     pub fn into_domain(self) -> FcResult<ScrapeOptions> {
         let mut o = ScrapeOptions::default();
+        // The server answers these two on `POST /v2/scrape` before options are parsed.
+        for (field, set) in [
+            ("alexandria", self.alexandria.is_some()),
+            ("domainTools", self.domain_tools == Some(true)),
+        ] {
+            if set {
+                return Err(FcError::bad_request(format!(
+                    "{field} is only available at the top level of POST /v2/scrape"
+                )));
+            }
+        }
         for (field, set) in [
             ("threatProtection", self.threat_protection.is_some()),
-            ("alexandria", self.alexandria.is_some()),
             ("auditMetadata", self.audit_metadata.is_some()),
-            ("domainTools", self.domain_tools == Some(true)),
         ] {
             if set {
                 return Err(FcError::not_implemented(field));

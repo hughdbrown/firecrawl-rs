@@ -341,7 +341,6 @@ async fn commands_without_an_endpoint_say_so() {
             "--rating",
             "good",
         ],
-        &["scrape", "npm/package"],
     ] {
         let output = home.run(Some(&config), args).await;
         assert_eq!(output.status.code(), Some(1), "{args:?}");

@@ -8,6 +8,7 @@ use fc_core::jobs::{
     SearchSource, SitemapMode, Webhook,
 };
 use fc_core::scrape::{Location, ScrapeOptions};
+use fc_core::tools::{ToolDetail, ToolsWanted};
 use fc_core::{ErrorCode, FcError, FcResult};
 use serde::Deserialize;
 use serde_json::Value;
@@ -312,7 +313,7 @@ struct WireSearch {
     #[serde(rename = "threatProtection")]
     threat_protection: Option<Value>,
     #[serde(rename = "toolDetail")]
-    tool_detail: Option<Value>,
+    tool_detail: Option<String>,
 }
 
 /// Scraping is requested by a `scrapeOptions` object with content: the default is `{}`, and
@@ -364,11 +365,7 @@ fn search_retention(values: &[String]) -> FcResult<SearchRetention> {
 /// Parse `POST /v2/search`.
 pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
     let w: WireSearch = decode(body)?;
-    reject_unbuilt(&[
-        ("domainTools", w.domain_tools == Some(true)),
-        ("threatProtection", w.threat_protection.is_some()),
-        ("toolDetail", w.tool_detail.is_some()),
-    ])?;
+    reject_unbuilt(&[("threatProtection", w.threat_protection.is_some())])?;
     let query = w
         .query
         .filter(|q| !q.trim().is_empty())
@@ -381,6 +378,8 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         return Err(FcError::bad_request("limit must be between 1 and 100"));
     }
     let mut sources = Vec::new();
+    // The `alexandria` source returns tools (`data.tools`), not results.
+    let (mut semantic, mut skills) = (false, false);
     for value in w.sources.unwrap_or_default() {
         let (kind, map) = match &value {
             Value::String(s) => (s.as_str(), None),
@@ -404,7 +403,13 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
             "news" => SearchSource::News,
             "images" => SearchSource::Images,
             "alexandria" | "exchange" => {
-                return Err(FcError::not_implemented(&format!("sources.{kind}")));
+                semantic = true;
+                continue;
+            }
+            // Not in the pinned OpenAPI document; the pinned SDKs send it.
+            "skills" => {
+                skills = true;
+                continue;
             }
             other => return Err(FcError::bad_request(format!("unknown source `{other}`"))),
         };
@@ -417,7 +422,7 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         }
         sources.push(source);
     }
-    if sources.is_empty() {
+    if sources.is_empty() && !semantic && !skills {
         sources.push(SearchSource::Web {
             tbs: None,
             location: None,
@@ -480,6 +485,20 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
     if w.timeout == Some(0) {
         return Err(FcError::bad_request("timeout must be positive"));
     }
+    let detail = match w.tool_detail.as_deref() {
+        None => ToolDetail::Compact,
+        Some(d) => ToolDetail::parse(d).ok_or_else(|| {
+            FcError::bad_request("toolDetail must be `compact`, `summary` or `full`")
+        })?,
+    };
+    // Domain matching is on with the `alexandria` source unless turned off.
+    let domain = w.domain_tools.unwrap_or(semantic);
+    let tools = (semantic || domain || skills).then_some(ToolsWanted {
+        semantic,
+        domain,
+        skills,
+        detail,
+    });
     Ok(SearchRequest {
         query,
         limit: usize::try_from(limit).unwrap_or(10),
@@ -496,6 +515,7 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
         highlights: w.highlights.unwrap_or(true),
         scrape_options,
         retention,
+        tools,
     })
 }
 
@@ -685,8 +705,6 @@ mod tests {
             s.categories,
             vec!["pdf".to_string(), "research".to_string()]
         );
-        let ex = parse_search_request(&json!({"query": "q", "sources": [{"type": "exchange"}]}));
-        assert_eq!(ex.unwrap_err().code, ErrorCode::FeatureNotImplemented);
     }
 
     #[test]
@@ -773,12 +791,48 @@ mod tests {
     }
 
     #[test]
-    fn search_tool_detail_is_rejected_as_unbuilt() {
-        // `toolDetail` (data.tools detail level) is known but unbuilt (M10); naming it must
-        // fail closed, never parse Ok with the option silently dropped (PROMPT.md §2.15.2).
-        let err = parse_search_request(&json!({"query": "q", "toolDetail": "full"})).unwrap_err();
-        assert_eq!(err.code, ErrorCode::FeatureNotImplemented);
-        assert!(err.message.contains("toolDetail"));
+    fn search_tool_discovery() {
+        let tools = |body: Value| parse_search_request(&body).map(|r| (r.sources.len(), r.tools));
+        let wanted = |semantic, domain, detail| {
+            Some(ToolsWanted {
+                semantic,
+                domain,
+                skills: false,
+                detail,
+            })
+        };
+        assert_eq!(tools(json!({"query": "q"})).unwrap(), (1, None));
+        // The source alone searches nothing else, and domain matching comes with it.
+        assert_eq!(
+            tools(json!({"query": "q", "sources": ["alexandria"]})).unwrap(),
+            (0, wanted(true, true, ToolDetail::Compact))
+        );
+        assert_eq!(
+            tools(
+                json!({"query": "q", "sources": [{"type": "alexandria"}, "web"],
+                "domainTools": false, "toolDetail": "full"})
+            )
+            .unwrap(),
+            (1, wanted(true, false, ToolDetail::Full))
+        );
+        assert_eq!(
+            tools(json!({"query": "q", "domainTools": true, "toolDetail": "summary"})).unwrap(),
+            (1, wanted(false, true, ToolDetail::Summary))
+        );
+        let skills = tools(json!({"query": "q", "sources": ["skills"]})).unwrap();
+        assert_eq!(skills.0, 0);
+        assert!(
+            skills
+                .1
+                .is_some_and(|t| t.skills && !t.semantic && !t.domain)
+        );
+        // A detail level without discovery asks for nothing.
+        assert_eq!(
+            tools(json!({"query": "q", "toolDetail": "full"})).unwrap(),
+            (1, None)
+        );
+        let err = tools(json!({"query": "q", "toolDetail": "all"})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
     }
 
     #[test]

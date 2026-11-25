@@ -120,6 +120,8 @@ pub struct SearchRequest {
     /// `None` when no scraping was requested.
     pub scrape_options: Option<ScrapeOptions>,
     pub retention: SearchRetention,
+    /// Tool discovery (`alexandria` source, `domainTools`); `sources` may then be empty.
+    pub tools: Option<crate::tools::ToolsWanted>,
 }
 
 /// `POST /v2/extract`.

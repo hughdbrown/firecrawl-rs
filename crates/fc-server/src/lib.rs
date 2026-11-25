@@ -16,6 +16,7 @@ mod metrics;
 mod parse;
 mod ratelimit;
 mod search;
+mod tools;
 mod web_search;
 
 use std::sync::Arc;
@@ -68,6 +69,8 @@ pub struct AppState {
     pub uploads: Uploads,
     /// Research, protein, developer and gov indexes.
     pub indexes: fc_index::Indexes,
+    /// The Alexandria-compatible tool registry.
+    pub tools: fc_tools::Tools,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -123,6 +126,7 @@ impl AppState {
         );
         Self {
             mapper,
+            tools: fc_tools::Tools::new(&config, Arc::new(store.clone()), clock.clone()),
             indexes,
             past_urls,
             scraper,
@@ -293,15 +297,25 @@ fn parse_json(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
 async fn scrape(
     State(state): State<AppState>,
     Extension(principal): Extension<PrincipalId>,
+    headers: axum::http::HeaderMap,
     body: Result<Bytes, BytesRejection>,
-) -> Result<axum::Json<Value>, ApiError> {
-    let request = fc_wire::parse_scrape_request(&parse_json(body)?)?;
+) -> Result<Response, ApiError> {
+    let mut body = parse_json(body)?;
+    if body.get("alexandria").is_some() {
+        return tools::run(&state, &principal, &headers, &body).await;
+    }
+    let domain_tools = tools::scrape_tools(&state, &mut body)?;
+    let request = fc_wire::parse_scrape_request(&body)?;
     let zdr = request.options.zero_data_retention;
     let doc = state
         .scraper
         .scrape_as(&request, &principal, &state.shutdown)
         .await?;
-    let wire = fc_wire::document_to_wire(&doc);
+    let mut wire = fc_wire::document_to_wire(&doc);
+    if let Some(detail) = domain_tools {
+        let urls = [doc.metadata.url.clone()];
+        wire["tools"] = json!(state.tools.discover(None, &urls, 100, detail));
+    }
     let id = doc
         .metadata
         .scrape_id
@@ -334,7 +348,7 @@ async fn scrape(
             )
             .await?;
     }
-    Ok(axum::Json(json!({ "success": true, "data": wire })))
+    Ok(axum::Json(json!({ "success": true, "data": wire })).into_response())
 }
 
 async fn scrape_status(

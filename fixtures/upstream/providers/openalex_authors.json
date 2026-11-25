@@ -1,0 +1,53 @@
+{
+  "meta": {
+    "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+    "count": 108586,
+    "db_response_time_ms": 60,
+    "page": 1,
+    "per_page": 2,
+    "groups_count": null,
+    "x_query": {
+      "oql": "get authors where text has smith",
+      "x_new_oql": "get authors where text has smith",
+      "oqo": {
+        "get_rows": "authors",
+        "filter_rows": [
+          {
+            "column_id": "text.search",
+            "value": "smith",
+            "operator": "has"
+          }
+        ]
+      },
+      "url": "/authors?filter=text.search:smith&per_page=2",
+      "order": "best matches first",
+      "order_default": true
+    },
+    "cost_usd": 0.001
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/A5013184354",
+      "display_name": "George Davey Smith",
+      "works_count": 3479,
+      "cited_by_count": 470045,
+      "affiliations": [
+        {
+          "institution": {
+            "id": "https://openalex.org/I101527212",
+            "ror": "https://ror.org/0417ye583",
+            "display_name": "Statens Serum Institut",
+            "country_code": "DK",
+            "type": "facility",
+            "lineage": [
+              "https://openalex.org/I101527212"
+            ]
+          },
+          "years": [
+            2018
+          ]
+        }
+      ]
+    }
+  ]
+}

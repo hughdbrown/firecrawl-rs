@@ -96,7 +96,15 @@ type Parser = fn(&Value) -> fc_core::FcResult<()>;
 
 fn parser_for(method: &str, path: &str) -> Option<Parser> {
     Some(match (method, path) {
-        ("post", "/scrape") => |v| fc_wire::parse_scrape_request(v).map(|_| ()),
+        // As the server does: provider calls and `domainTools` are taken first.
+        ("post", "/scrape") => |v| {
+            if v.get("alexandria").is_some() {
+                return fc_wire::parse_tool_request(v).map(|_| ());
+            }
+            let mut body = v.clone();
+            fc_wire::take_domain_tools(&mut body)?;
+            fc_wire::parse_scrape_request(&body).map(|_| ())
+        },
         ("post", "/crawl") => |v| fc_wire::parse_crawl_request(v).map(|_| ()),
         ("post", "/map") => |v| fc_wire::parse_map_request(v).map(|_| ()),
         ("post", "/batch/scrape") => |v| fc_wire::parse_batch_scrape_request(v).map(|_| ()),

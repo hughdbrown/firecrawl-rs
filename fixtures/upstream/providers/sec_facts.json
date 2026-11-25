@@ -1,0 +1,35 @@
+{
+  "cik": 320193,
+  "entityName": "Apple Inc.",
+  "facts": {
+    "dei": {
+      "EntityCommonStockSharesOutstanding": {
+        "label": "Entity Common Stock, Shares Outstanding",
+        "description": "Indicate number of shares or other units outstanding of each of registrant's classes of capital or common stock or other ownership interests, if and as stated on cover of related periodic report. Where multiple classes or units exist define each class/interest by adding class of stock items such as Common Class A [Member], Common Class B [Member] or Partnership Interest [Member] onto the Instrument [Domain] of the Entity Listings, Instrument.",
+        "units": {
+          "shares": [
+            {
+              "end": "2009-06-27",
+              "val": 895816758,
+              "accn": "0001193125-09-153165",
+              "fy": 2009,
+              "fp": "Q3",
+              "form": "10-Q",
+              "filed": "2009-07-22",
+              "frame": "CY2009Q2I"
+            },
+            {
+              "end": "2009-10-16",
+              "val": 900678473,
+              "accn": "0001193125-09-214859",
+              "fy": 2009,
+              "fp": "FY",
+              "form": "10-K",
+              "filed": "2009-10-27"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

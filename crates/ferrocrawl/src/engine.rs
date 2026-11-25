@@ -90,6 +90,9 @@ impl Engine {
                         if store.purge_expired_search(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
                             tracing::warn!("search retention sweep failed");
                         }
+                        if store.purge_expired_tool_requests(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
+                            tracing::warn!("request ID retention sweep failed");
+                        }
                         if store.purge_expired_jobs(fc_core::Clock::now_utc(&fc_core::SystemClock)).await.is_err() {
                             tracing::warn!("job retention sweep failed");
                         }

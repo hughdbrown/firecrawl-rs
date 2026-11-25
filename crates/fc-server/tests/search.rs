@@ -426,19 +426,9 @@ async fn invalid_requests_are_rejected_before_any_provider_is_asked() {
             "BAD_REQUEST",
         ),
         (
-            json!({"query": "q", "sources": ["alexandria"]}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
-        ),
-        (
-            json!({"query": "q", "domainTools": true}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
-        ),
-        (
-            json!({"query": "q", "toolDetail": "full"}),
-            501,
-            "FEATURE_NOT_IMPLEMENTED",
+            json!({"query": "q", "toolDetail": "all"}),
+            400,
+            "BAD_REQUEST",
         ),
         (
             json!({"query": "q", "threatProtection": {"mode": "normal"}}),

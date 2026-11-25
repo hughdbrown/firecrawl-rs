@@ -1,0 +1,59 @@
+{
+  "searchinfo": {
+    "search": "rust"
+  },
+  "search": [
+    {
+      "id": "Q575650",
+      "title": "Q575650",
+      "pageid": 541401,
+      "concepturi": "http://www.wikidata.org/entity/Q575650",
+      "repository": "wikidata",
+      "url": "//www.wikidata.org/wiki/Q575650",
+      "display": {
+        "label": {
+          "value": "Rust",
+          "language": "en"
+        },
+        "description": {
+          "value": "memory-safe programming language without garbage collection",
+          "language": "en"
+        }
+      },
+      "label": "Rust",
+      "description": "memory-safe programming language without garbage collection",
+      "match": {
+        "type": "label",
+        "language": "en",
+        "text": "Rust"
+      }
+    },
+    {
+      "id": "Q37093688",
+      "title": "Q37093688",
+      "pageid": 38472935,
+      "concepturi": "http://www.wikidata.org/entity/Q37093688",
+      "repository": "wikidata",
+      "url": "//www.wikidata.org/wiki/Q37093688",
+      "display": {
+        "label": {
+          "value": "Rust",
+          "language": "en"
+        },
+        "description": {
+          "value": "family name",
+          "language": "en"
+        }
+      },
+      "label": "Rust",
+      "description": "family name",
+      "match": {
+        "type": "label",
+        "language": "en",
+        "text": "Rust"
+      }
+    }
+  ],
+  "search-continue": 2,
+  "success": 1
+}

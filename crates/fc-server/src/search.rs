@@ -727,10 +727,32 @@ async fn search(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<axum::Json<Value>, ApiError> {
     let request = fc_wire::parse_search_request(&parse_json(body)?)?;
-    let outcome = state
-        .search
-        .run(&principal, &request, &state.shutdown)
-        .await?;
+    if request.tools.is_some() {
+        crate::tools::allowed(&state, request.retention == SearchRetention::Zero)?;
+    }
+    // Only the `alexandria` source: tools, and nothing is searched.
+    let mut outcome = if request.sources.is_empty() {
+        SearchOutcome {
+            id: JobId::new(),
+            data: Map::new(),
+            warnings: Vec::new(),
+            credits_used: 0,
+        }
+    } else {
+        state
+            .search
+            .run(&principal, &request, &state.shutdown)
+            .await?
+    };
+    if let Some(tools) = crate::tools::search_tools(&state, &request, &outcome.data) {
+        outcome.data.insert("tools".into(), tools);
+    }
+    if request.tools.is_some_and(|t| t.skills) {
+        let cards = state
+            .tools
+            .skills(&principal, &request.query, request.limit);
+        outcome.data.insert("skills".into(), json!(cards.await));
+    }
     Ok(axum::Json(outcome.to_json()))
 }
 
