@@ -87,7 +87,7 @@ requires an API key: the app stores only hashes of keys, so copy the command and
 ### Settings
 
 A window edits the configuration file: server, security, fetching, language model, search,
-specialized indexes, tools, storage, webhooks, logging, and API keys.
+specialized indexes, tools, browser sessions, storage, webhooks, logging, and API keys.
 
 - Only changed keys are rewritten. Comments, order and formatting stay.
 - Nothing is saved unless the result parses and passes validation. A file that doesn't parse is

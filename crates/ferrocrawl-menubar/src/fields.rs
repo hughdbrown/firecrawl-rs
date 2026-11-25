@@ -297,6 +297,50 @@ pub const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        title: "Browser sessions",
+        fields: &[
+            field(
+                "interact.resume_ttl_secs",
+                Kind::Number {
+                    min: 0,
+                    max: 86_400,
+                },
+                "Keep scraped pages open",
+                "Seconds a page stays open for interact after a browser scrape. 0 closes it at once; its cookies are kept either way.",
+            ),
+            field(
+                "interact.max_sessions",
+                Kind::Number { min: 1, max: 100 },
+                "Open sessions",
+                "At the same time.",
+            ),
+            field(
+                "interact.session_ttl_secs",
+                Kind::Number {
+                    min: 1,
+                    max: 86_400,
+                },
+                "Session length",
+                "Seconds, for sessions that continue a scrape.",
+            ),
+            field(
+                "interact.activity_ttl_secs",
+                Kind::Number {
+                    min: 1,
+                    max: 86_400,
+                },
+                "Idle limit",
+                "Seconds without use before a session ends.",
+            ),
+            field(
+                "interact.sandbox_memory",
+                Kind::Text,
+                "Sandbox memory",
+                "For code a session runs, such as 512m or 2g.",
+            ),
+        ],
+    },
+    Group {
         title: "Storage",
         fields: &[
             hours("storage.job_retention_hours", "Keep job results"),
