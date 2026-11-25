@@ -8,7 +8,7 @@ use fc_core::jobs::{
     SearchSource, SitemapMode, Webhook,
 };
 use fc_core::scrape::{Location, ScrapeOptions};
-use fc_core::{FcError, FcResult};
+use fc_core::{ErrorCode, FcError, FcResult};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -434,7 +434,8 @@ pub fn parse_search_request(body: &Value) -> FcResult<SearchRequest> {
             _ => String::new(),
         };
         if name == "github" {
-            return Err(FcError::bad_request(
+            return Err(FcError::new(
+                ErrorCode::CategoryRemoved,
                 "the `github` category was removed; use `developer`, or includeDomains: [\"github.com\"]",
             ));
         }
@@ -696,7 +697,6 @@ mod tests {
             json!({"query": "q", "limit": 101}),
             json!({"query": "q", "timeout": 0}),
             json!({"query": "q", "country": "USA"}),
-            json!({"query": "q", "categories": ["github"]}),
             json!({"query": "q", "categories": ["developer"], "sources": ["news"]}),
             json!({"query": "q", "sources": ["web", {"type": "web", "tbs": "qdr:d"}]}),
             json!({"query": "q", "sources": ["videos"]}),
@@ -704,6 +704,10 @@ mod tests {
         ] {
             let err = parse_search_request(&body).unwrap_err();
             assert_eq!(err.code, ErrorCode::BadRequest, "{body}");
+        }
+        for categories in [json!(["github"]), json!([{"type": "github"}])] {
+            let err = parse_search_request(&json!({"query": "q", "categories": categories}));
+            assert_eq!(err.unwrap_err().code, ErrorCode::CategoryRemoved);
         }
         let ok = parse_search_request(&json!({"query": "é".repeat(500), "country": "de",
             "categories": ["pdf", "pdf"]}))

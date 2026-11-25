@@ -413,7 +413,7 @@ async fn invalid_requests_are_rejected_before_any_provider_is_asked() {
         (
             json!({"query": "q", "categories": ["github"]}),
             400,
-            "BAD_REQUEST",
+            "CATEGORY_REMOVED",
         ),
         (
             json!({"query": "q", "scrapeOptions": {"formats": ["changeTracking", "markdown"]}}),

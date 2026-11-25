@@ -14,6 +14,8 @@ pub enum ErrorCode {
     BadRequest,
     /// 400: the `url` is missing, malformed or uses an unsupported scheme.
     InvalidUrl,
+    /// 400: the search category no longer exists (`github`).
+    CategoryRemoved,
     /// 401: API key missing, malformed or unknown.
     Unauthorized,
     /// 403: the key may not use this endpoint or feature.
@@ -70,7 +72,7 @@ impl ErrorCode {
     pub fn http_status(self) -> u16 {
         use ErrorCode::*;
         match self {
-            BadRequest | InvalidUrl => 400,
+            BadRequest | InvalidUrl | CategoryRemoved => 400,
             Unauthorized => 401,
             Forbidden
             | PromptInjectionDetected
@@ -100,6 +102,7 @@ impl ErrorCode {
         match self {
             BadRequest => "BAD_REQUEST",
             InvalidUrl => "INVALID_URL",
+            CategoryRemoved => "CATEGORY_REMOVED",
             Unauthorized => "UNAUTHORIZED",
             Forbidden => "FORBIDDEN",
             PromptInjectionDetected => "SCRAPE_PROMPT_INJECTION_DETECTED",
