@@ -40,14 +40,12 @@ the rewritten `2e1e3c0`:
 git rebase --onto 97b78ed 2e1e3c0 <branch>
 ```
 
-Tried on 2026-11-24 without building: clean for all except wt-mcp, which conflicts in
-`crates/fc-store/tests/work.rs`. Merging onto the tip may conflict further. A rebased branch must
+Tried on 2026-11-24: clean for all the branches below. Merging onto the tip may conflict further. A rebased branch must
 pass `active` to `Store::claim_job_limited` and `fail_exhausted_jobs`, and must add its schema to the
 one list in `Store::init`.
 
 | Branch | Slice | CONFLICTS IDs |
 |---|---|---|
-| wt-mcp | M20: native MCP server, CLI parity, per-user data directory, splits `serve()` into engine.rs | C-090..099 |
 | wt-menubar | `ferrocrawl service`, native `just deploy`, macOS menu bar app | C-100..104 |
 | wt-llmwire | M11 wiring: LLM formats, extract, crawl prompt, params-preview | C-040..049 |
 | wt-docs | M7 wiring, `/v2/parse`, M17 audio and video | C-050..059 |
@@ -77,7 +75,7 @@ An earlier merge commit claimed otherwise. Its `feedback` table no longer clashe
 
 ## Recommended order
 
-1. **wt-mcp, then wt-menubar.** They deliver the user's goal most directly.
+1. **wt-menubar.** wt-mcp is merged.
 2. wt-llmwire, then wt-docs, wt-index, wt-interact, wt-monitor.
 3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
 
@@ -88,15 +86,15 @@ migration table, the MCP tool list), STATUS and API_COMPAT.
 
 ## Merge hazards
 
-- wt-mcp moves server construction into `Engine::build` and loops into `Engine::spawn_background`.
-  Anything a slice wires into `serve()` must move there, or MCP and the CLI won't have it.
+- Services are built in `Engine::build` and loops start in `Engine::spawn_jobs` and `spawn_sweeper`
+  (crates/ferrocrawl/src/engine.rs). Anything a slice wires into `serve()` must move there, or MCP and
+  the CLI won't have it.
 - `mcp` may run beside a server on one database: container sweeping must never touch another live
   process, and two monitor schedulers must never run a check twice.
-- wt-mcp and wt-menubar must agree on one macOS data directory.
+- wt-menubar must use the data directory of `config::user_data_dir`.
 - Search defines a `SpecializedSearch` trait that wt-index should implement.
 - Search uses the table `search_feedback` and wt-monitor uses `feedback`, so the tables don't clash.
   Both define `Store::put_feedback`: rename one.
-- Search leaves two wiring lines and one purge call in `serve()`; move them into wt-mcp's engine.
 - Search + wt-llmwire (reported by the search agent, branches never run together): connect extract's
   web search with a `WebSearch` adapter over
   `state.search.engine().search(&EngineQuery::web(query, limit), &cancel)` that collects hit URLs, set

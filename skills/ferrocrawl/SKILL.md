@@ -32,12 +32,10 @@ page) and `data.warning`.
 
 ## Research a site
 
-`map` keeps a URL history in `./data` by default. Point it elsewhere so that it doesn't write into
-the user's project:
-
 ```bash
-export FERROCRAWL_STORAGE__DATABASE_URL="sqlite://$HOME/.cache/ferrocrawl/ferrocrawl.db"
 ferrocrawl map <url> --search <term> --limit 50         # one URL per line
+ferrocrawl search "<query>" --limit 5                   # needs a SearXNG server
+ferrocrawl crawl <url> --limit 20 -o site.json          # every page, as one job
 ```
 
 1. Map the site, filtering with `--search`.

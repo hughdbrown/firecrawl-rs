@@ -55,11 +55,12 @@ It also provides:
 | Screenshots, actions, JavaScript rendering, branding, profiles | Works, needs Docker (see [Install](#3-add-the-browser-engine-optional)) |
 | `GET /v2/files/{id}` (signed artifact downloads) | Works |
 | Health and metrics: `/livez`, `/readyz`, `/health`, `/metrics` (admin port) | Works |
-| `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works over REST and the SDKs (no CLI command yet; crawl `prompt` needs the LLM) |
+| `/v2/crawl`, `/v2/batch/scrape`: start, status, errors, cancel, active, webhooks | Works (crawl `prompt` needs the LLM) |
 | `json`, `summary`, `question`, `product`, `menu` formats; extract | Not yet |
 | PDF, Office and image parsing; audio and video | Not yet |
 | Interact, agent, monitors | Not yet |
-| Research, developer and government indexes; native MCP server; `/v1/*` | Not yet |
+| MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
+| Research, developer and government indexes; `/v1/*` | Not yet |
 | Docker Compose deployment (`just deploy`, `just up`) | Not yet |
 
 [docs/PARITY.md](docs/PARITY.md) has the status of every endpoint, field and enum value.
@@ -177,8 +178,7 @@ ferrocrawl map https://example.com --limit 100                 # one URL per lin
 ferrocrawl map https://example.com --search docs --json
 ```
 
-`map` remembers URLs in the configured database, which by default is `./data/ferrocrawl.db` under
-the current directory.
+`map` remembers URLs in the configured database, which by default is in `~/.local/share/ferrocrawl`.
 
 The exit code is 0 on success and 1 on failure. Errors go to stderr as `error [CODE]: message`,
 or to stdout as JSON with `--json`.
@@ -317,7 +317,7 @@ Tested client versions: `firecrawl-py` 4.57.0, `@mendable/firecrawl-js` 4.54.0, 
 | Your agent | Use |
 |---|---|
 | Runs shell commands (Claude Code, Codex, OpenCode and so on) | [The CLI](#option-1-the-cli). Simplest; no server |
-| Supports MCP | [The official Firecrawl MCP server](#option-2-mcp), pointed at ferrocrawl |
+| Supports MCP | [`ferrocrawl mcp`](#option-2-mcp). No server or Node.js |
 | Is code you wrote | [A tool over REST](#option-3-your-own-tool), or a Firecrawl SDK |
 
 ### Option 1: the CLI
@@ -341,8 +341,7 @@ The agent then loads it when a task needs a web page, or when you type `/ferrocr
 - Read a page as Markdown: `ferrocrawl scrape <url>`
 - Get structured output: `ferrocrawl scrape <url> -f markdown -f links --json`
 - List a site's URLs before reading: `ferrocrawl map <url> --limit 50`; filter with `--search <term>`
-- Before mapping, `export FERROCRAWL_STORAGE__DATABASE_URL="sqlite://$HOME/.cache/ferrocrawl/ferrocrawl.db"`;
-  otherwise `map` creates `./data` in the current directory.
+- Search the web: `ferrocrawl search "<query>"` (needs SearXNG)
 - Save long pages with `-o <file>` and read the parts you need.
 - Exit code 1 means failure, and the error code is in brackets. ROBOTS_BLOCKED, URL_BLOCKED and
   FEATURE_NOT_IMPLEMENTED are final: do not retry them or work around them.
@@ -351,16 +350,13 @@ The agent then loads it when a task needs a web page, or when you type `/ferrocr
 
 ### Option 2: MCP
 
-ferrocrawl's own MCP server isn't built yet. The official Firecrawl MCP server works against it
-(Node.js required). Start `ferrocrawl serve`, then register it.
+`ferrocrawl mcp` is an MCP server that runs the API in its own process. It offers the same tools as
+the official Firecrawl MCP server, for the endpoints that work today.
 
 Claude Code:
 
 ```bash
-claude mcp add ferrocrawl \
-  -e FIRECRAWL_API_URL=http://127.0.0.1:3002 \
-  -e FIRECRAWL_API_KEY=fc-local \
-  -- npx -y firecrawl-mcp@3.41.0
+claude mcp add ferrocrawl -- ferrocrawl mcp
 ```
 
 Clients configured with JSON (Claude Desktop, Cursor and others):
@@ -368,17 +364,13 @@ Clients configured with JSON (Claude Desktop, Cursor and others):
 ```json
 {
   "mcpServers": {
-    "ferrocrawl": {
-      "command": "npx",
-      "args": ["-y", "firecrawl-mcp@3.41.0"],
-      "env": {
-        "FIRECRAWL_API_URL": "http://127.0.0.1:3002",
-        "FIRECRAWL_API_KEY": "fc-local"
-      }
-    }
+    "ferrocrawl": { "command": "ferrocrawl", "args": ["mcp"] }
   }
 }
 ```
+
+The official server also works, with `ferrocrawl serve` running: set
+`FIRECRAWL_API_URL=http://127.0.0.1:3002` for `npx -y firecrawl-mcp@3.41.0`.
 
 It advertises all of Firecrawl's tools, but only **`firecrawl_scrape`**, **`firecrawl_map`**,
 **`firecrawl_crawl`** and **`firecrawl_check_crawl_status`** are backed today. Calls to endpoints that aren't built come back as tool errors saying so. If your
@@ -479,7 +471,7 @@ FERROCRAWL_SERVER__BIND=127.0.0.1:4000 ferrocrawl serve
 | `browser.pool_size` | `4` | Browser slots |
 | `search.searxng_url` | `http://localhost:8888` | Your SearXNG server |
 | `search.fallback`, `search.map_supplement` | `none`, `false` | Send queries to DuckDuckGo, and mapped hosts to the search provider |
-| `storage.database_url`, `storage.blob_dir` | under `./data` | Where results are kept |
+| `storage.database_url`, `storage.blob_dir` | under `./data` for `serve` with a `ferrocrawl.toml`, otherwise `~/.local/share/ferrocrawl` | Where results are kept |
 | `storage.job_retention_hours` | `24` | How long results stay retrievable |
 | `storage.webhook_secret` | none (unsigned) | Signs webhook deliveries |
 | `storage.signing_secret` | random per start | Set it so file URLs survive a restart |

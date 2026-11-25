@@ -11,7 +11,7 @@
 | 5. Search + LLM features | M10, M11 | M10 search merged (2026-11-24); LLM library integrated, API wiring pending |
 | 6. Documents, parse, media | M7, M17 | M7 library integrated (2026-11-23); API/CLI wiring next |
 | 7. Interact, agent, monitors | M12–M14 | not started |
-| 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | not started |
+| 8. Indexes, tools, team, v1, MCP, CLI | M15, M16, M18–M20 | M20 merged (2026-11-24); the rest in unmerged branches |
 | 9. Packaging, compat proof, hardening → v1.0 | M21, M22 | not started |
 
 ## Phase 1: what was delivered
@@ -503,3 +503,9 @@ see `docs/features/search.md`. The DuckDuckGo fallback and map supplementation a
 
 The history from `5c6a88e` was rewritten so that each review fix sits in the commit that introduced
 the defect. The counts in earlier checkpoints are those measured at the time.
+
+### Phase 8 checkpoint: MCP server and CLI (M20, 2026-11-24)
+
+`ferrocrawl mcp` (stdio and streamable HTTP) and the CLI are merged; see `docs/features/mcp.md`. Service
+assembly moved from `serve()` to `Engine`. Client commands no longer read `./ferrocrawl.toml` and keep
+their data in the per-user directory.
