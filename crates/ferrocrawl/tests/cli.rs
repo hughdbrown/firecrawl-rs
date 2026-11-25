@@ -28,7 +28,9 @@ async fn fixture() -> FixtureServer {
 fn ferrocrawl() -> Command {
     let mut cmd = Command::cargo_bin("ferrocrawl").unwrap();
     // Keep the host environment from leaking config into the test.
-    cmd.env_remove("FERROCRAWL_CONFIG");
+    cmd.env_remove("FERROCRAWL_CONFIG")
+        .env("XDG_DATA_HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"));
     cmd
 }
 

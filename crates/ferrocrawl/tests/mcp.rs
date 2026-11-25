@@ -1,0 +1,341 @@
+//! `ferrocrawl mcp` and the client commands end to end, through the real binary.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration-test helpers fail the test on setup errors"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::time::Duration;
+
+use axum::Router;
+use axum::response::Html;
+use axum::routing::get;
+use fc_testkit::{FixtureServer, write_test_config};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+const PAGE: &str = "<html><head><title>Ferrets</title></head><body><main><h1>Ferrets</h1>\
+<p>Ferrets enjoy tunnels.</p><a href=\"/a/next\">Next</a></main></body></html>";
+
+async fn site() -> FixtureServer {
+    let page = || async { Html(PAGE) };
+    FixtureServer::start(
+        Router::new()
+            .route("/a", get(page))
+            .route("/a/next", get(page)),
+    )
+    .await
+}
+
+/// A fresh home, so a test sees neither the developer's configuration nor their data.
+struct Home(tempfile::TempDir);
+
+impl Home {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn config(&self, site: &FixtureServer) -> PathBuf {
+        write_test_config(self.0.path(), &[site.port()])
+    }
+
+    fn command(&self, config: Option<&Path>, args: &[&str]) -> Command {
+        let mut command = Command::new(assert_cmd::cargo::cargo_bin("ferrocrawl"));
+        command
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.0.path())
+            .current_dir(self.0.path())
+            .kill_on_drop(true);
+        if let Some(config) = config {
+            command.arg("--config").arg(config);
+        }
+        command.args(args);
+        command
+    }
+
+    async fn run(&self, config: Option<&Path>, args: &[&str]) -> Output {
+        let output = self.command(config, args).stdin(Stdio::null()).output();
+        tokio::time::timeout(Duration::from_secs(60), output)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+struct Mcp {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: Lines<BufReader<ChildStdout>>,
+}
+
+impl Mcp {
+    async fn start(home: &Home, config: &Path, extra: &[&str]) -> Self {
+        let mut child = home
+            .command(Some(config), &[&["mcp"], extra].concat())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut mcp = Self {
+            stdin: child.stdin.take(),
+            lines: BufReader::new(child.stdout.take().unwrap()).lines(),
+            child,
+        };
+        let hello = mcp
+            .call(
+                1,
+                "initialize",
+                json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "0"}}),
+            )
+            .await;
+        assert_eq!(hello["result"]["protocolVersion"], "2025-06-18", "{hello}");
+        mcp.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .await;
+        mcp
+    }
+
+    async fn send(&mut self, message: &Value) {
+        let stdin = self.stdin.as_mut().unwrap();
+        stdin
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+        stdin.flush().await.unwrap();
+    }
+
+    /// Every line on stdout must be a JSON-RPC message.
+    async fn call(&mut self, id: u64, method: &str, params: Value) -> Value {
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await;
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(60), self.lines.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap_or_else(|| panic!("the server closed stdout"));
+            let message: Value = serde_json::from_str(&line).unwrap_or_else(|_| panic!("{line}"));
+            assert_eq!(message["jsonrpc"], "2.0");
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+
+    async fn tool(&mut self, id: u64, name: &str, arguments: Value) -> Value {
+        self.call(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        )
+        .await
+    }
+}
+
+fn names(listed: &Value) -> Vec<String> {
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    tools
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_session_lists_tools_scrapes_maps_and_crawls() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let mut mcp = Mcp::start(&home, &config, &[]).await;
+
+    let listed = names(&mcp.call(2, "tools/list", json!({})).await);
+    for served in [
+        "firecrawl_scrape",
+        "firecrawl_map",
+        "firecrawl_crawl",
+        "firecrawl_search",
+    ] {
+        assert!(listed.iter().any(|n| n == served), "{served} {listed:?}");
+    }
+    // A tool whose endpoint this build does not serve is not offered.
+    assert!(!listed.iter().any(|n| n == "firecrawl_agent"), "{listed:?}");
+
+    let page = site.url("/a").to_string();
+    let scraped = mcp
+        .tool(
+            3,
+            "firecrawl_scrape",
+            json!({"url": page, "formats": ["markdown"]}),
+        )
+        .await;
+    assert!(
+        scraped.to_string().contains("Ferrets enjoy tunnels"),
+        "{scraped}"
+    );
+    let mapped = mcp.tool(4, "firecrawl_map", json!({"url": page})).await;
+    assert!(mapped.to_string().contains("/a/next"), "{mapped}");
+    let crawled = mcp
+        .tool(5, "firecrawl_crawl", json!({"url": page, "limit": 2}))
+        .await;
+    assert_ne!(crawled["result"]["isError"], true, "{crawled}");
+    // Blocked targets are an answer, not a crash.
+    let blocked = mcp
+        .tool(
+            6,
+            "firecrawl_scrape",
+            json!({"url": "http://169.254.169.254/"}),
+        )
+        .await;
+    assert_eq!(blocked["result"]["isError"], true, "{blocked}");
+
+    // Closing stdin ends the session.
+    drop(mcp.stdin.take());
+    let status = tokio::time::timeout(Duration::from_secs(15), mcp.child.wait()).await;
+    assert!(status.unwrap().unwrap().success());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tool_names_can_have_a_prefix() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let mut mcp = Mcp::start(&home, &config, &["--tool-prefix", "local_"]).await;
+    let listed = names(&mcp.call(2, "tools/list", json!({})).await);
+    assert!(listed.iter().all(|n| n.starts_with("local_")), "{listed:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn sigterm_stops_an_idle_session() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let mut mcp = Mcp::start(&home, &config, &[]).await;
+    let pid = mcp.child.id().unwrap().to_string();
+    assert!(
+        std::process::Command::new("kill")
+            .arg(&pid)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = tokio::time::timeout(Duration::from_secs(15), mcp.child.wait()).await;
+    assert!(status.unwrap().unwrap().success());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn commands_run_the_api_in_their_own_process() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let page = site.url("/a").to_string();
+    let crawl = home
+        .run(
+            Some(&config),
+            &["crawl", &page, "--limit", "2", "--sitemap", "skip"],
+        )
+        .await;
+    assert!(stdout(&crawl).contains("Ferrets enjoy tunnels"));
+    let batch = home.run(Some(&config), &["batch-scrape", &page]).await;
+    assert!(stdout(&batch).contains("Ferrets enjoy tunnels"));
+
+    for args in [
+        &["download", &page, "--yes"][..],
+        &["x", "download", &page, "-y"][..],
+    ] {
+        stdout(&home.run(Some(&config), args).await);
+        let saved = home.0.path().join(".firecrawl/127.0.0.1/a/index.md");
+        let text = std::fs::read_to_string(&saved).unwrap();
+        assert!(text.contains("Ferrets enjoy tunnels"), "{text}");
+        std::fs::remove_dir_all(home.0.path().join(".firecrawl")).unwrap();
+    }
+    // Without a terminal nothing is downloaded unasked.
+    let asked = home.run(Some(&config), &["download", &page]).await;
+    assert!(!asked.status.success() && !home.0.path().join(".firecrawl").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn commands_without_an_endpoint_say_so() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    for args in [
+        &["monitor", "list"][..],
+        &["developer", "q"],
+        &["gov", "q"],
+        &["research", "search-papers", "q"],
+        &["credit-usage"],
+        &[
+            "feedback",
+            "scrape",
+            "0197a000-0000-7000-8000-000000000000",
+            "--rating",
+            "good",
+        ],
+        &["scrape", "npm/package"],
+    ] {
+        let output = home.run(Some(&config), args).await;
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(said.contains("FEATURE_NOT_IMPLEMENTED"), "{args:?}: {said}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_configuration_in_the_working_directory_is_not_trusted() {
+    let (home, site) = (Home::new(), site().await);
+    let config = home.config(&site);
+    let here = home.0.path().join("ferrocrawl.toml");
+    if config != here {
+        std::fs::copy(&config, &here).unwrap();
+    }
+    // That file would allow loopback; a project's own file must not.
+    let page = site.url("/a").to_string();
+    let output = home.run(None, &["scrape", &page]).await;
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        said.contains("URL_BLOCKED") && said.contains("is not read here"),
+        "{said}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn commands_are_clients_of_a_server() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("PATCH"))
+        .and(wiremock::matchers::path("/v2/monitor/m"))
+        .and(wiremock::matchers::header("authorization", "Bearer fc-key"))
+        .and(wiremock::matchers::body_json(json!({"status": "paused"})))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let home = Home::new();
+    let uri = server.uri();
+    let output = home
+        .run(
+            None,
+            &[
+                "--api-url",
+                &uri,
+                "-k",
+                "fc-key",
+                "monitor",
+                "update",
+                "m",
+                "--state",
+                "paused",
+            ],
+        )
+        .await;
+    assert_eq!(stdout(&output).trim(), "{\"success\":true}");
+}

@@ -56,6 +56,8 @@ async fn start(fixture_port: u16) -> Server {
         .arg(&path)
         .arg("serve")
         .env_remove("FERROCRAWL_CONFIG")
+        .env("XDG_DATA_HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"))
         .stderr(Stdio::null())
         .spawn()
         .unwrap();

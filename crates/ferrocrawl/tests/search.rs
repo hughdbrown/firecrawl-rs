@@ -53,7 +53,9 @@ fn ferrocrawl(config: &Path) -> Command {
     command
         .arg("--config")
         .arg(config)
-        .env_remove("FERROCRAWL_CONFIG");
+        .env_remove("FERROCRAWL_CONFIG")
+        .env("XDG_DATA_HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"));
     command
 }
 
