@@ -20,8 +20,11 @@ names apart from another Firecrawl MCP server.
 - **stdio:** stdout carries only JSON-RPC lines. Closing stdin ends the session. Tools may read local
   documents and return screenshots inline.
 - **HTTP:** the `Host` and any `Origin` must be known, and API keys apply as for REST. Sessions belong
-  to the key that opened them. Local files are never read. A non-loopback address needs the `shared`
-  profile.
+  to the key that opened them; a key has at most 256, and the least recently used idle one gives way.
+  Local files are never read. A non-loopback address needs the `shared` profile. Pages of
+  `mcp.allowed_origins` get the CORS headers that a browser needs.
+- Cancelling a call, closing stdin (after 10 s) and stopping the process cancel the crawl or agent run
+  that a call was starting or waiting for.
 - Several `mcp` processes and a `serve` may share one database. A zero-data-retention job is run only by
   the process that holds its key.
 
@@ -33,15 +36,20 @@ Mirrors `firecrawl-cli` 1.30.0: `scrape`, `search`, `map`, `crawl`, `batch-scrap
 `error [FEATURE_NOT_IMPLEMENTED]` and exits 1. `login`, `config`, `setup`, `update` and the other account
 or installer commands of the official CLI don't apply to a self-hosted service.
 
-Content goes to stdout or `-o`, everything else to stderr. Exit codes: 0, 1 (failure), 2 (usage), 130
-(interrupted).
+Content goes to stdout or `-o`, everything else to stderr. Exit codes: 0, 1 (failure, including
+arguments that contradict each other), 2 (arguments that can't be parsed), 130 (interrupted).
+
+`download` and a `scrape` of several URLs write to `.firecrawl/` in the working directory. Symbolic links
+found there are not followed, and every page gets its own file: names that would collide, also where
+case is ignored, are numbered.
 
 ## Configuration and data
 
 `mcp` and the client commands run in whatever directory an agent is in, so they don't read
 `./ferrocrawl.toml` there. Put shared settings in `~/.config/ferrocrawl/ferrocrawl.toml`, or pass
 `--config`. Data that `storage` doesn't place goes to `~/.local/share/ferrocrawl`
-(`$XDG_DATA_HOME/ferrocrawl`). `serve`, `doctor` and `adblock-update` still read `./ferrocrawl.toml`.
+(`$XDG_DATA_HOME/ferrocrawl`). The commands that administer a server (`serve`, `doctor`,
+`adblock-update` and `approve-zdr`) still read `./ferrocrawl.toml`.
 
 | Key | Default | Meaning |
 |---|---|---|

@@ -26,8 +26,8 @@ use fc_core::config::Config;
     about = "Self-hosted, credit-free, Firecrawl-compatible web scraping"
 )]
 struct Cli {
-    /// Configuration file (default: $FERROCRAWL_CONFIG, then ./ferrocrawl.toml for `serve`, then
-    /// ~/.config/ferrocrawl/ferrocrawl.toml).
+    /// Configuration file (default: $FERROCRAWL_CONFIG, then ./ferrocrawl.toml for `serve`, `doctor`,
+    /// `adblock-update` and `approve-zdr`, then ~/.config/ferrocrawl/ferrocrawl.toml).
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     /// Use this server instead of running the API in this process.

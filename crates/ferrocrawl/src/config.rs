@@ -1,9 +1,10 @@
 //! Configuration loading: file → `FERROCRAWL_*` environment → validation.
 //!
 //! File lookup order: `--config <path>`, `$FERROCRAWL_CONFIG`, `./ferrocrawl.toml` (only for
-//! `serve`), `$XDG_CONFIG_HOME/ferrocrawl/ferrocrawl.toml` (default `~/.config`), defaults.
+//! `serve`, `doctor`, `adblock-update` and `approve-zdr`),
+//! `$XDG_CONFIG_HOME/ferrocrawl/ferrocrawl.toml` (default `~/.config`), defaults.
 //!
-//! Only `serve` reads the current directory. `mcp` and the CLI are started by agents inside
+//! Only these commands, which administer a server, read the current directory. `mcp` and the CLI are started by agents inside
 //! whatever project they work on, and a file from that project must not decide which programs
 //! ferrocrawl runs or which networks it may reach.
 //!
@@ -31,7 +32,7 @@ pub enum DataHome {
     /// neither trust a file they find there nor leave files behind. Data goes to the per-user
     /// directory.
     User,
-    /// `serve` is run from its own directory, recognizable by a configuration file or an existing
+    /// `serve` and the commands that administer it are run from its own directory, recognizable by a configuration file or an existing
     /// `./data`, and keeps its data there; otherwise it uses the per-user directory too.
     Server,
 }

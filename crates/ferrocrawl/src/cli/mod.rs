@@ -3,7 +3,8 @@
 //! Without `--api-url` a command runs the API in its own process; with it, the command is a
 //! client. Output rules, for every command: content goes to stdout (or `-o`), everything else to
 //! stderr; `--json` prints the REST response; a failure prints `error [CODE]: message` (with
-//! `--json`, the REST error on stdout) and exits 1. Usage errors exit 2, an interrupt 130.
+//! `--json`, the REST error on stdout) and exits 1. Arguments that clap can't parse exit 2, an
+//! interrupt 130.
 
 pub mod agent;
 pub mod download;
