@@ -49,6 +49,11 @@ impl KeyRing {
         self.with(|keys| keys.contains_key(&id))
     }
 
+    /// The jobs whose keys are held.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        self.with(|keys| keys.keys().map(ToString::to_string).collect())
+    }
+
     fn key(&self, id: JobId) -> Result<RandomizedNonceKey, StoreError> {
         let bytes = self
             .with(|keys| keys.get(&id).copied())

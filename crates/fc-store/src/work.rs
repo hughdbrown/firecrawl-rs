@@ -474,6 +474,11 @@ impl Store {
     /// never lease the same job. `active` are the jobs this process is still running: a lease
     /// lapses while the machine sleeps, and the worker must not claim its own job then.
     ///
+    /// Several processes may share a database. A sealed (zero-data-retention) job can only be run
+    /// by the process holding its key, so others leave it alone while that process is alive: it
+    /// refreshes its queued sealed jobs here, and a running one has its lease. An abandoned one is
+    /// claimable after `lease_secs`, to be failed for its lost key.
+    ///
     /// # Errors
     /// Database or row-decoding failures.
     pub async fn claim_job_limited(
@@ -486,11 +491,28 @@ impl Store {
         active: &[JobId],
     ) -> Result<Option<ClaimedJob>, StoreError> {
         let until = now + Duration::from_secs(lease_secs);
+        let stale = now - Duration::from_secs(lease_secs);
+        let held = serde_json::to_string(&self.keys.ids())?;
+        if held != "[]" {
+            sqlx::query(
+                "UPDATE jobs SET updated_at = ? WHERE state = 'queued' AND updated_at <= ? \
+                 AND id IN (SELECT value FROM json_each(?))",
+            )
+            .bind(now.unix_timestamp())
+            .bind((now - Duration::from_secs(lease_secs / 3)).unix_timestamp())
+            .bind(&held)
+            .execute(&self.pool)
+            .await?;
+        }
         let row = sqlx::query(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, \
                     leased_by = ?, updated_at = ? \
              WHERE id = (SELECT j.id FROM jobs j \
                WHERE (j.state = 'queued' OR (j.state = 'running' AND j.lease_until <= ?)) \
+                 AND (j.state = 'running' \
+                      OR NOT EXISTS (SELECT 1 FROM job_extra e \
+                                     WHERE e.job_id = j.id AND e.zdr = 1) \
+                      OR j.updated_at <= ? OR j.id IN (SELECT value FROM json_each(?))) \
                  AND j.attempts < ? AND j.expires_at > ? \
                  AND j.id NOT IN (SELECT value FROM json_each(?)) \
                  AND (SELECT COUNT(*) FROM jobs r WHERE r.principal = j.principal \
@@ -503,6 +525,8 @@ impl Store {
         .bind(worker)
         .bind(now.unix_timestamp())
         .bind(now.unix_timestamp())
+        .bind(stale.unix_timestamp())
+        .bind(&held)
         .bind(i64::from(max_attempts))
         .bind(now.unix_timestamp())
         .bind(id_list(active))

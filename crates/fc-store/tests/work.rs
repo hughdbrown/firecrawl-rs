@@ -758,3 +758,54 @@ async fn queued_webhooks_count_as_used_disk() {
         .await;
     assert_eq!(created.unwrap(), Created::DiskFull);
 }
+
+/// Two processes on one database (`serve` and `mcp`): only the process that holds a
+/// zero-data-retention job's key may run it, until that process is evidently gone.
+#[tokio::test]
+async fn a_sealed_job_is_left_to_the_process_that_holds_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.db");
+    let owner = Store::open_path(&path).await.unwrap();
+    let other = Store::open_path(&path).await.unwrap();
+    let sealed = job(&alice());
+    submit(&owner, &sealed, &[work("a")], true).await;
+    let claim = |store: &Store, now: i64| {
+        let store = store.clone();
+        async move {
+            store
+                .claim_job_limited("w", t(now), 60, 3, 8, &[])
+                .await
+                .unwrap()
+                .map(|c| c.job.id)
+        }
+    };
+    assert_eq!(claim(&other, 100).await, None);
+    // Ordinary jobs are anyone's, even when a sealed one is ahead in the queue.
+    let mut plain = job(&alice());
+    plain.created_at = t(101);
+    submit(&owner, &plain, &[work("b")], false).await;
+    assert_eq!(claim(&other, 101).await, Some(plain.id));
+    assert!(owner.cancel_job(plain.id, &alice(), t(102)).await.unwrap());
+    // A live owner that is merely busy keeps the job its own, however long it queues.
+    for now in (110..400).step_by(10) {
+        let busy = owner
+            .claim_job_limited("w", t(now), 60, 3, 0, &[])
+            .await
+            .unwrap();
+        assert!(busy.is_none());
+        assert_eq!(claim(&other, now).await, None, "at {now}");
+    }
+    assert_eq!(claim(&owner, 400).await, Some(sealed.id));
+
+    // Once the owner is gone, another process picks the job up, to report that its key is lost.
+    let orphan = job(&alice());
+    submit(&owner, &orphan, &[work("c")], true).await;
+    drop(owner);
+    assert_eq!(claim(&other, 159).await, None);
+    let claimed = other
+        .claim_job_limited("w", t(1000), 60, 3, 8, &[])
+        .await
+        .unwrap();
+    let ids: Vec<_> = claimed.iter().map(|c| c.job.id).collect();
+    assert!(ids == [orphan.id] || ids == [sealed.id], "{ids:?}");
+}
