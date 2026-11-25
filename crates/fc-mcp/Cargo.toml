@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+fc-core.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true

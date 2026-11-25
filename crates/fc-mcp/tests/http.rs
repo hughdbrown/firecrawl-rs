@@ -15,6 +15,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use common::{Fake, settings};
+use fc_core::callers::Callers;
 use fc_mcp::http::{Authorize, HttpSettings, router};
 use fc_mcp::{McpServer, McpSettings};
 use serde_json::{Value, json};
@@ -25,8 +26,9 @@ fn app(fake: &Arc<Fake>, settings: McpSettings, authorize: Authorize) -> Router 
     router(
         McpServer::new(fake.clone(), settings),
         HttpSettings {
-            allowed_hosts: HttpSettings::hosts([127, 0, 0, 1].into(), &["MCP.example".into()]),
-            allowed_origins: vec!["http://localhost:6274".into()],
+            callers: Callers::of([127, 0, 0, 1].into())
+                .and_hosts(&["MCP.example".into()])
+                .and_origins(&["http://localhost:6274".into()]),
             authorize,
             shutdown: CancellationToken::new(),
         },

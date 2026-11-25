@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
+use fc_core::callers::{Callers, Refused};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -37,10 +37,8 @@ pub type Authorize = Arc<dyn Fn(Option<&str>) -> Option<String> + Send + Sync>;
 /// Transport options.
 #[derive(Clone)]
 pub struct HttpSettings {
-    /// Names (without port) the server may be addressed by.
-    pub allowed_hosts: Vec<String>,
-    /// Browser origins that may call it, such as `http://localhost:6274`.
-    pub allowed_origins: Vec<String>,
+    /// Names the server may be addressed by, and pages that may call it.
+    pub callers: Callers,
     pub authorize: Authorize,
     /// Cancels every open call when it fires, so that none leaves a job behind.
     pub shutdown: CancellationToken,
@@ -49,24 +47,8 @@ pub struct HttpSettings {
 impl std::fmt::Debug for HttpSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HttpSettings")
-            .field("allowed_hosts", &self.allowed_hosts)
-            .field("allowed_origins", &self.allowed_origins)
+            .field("callers", &self.callers)
             .finish_non_exhaustive()
-    }
-}
-
-impl HttpSettings {
-    /// The names a server bound to `ip` answers to, plus `extra`.
-    #[must_use]
-    pub fn hosts(ip: IpAddr, extra: &[String]) -> Vec<String> {
-        let mut hosts: Vec<String> = extra.iter().map(|h| h.to_ascii_lowercase()).collect();
-        if ip.is_loopback() {
-            hosts.extend(["127.0.0.1", "localhost", "::1"].map(String::from));
-        }
-        if !ip.is_unspecified() {
-            hosts.push(ip.to_string());
-        }
-        hosts
     }
 }
 
@@ -131,15 +113,6 @@ fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
 
-/// The host without its port, lowercase and without IPv6 brackets.
-fn bare_host(authority: &str) -> String {
-    let host = match authority.strip_prefix('[') {
-        Some(rest) => rest.split(']').next().unwrap_or_default(),
-        None => authority.split(':').next().unwrap_or_default(),
-    };
-    host.to_ascii_lowercase()
-}
-
 impl Shared {
     fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
@@ -147,23 +120,21 @@ impl Shared {
 
     /// The caller's origin, when it is a browser, or the refusal to send.
     fn known_caller(&self, headers: &HeaderMap) -> Result<Option<HeaderValue>, Refusal> {
-        let host = text(headers, "host").map(bare_host);
-        if !host.is_some_and(|h| self.settings.allowed_hosts.contains(&h)) {
-            return Err(Refusal(StatusCode::FORBIDDEN, "Forbidden: unknown Host"));
-        }
         let origin = headers.get(header::ORIGIN);
-        if let Some(origin) = origin {
-            let known = origin.to_str().is_ok_and(|o| {
-                self.settings
-                    .allowed_origins
-                    .iter()
-                    .any(|allowed| allowed.trim_end_matches('/').eq_ignore_ascii_case(o))
-            });
-            if !known {
-                return Err(Refusal(StatusCode::FORBIDDEN, "Forbidden: unknown Origin"));
-            }
+        let hosts: Vec<&str> = text(headers, "host").into_iter().collect();
+        // An unreadable origin is none that is known.
+        let from = origin.map(|o| o.to_str().unwrap_or_default());
+        match self.settings.callers.admit(&hosts, from) {
+            Ok(()) => Ok(origin.cloned()),
+            Err(Refused::Host) => Err(Refusal(
+                StatusCode::FORBIDDEN,
+                "Forbidden: unknown Host (see mcp.allowed_hosts)",
+            )),
+            Err(Refused::Origin) => Err(Refusal(
+                StatusCode::FORBIDDEN,
+                "Forbidden: unknown Origin (see mcp.allowed_origins)",
+            )),
         }
-        Ok(origin.cloned())
     }
 
     /// The caller's principal, or the refusal to send.

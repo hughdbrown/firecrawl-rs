@@ -4,6 +4,7 @@
 //! lives in the `ferrocrawl` binary; this crate defines the structs and validates them.
 
 pub mod artifacts;
+pub mod callers;
 pub mod clock;
 pub mod config;
 pub mod config_indexes;

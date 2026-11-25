@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use fc_core::callers::Callers;
 use fc_core::config::Config;
 use fc_mcp::api::ApiBackend;
 use fc_mcp::http::{HttpSettings, router};
@@ -163,16 +164,12 @@ async fn serve_http(
         None => Arc::new(fc_server::Authenticator::from_config(config)),
     };
     let open = auth.is_open();
-    let mut hosts = config.mcp.allowed_hosts.clone();
-    if let Some(host) = reqwest::Url::parse(&config.server.public_base_url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-    {
-        hosts.push(host);
-    }
+    let callers = Callers::of(config.mcp.bind.ip())
+        .and_hosts(&config.mcp.allowed_hosts)
+        .and_host_of(&config.server.public_base_url)
+        .and_origins(&config.mcp.allowed_origins);
     let http = HttpSettings {
-        allowed_hosts: HttpSettings::hosts(config.mcp.bind.ip(), &hosts),
-        allowed_origins: config.mcp.allowed_origins.clone(),
+        callers,
         authorize: Arc::new(move |header| {
             auth.authenticate(header)
                 .ok()
