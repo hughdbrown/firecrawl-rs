@@ -493,7 +493,14 @@ impl SearchService {
             url: self.scrapable(url)?,
             options,
         };
-        let document = self.scraper.scrape_as(&request, principal, cancel).await?;
+        let context = ScrapeContext {
+            retain: true,
+            ..ScrapeContext::direct(&self.config)
+        };
+        let document = self
+            .scraper
+            .scrape_in(&request, principal, &context, cancel)
+            .await?;
         self.keep(principal, &request.options, &document).await;
         Ok(document)
     }

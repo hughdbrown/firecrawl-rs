@@ -1,8 +1,7 @@
 //! axum REST server exposing the Firecrawl-compatible API.
 //!
-//! Served in this phase: scrape, map, search, crawl, batch scrape and extract under `/v2`, `/livez`,
-//! `/readyz`,
-//! `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
+//! Served in this phase: scrape, map, search, crawl, batch scrape, extract and interact under
+//! `/v2`, `/livez`, `/readyz`, `/health`, and (on the admin listener only) `/metrics`. Every other `/v1/*` and `/v2/*` path
 //! answers `501 FEATURE_NOT_IMPLEMENTED` rather than pretending to work.
 
 mod auth;
@@ -10,6 +9,7 @@ mod crawl_prompt;
 mod extract;
 mod files;
 mod index;
+mod interact;
 mod jobs;
 mod llm;
 mod metrics;
@@ -34,7 +34,8 @@ use fc_core::{Clock, ErrorCode, FcError, JobId, PrincipalId};
 use fc_crawl::map::{InMemorySitemapCache, SITEMAP_CACHE_TTL};
 use fc_crawl::past_urls::StoredPastUrls;
 use fc_crawl::{MapLink, Mapper, PastUrlStore};
-use fc_scrape::{Scraper, StoredSourceCache};
+use fc_interact::InteractService;
+use fc_scrape::{ScrapeContext, Scraper, StoredSourceCache};
 use fc_store::Store;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -71,6 +72,8 @@ pub struct AppState {
     pub indexes: fc_index::Indexes,
     /// The Alexandria-compatible tool registry.
     pub tools: fc_tools::Tools,
+    /// Browser sessions; none until [`AppState::with_interact`].
+    pub interact: Option<InteractService>,
     /// Cancelled on shutdown so in-flight scrapes stop.
     pub shutdown: CancellationToken,
 }
@@ -138,6 +141,7 @@ impl AppState {
             jobs,
             search,
             uploads: Uploads::new(&config),
+            interact: None,
             artifacts,
             auth: Arc::new(Authenticator::from_config(&config)),
             limiter: Arc::new(RateLimiter::new(config.server.rate_limit_per_minute)),
@@ -191,6 +195,7 @@ pub fn router(state: AppState) -> Router {
         .merge(parse::routes(&state.config))
         .merge(extract::routes())
         .merge(index::routes())
+        .merge(interact::routes())
         .fallback(fallback)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -200,8 +205,7 @@ pub fn router(state: AppState) -> Router {
         .route("/livez", get(livez))
         .route("/health", get(livez))
         .route("/readyz", get(readyz))
-        // Not behind the bearer middleware: a signed URL carries its own authorization.
-        .route("/v2/files/{id}", get(files::serve))
+        .merge(link_routes())
         .merge(api)
         .layer(DefaultBodyLimit::max(state.config.server.max_body_bytes))
         .layer(axum::middleware::from_fn_with_state(
@@ -209,6 +213,19 @@ pub fn router(state: AppState) -> Router {
             metrics::track,
         ))
         .with_state(state)
+}
+
+/// Links that carry their own authorization (a signature or a token), so they are not behind the
+/// bearer middleware.
+fn link_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v2/files/{id}", get(files::serve))
+        .merge(interact::capability_routes())
+}
+
+/// Only the links of [`router`], for a listener that serves another API.
+pub fn link_router(state: AppState) -> Router {
+    link_routes().with_state(state)
 }
 
 /// The admin router (`server.admin_bind`): metrics only, never on the public listener.
@@ -222,6 +239,12 @@ pub fn admin_router(state: AppState) -> Router {
 pub const SERVED_OPERATIONS: &[(&str, &str)] = &[
     ("POST", "/v2/scrape"),
     ("GET", "/v2/scrape/{jobId}"),
+    ("POST", "/v2/scrape/{jobId}/interact"),
+    ("DELETE", "/v2/scrape/{jobId}/interact"),
+    ("POST", "/v2/interact"),
+    ("GET", "/v2/interact"),
+    ("POST", "/v2/interact/{sessionId}/execute"),
+    ("DELETE", "/v2/interact/{sessionId}"),
     ("POST", "/v2/map"),
     ("POST", "/v2/search"),
     ("POST", "/v2/search/{jobId}/feedback"),
@@ -312,9 +335,13 @@ async fn scrape(
     let domain_tools = tools::scrape_tools(&state, &mut body)?;
     let request = fc_wire::parse_scrape_request(&body)?;
     let zdr = request.options.zero_data_retention;
+    let context = ScrapeContext {
+        retain: true,
+        ..ScrapeContext::direct(&state.config)
+    };
     let doc = state
         .scraper
-        .scrape_as(&request, &principal, &state.shutdown)
+        .scrape_in(&request, &principal, &context, &state.shutdown)
         .await?;
     let mut wire = fc_wire::document_to_wire(&doc);
     if let Some(detail) = domain_tools {
