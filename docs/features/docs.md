@@ -96,8 +96,13 @@ the server shuts down. The whole process group is killed, which covers tesseract
   a slot, then fails with 429.
 - The worker gets no environment but `PATH`, reads the document from stdin, and then lowers its
   limits: no new file descriptors, no file writes, no core dump, CPU seconds bounded by the
-  deadline and, on Linux, `budgets.max_parser_memory_bytes` of address space. With tesseract,
+  deadline and `budgets.max_parser_memory_bytes` of address space. With tesseract,
   which needs pipes to its child, the descriptor limit is 64 and file writes stay possible.
+- The kernel enforces the memory limit (`RLIMIT_AS`) on Linux and macOS, so one allocation over it
+  fails at once and the parse is `422`. On Linux it covers the whole process. macOS refuses a limit
+  below what is already mapped, so there it is what the parse may add. A worker that can't set the
+  limit refuses to parse. The PDF library has no decompression limit of its own: a nested-filter
+  PDF bomb is stopped by this limit only, after it used that much.
 - These are resource limits, not a security sandbox (see Deviations).
 - A crash, garbage output or an output flood is a failed parse, never a hang or a panic.
 - The admin listener's `/metrics` has the gauges `ferrocrawl_parser_processes` and
@@ -146,7 +151,7 @@ principal: the owner's key or the signed URL opens it, nothing else does.
 | `budgets.max_upload_bytes` | 52428800 | largest `/v2/parse` file |
 | `budgets.max_concurrent_uploads` | 8 | uploads being received at once |
 | `budgets.max_parser_processes` | 4 | parser processes at once |
-| `budgets.max_parser_memory_bytes` | 4294967296 | address space of one parser (Linux) |
+| `budgets.max_parser_memory_bytes` | 4294967296 | address space of one parser (see Parser processes) |
 | `budgets.max_document_expanded_bytes` | 268435456 | bytes inflated out of one Office, OpenDocument or EPUB file |
 | `budgets.max_pdf_pages` | 2000 | pages parsed, whatever `maxPages` asks |
 | `budgets.max_screenshot_pixels` | 50000000 | also the largest decoded image |

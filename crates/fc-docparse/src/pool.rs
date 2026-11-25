@@ -178,7 +178,7 @@ impl DocumentPool {
         }
     }
 
-    /// Check whether a worker can open additional files, sockets or process pipes after
+    /// Check whether a worker can open additional files, sockets or process pipes, or exceed its memory, after
     /// applying resource limits. This is a resource-limit diagnostic, not a sandbox test.
     ///
     /// # Errors

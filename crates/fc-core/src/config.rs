@@ -237,7 +237,8 @@ pub struct BudgetConfig {
     pub max_concurrent_uploads: usize,
     /// Bytes inflated out of one Office/OpenDocument/EPUB container.
     pub max_document_expanded_bytes: u64,
-    /// Address-space limit of one parser process (enforced on Linux).
+    /// Address space one parser process may use: in total on Linux, and beyond what it had mapped
+    /// before the document on macOS.
     pub max_parser_memory_bytes: u64,
 }
 

@@ -126,7 +126,30 @@ async fn expansion_budgets_apply_in_the_worker() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_cannot_open_additional_descriptors() {
+async fn the_memory_limit_holds_for_a_document_no_other_budget_bounds() {
+    // Two nested FlateDecode filters: 1.4 KB that expand to 512 MiB inside the PDF library.
+    let bomb = || {
+        let mut req = request("bomb.pdf");
+        req.source = DocumentSource::Bytes(Bytes::from_static(include_bytes!("data/bomb.pdf")));
+        req
+    };
+    let cancel = CancellationToken::new();
+    let mut config = config();
+    config.budgets.max_parser_memory_bytes = 256 * 1024 * 1024;
+    let tight = worker(&config);
+    let failure = tight.parse(bomb(), &cancel).await.unwrap_err();
+    assert_eq!(failure.kind, FailureKind::Crashed, "{failure}");
+    assert!(failure.message.contains("resource limits"), "{failure}");
+    // On macOS the limit is on what parsing adds, so an ordinary document still fits.
+    #[cfg(target_os = "macos")]
+    tight.parse(request("report.pdf"), &cancel).await.unwrap();
+    // With room for it, the same file is an ordinary (empty) document.
+    config.budgets.max_parser_memory_bytes = 4 * 1024 * 1024 * 1024;
+    worker(&config).parse(bomb(), &cancel).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_cannot_open_additional_descriptors_or_exceed_its_memory() {
     assert_eq!(
         worker(&config()).probe_worker().await.unwrap(),
         Vec::<String>::new()

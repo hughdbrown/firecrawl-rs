@@ -55,7 +55,7 @@ pub async fn checks(config: &Config) -> Vec<Check> {
                     "document parser",
                     Status::Failed,
                     format!(
-                        "the parser descriptor limit did not hold: {}",
+                        "the parser process can still use more than its limits allow: {}",
                         possible.join(", ")
                     ),
                 ),

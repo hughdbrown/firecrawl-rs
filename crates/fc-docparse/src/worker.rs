@@ -10,7 +10,7 @@
 //!
 //! **Resource limits.** Once the document and OCR models are in memory, the worker lowers
 //! its descriptor limit to prevent additional opens during normal parsing. It also limits CPU
-//! time, file size, core dumps and, on Linux, address space. These are resource limits, not a
+//! time, file size, core dumps and address space. These are resource limits, not a
 //! security sandbox: arbitrary native code could close an inherited descriptor and open another.
 //! Tesseract needs child-process pipes, so that configuration keeps a larger descriptor limit.
 
@@ -336,7 +336,7 @@ fn serve(header: &Header, bytes: &[u8]) -> Response {
         return Response::Failed(ParseFailure::new(FailureKind::Internal, message));
     }
     if header.probe {
-        return Response::Probe(still_possible());
+        return Response::Probe(still_possible(limits.memory_bytes));
     }
     match header.parse_with(engine, bytes, CancelFlag::new()) {
         Ok(output) => Response::Parsed(Box::new(output)),
@@ -352,9 +352,11 @@ fn limit_resources(limits: ProcessLimits, needs_child: bool) -> Result<(), &'sta
     };
     let _ = setrlimit(Resource::Core, fixed(0));
     let _ = setrlimit(Resource::Cpu, fixed(limits.cpu_secs.max(1)));
-    // macOS refuses an address-space limit; there the input, expansion and pixel budgets are
-    // what bounds memory.
-    let _ = setrlimit(Resource::As, fixed(limits.memory_bytes));
+    let memory = limits
+        .memory_bytes
+        .saturating_add(mapped_floor().unwrap_or(0));
+    setrlimit(Resource::As, fixed(memory))
+        .map_err(|_| "the parser process could not set its memory limit")?;
     let descriptors = if needs_child {
         64
     } else {
@@ -365,8 +367,43 @@ fn limit_resources(limits: ProcessLimits, needs_child: bool) -> Result<(), &'sta
         .map_err(|_| "the parser process could not set its descriptor limit")
 }
 
-fn still_possible() -> Vec<String> {
+/// The smallest address-space limit the kernel accepts, where it refuses one below what is
+/// already mapped. macOS does, and maps hundreds of GiB (the shared cache and allocator
+/// reservations) into every process, so there a limit only makes sense on top of that.
+/// `None` where any limit is accepted (Linux: the limit covers the whole process).
+fn mapped_floor() -> Option<u64> {
+    const STEP: u64 = 1024 * 1024;
+    // Only the soft limit, which can be raised again.
+    let accepts = |bytes: u64| {
+        let limit = Rlimit {
+            current: Some(bytes),
+            maximum: None,
+        };
+        setrlimit(Resource::As, limit).is_ok()
+    };
+    if accepts(STEP) {
+        return None;
+    }
+    let (mut low, mut high) = (STEP, 1 << 47);
+    while high - low > STEP {
+        let middle = low + (high - low) / 2;
+        if accepts(middle) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    Some(high)
+}
+
+fn still_possible(memory_bytes: u64) -> Vec<String> {
     let mut possible = Vec::new();
+    // More than the limit, the rounding of `mapped_floor` and what was freed by now.
+    let over = memory_bytes.saturating_add(64 * 1024 * 1024);
+    let over = usize::try_from(over).unwrap_or(usize::MAX);
+    if Vec::<u8>::new().try_reserve_exact(over).is_ok() {
+        possible.push("memory".into());
+    }
     if std::net::TcpListener::bind("127.0.0.1:0").is_ok() {
         possible.push("sockets".into());
     }
