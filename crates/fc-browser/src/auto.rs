@@ -76,6 +76,17 @@ impl BrowserBackend for AutoBackend {
     async fn availability(&self) -> Result<(), String> {
         self.backend().await.availability().await
     }
+    fn free_pages(&self) -> Option<usize> {
+        self.resolved.get().and_then(|b| b.free_pages())
+    }
+    fn free_profile_pages(&self) -> Option<usize> {
+        self.resolved.get().and_then(|b| b.free_profile_pages())
+    }
+    async fn sweep_stale(&self) {
+        if let Some(runtime) = detect_runtime(&self.config.security.sandbox).await {
+            crate::instance::sweep_stale(&runtime).await;
+        }
+    }
     async fn shutdown(&self) {
         if let Some(backend) = self.resolved.get() {
             backend.shutdown().await;

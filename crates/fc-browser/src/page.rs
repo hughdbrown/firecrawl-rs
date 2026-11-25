@@ -43,6 +43,30 @@ pub struct Navigation {
     pub content_type: Option<String>,
 }
 
+/// Browser state that can be carried into a new context: cookies (in CDP's own shape) and the
+/// storage of the page's origin.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BrowserState {
+    pub url: String,
+    /// CDP `Network.Cookie` objects.
+    pub cookies: Vec<Value>,
+    /// Origin the storage belongs to.
+    pub origin: String,
+    pub local_storage: BTreeMap<String, String>,
+    pub session_storage: BTreeMap<String, String>,
+}
+
+/// Raw DevTools access to a page, for the CDP proxy and the live view. Never hand it to a
+/// client: it reaches the whole browser, which other principals share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CdpAccess {
+    /// The browser's WebSocket debugger URL.
+    pub ws_url: String,
+    /// The browser context the page lives in; `None` when the whole browser is the page's own.
+    pub context: Option<String>,
+    pub target: String,
+}
+
 /// One open page. Every method is a single browser operation.
 #[async_trait::async_trait]
 pub trait Page: Send + Sync + std::fmt::Debug {
@@ -70,6 +94,21 @@ pub trait Page: Send + Sync + std::fmt::Debug {
     ) -> FcResult<Vec<u8>>;
     /// The computed-style dump consumed by `fc_extract::branding_from_styles`.
     async fn style_dump(&self) -> FcResult<Value>;
+    /// Cookies and storage, for a later [`Page::import_state`] in another context.
+    async fn export_state(&self) -> FcResult<BrowserState> {
+        Err(fc_core::FcError::internal(
+            "this page has no exportable state",
+        ))
+    }
+    /// Load cookies and storage before the first navigation. Storage is installed for its origin
+    /// before that origin's scripts run.
+    async fn import_state(&self, _state: &BrowserState) -> FcResult<()> {
+        Err(fc_core::FcError::internal("this page cannot import state"))
+    }
+    /// Raw DevTools access, when there is any.
+    fn cdp_access(&self) -> Option<CdpAccess> {
+        None
+    }
     /// Number of requests the page-level policy and ad-block layer refused.
     fn blocked_requests(&self) -> u64;
     async fn close(&self);
@@ -82,6 +121,16 @@ pub trait BrowserBackend: Send + Sync + std::fmt::Debug {
     async fn open(&self, spec: &PageSpec) -> FcResult<Box<dyn Page>>;
     /// Whether browser-backed requests can currently be served, and if not, why.
     async fn availability(&self) -> Result<(), String>;
+    /// Pages that can be opened right now without waiting, when the backend knows.
+    fn free_pages(&self) -> Option<usize> {
+        None
+    }
+    /// As [`BrowserBackend::free_pages`], for pages with a profile.
+    fn free_profile_pages(&self) -> Option<usize> {
+        None
+    }
+    /// Remove containers left by a process that no longer exists.
+    async fn sweep_stale(&self) {}
     /// Release every browser and the isolation stack.
     async fn shutdown(&self);
 }
@@ -127,6 +176,16 @@ pub struct FakePage {
     pub eval_result: Value,
     /// Navigation fails with this error when set.
     pub navigate_error: Option<fc_core::FcError>,
+    /// Values `evaluate` returns first, before `eval_result`.
+    pub eval_queue: Mutex<std::collections::VecDeque<FcResult<Value>>>,
+    /// The state `export_state` returns.
+    pub state: BrowserState,
+    /// Every state passed to `import_state`.
+    pub imported: std::sync::Arc<Mutex<Vec<BrowserState>>>,
+    /// What `cdp_access` returns.
+    pub access: Option<CdpAccess>,
+    /// `click` fails with this error when set.
+    pub click_error: Option<fc_core::FcError>,
 }
 
 impl FakePage {
@@ -177,7 +236,10 @@ impl Page for FakePage {
     }
     async fn click(&self, selector: &str, all: bool) -> FcResult<()> {
         self.record(format!("click:{selector}{}", if all { ":all" } else { "" }));
-        Ok(())
+        match &self.click_error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
     }
     async fn write(&self, text: &str) -> FcResult<()> {
         self.record(format!("write:{text}"));
@@ -197,7 +259,12 @@ impl Page for FakePage {
     }
     async fn evaluate(&self, script: &str) -> FcResult<Value> {
         self.record(format!("eval:{script}"));
-        Ok(self.eval_result.clone())
+        let queued = self
+            .eval_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_front();
+        queued.unwrap_or_else(|| Ok(self.eval_result.clone()))
     }
     async fn html(&self) -> FcResult<String> {
         Ok(self
@@ -228,6 +295,21 @@ impl Page for FakePage {
             serde_json::json!({ "colors": [{ "value": "#112233", "property": "color", "count": 3 }] }),
         )
     }
+    async fn export_state(&self) -> FcResult<BrowserState> {
+        self.record("export_state".into());
+        Ok(self.state.clone())
+    }
+    async fn import_state(&self, state: &BrowserState) -> FcResult<()> {
+        self.record("import_state".into());
+        self.imported
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(state.clone());
+        Ok(())
+    }
+    fn cdp_access(&self) -> Option<CdpAccess> {
+        self.access.clone()
+    }
     fn blocked_requests(&self) -> u64 {
         0
     }
@@ -242,6 +324,8 @@ pub struct FakeBackend {
     pages: Mutex<Vec<FakePage>>,
     /// Every spec passed to `open`.
     pub opened: Mutex<Vec<PageSpec>>,
+    /// What `free_pages` reports.
+    pub free: Mutex<Option<usize>>,
 }
 
 impl FakeBackend {
@@ -252,6 +336,7 @@ impl FakeBackend {
         Self {
             pages: Mutex::new(pages),
             opened: Mutex::new(Vec::new()),
+            free: Mutex::new(None),
         }
     }
 }
@@ -275,6 +360,12 @@ impl BrowserBackend for FakeBackend {
     }
     async fn availability(&self) -> Result<(), String> {
         Ok(())
+    }
+    fn free_pages(&self) -> Option<usize> {
+        *self
+            .free
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     async fn shutdown(&self) {}
 }

@@ -107,7 +107,7 @@ pub async fn detect_runtime(sandbox: &str) -> Option<String> {
     None
 }
 
-async fn run(bin: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn run(bin: &str, args: &[&str]) -> Result<String, String> {
     let output = tokio::time::timeout(
         COMMAND_TIMEOUT,
         Command::new(bin)
@@ -203,7 +203,8 @@ impl ContainerIsolation {
         }
         let network = format!("ferrocrawl-iso-{}", self.instance);
         let gateway = format!("ferrocrawl-gw-{}", self.instance);
-        let label = format!("ferrocrawl.instance={}", self.instance);
+        crate::instance::sweep_stale(&s.runtime).await;
+        let labels = crate::instance::label_args(&self.instance);
 
         // An --internal network with a subnet we choose (static addresses need one). Retry on
         // collisions with existing networks.
@@ -213,21 +214,10 @@ impl ContainerIsolation {
             let candidate =
                 Ipv4Addr::new(10, 213, rand::random::<u8>(), rand::random::<u8>() & 0xE0);
             let subnet = format!("{candidate}/27");
-            match run(
-                &s.runtime,
-                &[
-                    "network",
-                    "create",
-                    "--internal",
-                    "--subnet",
-                    &subnet,
-                    "--label",
-                    &label,
-                    &network,
-                ],
-            )
-            .await
-            {
+            let mut args = vec!["network", "create", "--internal", "--subnet", &subnet];
+            args.extend(labels.iter().map(String::as_str));
+            args.push(&network);
+            match run(&s.runtime, &args).await {
                 Ok(_) => {
                     base = Some(candidate);
                     break;
@@ -258,8 +248,6 @@ impl ContainerIsolation {
             "create".into(),
             "--name".into(),
             stack.gateway.clone(),
-            "--label".into(),
-            label,
             "--cap-drop".into(),
             "ALL".into(),
             "--security-opt".into(),
@@ -274,6 +262,7 @@ impl ContainerIsolation {
             "-e".into(),
             format!("FC_EGRESS_FORWARD_DENY_PEERS={base}/27"),
         ];
+        args.extend(labels);
         if !s.allow_cidrs.is_empty() {
             // An empty value would be parsed as one (invalid) CIDR, so omit the variable.
             args.extend([
@@ -311,8 +300,8 @@ impl ContainerIsolation {
             self.cli(&["start", &stack.gateway]).await?;
             for i in 0..s.slots {
                 let container_port = format!("{}/tcp", usize::from(FORWARD_BASE_PORT) + i);
-                // Port publishing can lag `start` by a moment, so poll briefly.
-                let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+                // Port publishing can lag `start`, by more than ten seconds on a busy machine.
+                let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
                 let port = loop {
                     let mapping = self.cli(&["port", &stack.gateway, &container_port]).await;
                     let parsed = mapping.as_ref().ok().and_then(|m| {
@@ -401,15 +390,13 @@ impl ContainerIsolation {
             "FC_CHROMIUM_EXTRA_ARGS={}",
             self.settings.chromium_extra_args
         );
-        let label = format!("ferrocrawl.instance={}", self.instance);
+        let labels = crate::instance::label_args(&self.instance);
         let mut args: Vec<&str> = vec![
             "run",
             "-d",
             "--rm",
             "--name",
             &name,
-            "--label",
-            &label,
             "--network",
             &stack.network,
             "--ip",
@@ -429,6 +416,7 @@ impl ContainerIsolation {
             "-e",
             &extra,
         ];
+        args.extend(labels.iter().map(String::as_str));
         let mount;
         if let Some(dir) = profile_dir {
             mount = format!("{}:/data/profile", dir.display());

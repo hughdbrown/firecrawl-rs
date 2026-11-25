@@ -8,9 +8,11 @@ mod auto;
 pub mod cdp;
 mod chromium;
 mod geo;
+pub mod instance;
 pub mod isolation;
 mod page;
 mod render;
+mod retain;
 
 pub use auto::AutoBackend;
 pub use chromium::{ChromiumBackend, ChromiumPage};
@@ -18,7 +20,8 @@ pub use isolation::{
     ContainerIsolation, IsolationSettings, detect_runtime, egress_unavailable, profile_path,
 };
 pub use page::{
-    BrowserBackend, FakeBackend, FakePage, Navigation, Page, PageSpec, ProfileSpec,
-    UnavailableBackend,
+    BrowserBackend, BrowserState, CdpAccess, FakeBackend, FakePage, Navigation, Page, PageSpec,
+    ProfileSpec, UnavailableBackend,
 };
-pub use render::{ActionOutputs, RenderRequest, Rendered, render};
+pub use render::{ActionOutputs, RenderRequest, Rendered, render, render_open};
+pub use retain::{RetentionSink, ScrapeTrace};

@@ -81,6 +81,20 @@ pub async fn render(
     req: &RenderRequest,
     cancel: &CancellationToken,
 ) -> FcResult<Rendered> {
+    let (rendered, page) = render_open(backend, req, cancel).await?;
+    page.close().await;
+    Ok(rendered)
+}
+
+/// As [`render`], but a successful render leaves its page open. The caller must close it.
+///
+/// # Errors
+/// As [`render`]; the page is closed on failure.
+pub async fn render_open(
+    backend: &dyn BrowserBackend,
+    req: &RenderRequest,
+    cancel: &CancellationToken,
+) -> FcResult<(Rendered, Box<dyn Page>)> {
     let deadline = Instant::now() + req.timeout;
     let page = tokio::select! {
         () = cancel.cancelled() => return Err(FcError::new(ErrorCode::Conflict, "request cancelled")),
@@ -94,8 +108,13 @@ pub async fn render(
             result.unwrap_or_else(|_| Err(timed_out(req.timeout)))
         }
     };
-    page.close().await;
-    result
+    match result {
+        Ok(rendered) => Ok((rendered, page)),
+        Err(e) => {
+            page.close().await;
+            Err(e)
+        }
+    }
 }
 
 fn remaining(deadline: Instant) -> Duration {

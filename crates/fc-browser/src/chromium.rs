@@ -19,7 +19,7 @@ use url::Url;
 use crate::cdp::{CdpClient, CdpEvent, debugger_url};
 use crate::geo;
 use crate::isolation::ContainerIsolation;
-use crate::page::{BrowserBackend, Navigation, Page, PageSpec};
+use crate::page::{BrowserBackend, BrowserState, CdpAccess, Navigation, Page, PageSpec};
 
 const DESKTOP_VIEWPORT: (u32, u32) = (1280, 800);
 const MOBILE_VIEWPORT: (u32, u32) = (390, 844);
@@ -259,8 +259,21 @@ struct Lease {
 struct ProfileLease {
     slot: usize,
     _slot_permit: OwnedSemaphorePermit,
-    _lock: Option<OwnedMutexGuard<()>>,
-    scratch: Option<tempfile::TempDir>,
+    /// Held by a saving page until its changes are saved.
+    _writer: Option<OwnedMutexGuard<()>>,
+    /// The copy of the profile this browser runs on.
+    scratch: tempfile::TempDir,
+    /// Where to save it on close, and the lock on that directory's files.
+    save: Option<(PathBuf, Arc<tokio::sync::Mutex<()>>)>,
+}
+
+/// Locks of one profile directory.
+#[derive(Debug, Clone, Default)]
+struct ProfileLocks {
+    /// One saving page at a time.
+    writer: Arc<tokio::sync::Mutex<()>>,
+    /// Held only while files are copied in or out, so readers never wait for a saving session.
+    files: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// A page in the isolated Chromium.
@@ -272,6 +285,9 @@ pub struct ChromiumPage {
     lease: tokio::sync::Mutex<Option<Lease>>,
     pump: tokio::task::JoinHandle<()>,
     spec: PageSpec,
+    access: CdpAccess,
+    /// Init script installed by `import_state`, removed after the first navigation.
+    restore_script: Mutex<Option<String>>,
 }
 
 impl ChromiumPage {
@@ -293,6 +309,14 @@ impl ChromiumPage {
             .pointer("/result/value")
             .cloned()
             .unwrap_or(Value::Null))
+    }
+
+    /// Parameters naming this page's browser context (none when it has the whole browser).
+    fn context_params(&self) -> Value {
+        match &self.access.context {
+            Some(context) => json!({ "browserContextId": context }),
+            None => json!({}),
+        }
     }
 
     async fn apply_viewport(&self, viewport: Option<(u32, u32)>) -> FcResult<()> {
@@ -327,6 +351,52 @@ impl ChromiumPage {
             .await
             .map(|_| ())
     }
+}
+
+const EXPORT_STORAGE_JS: &str = r#"(() => {
+  const dump = s => { const o = {}; for (let i = 0; i < s.length; i++) { const k = s.key(i); o[k] = s.getItem(k); } return o; };
+  const out = { url: location.href, origin: location.origin, local: {}, session: {} };
+  try { out.local = dump(localStorage); out.session = dump(sessionStorage); } catch (e) {}
+  return out;
+})()"#;
+
+const RESTORE_STORAGE_JS: &str = r#"(state) => {
+  if (location.origin !== state.origin) return;
+  try {
+    for (const [k, v] of Object.entries(state.local)) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries(state.session)) sessionStorage.setItem(k, v);
+  } catch (e) {}
+}"#;
+
+/// A `Network.Cookie` (what the browser reports) as a `Network.CookieParam` (what it accepts).
+fn cookie_param(cookie: &Value) -> Option<Value> {
+    let mut param = serde_json::Map::new();
+    for field in [
+        "name",
+        "value",
+        "url",
+        "domain",
+        "path",
+        "secure",
+        "httpOnly",
+        "sameSite",
+        "priority",
+        "sourceScheme",
+        "sourcePort",
+        "partitionKey",
+    ] {
+        if let Some(value) = cookie.get(field).filter(|v| !v.is_null()) {
+            param.insert(field.into(), value.clone());
+        }
+    }
+    // Session cookies report `expires: -1`, which is not a valid input.
+    if let Some(expires) = cookie.get("expires").and_then(Value::as_f64)
+        && expires > 0.0
+    {
+        param.insert("expires".into(), expires.into());
+    }
+    let has = |name: &str| param.get(name).is_some_and(Value::is_string);
+    (has("name") && has("value")).then_some(Value::Object(param))
 }
 
 /// `(code, windowsVirtualKeyCode, text)` for the named keys `press` accepts.
@@ -460,6 +530,20 @@ impl Page for ChromiumPage {
             if tokio::time::timeout_at(deadline, notified).await.is_err() {
                 return Err(timed_out());
             }
+        }
+        // Restored storage is a starting point: it must not come back on later navigations.
+        let restore = self
+            .restore_script
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(identifier) = restore {
+            self.shared
+                .call(
+                    "Page.removeScriptToEvaluateOnNewDocument",
+                    json!({ "identifier": identifier }),
+                )
+                .await?;
         }
         let state = self.shared.state();
         match state.refusal.as_deref() {
@@ -725,6 +809,83 @@ impl Page for ChromiumPage {
         decode(&result, "data")
     }
 
+    async fn export_state(&self) -> FcResult<BrowserState> {
+        let cookies = self
+            .browser
+            .call(None, "Storage.getCookies", self.context_params())
+            .await?;
+        // A page without storage access (about:blank, a sandboxed document) has none to export.
+        let storage = self
+            .eval(EXPORT_STORAGE_JS, crate::cdp::CALL_TIMEOUT)
+            .await?;
+        let map = |name: &str| -> std::collections::BTreeMap<String, String> {
+            storage
+                .get(name)
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let text = |name: &str| -> String {
+            storage
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Ok(BrowserState {
+            url: text("url"),
+            cookies: cookies
+                .get("cookies")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            origin: text("origin"),
+            local_storage: map("local"),
+            session_storage: map("session"),
+        })
+    }
+
+    async fn import_state(&self, state: &BrowserState) -> FcResult<()> {
+        let cookies: Vec<Value> = state.cookies.iter().filter_map(cookie_param).collect();
+        if !cookies.is_empty() {
+            let mut params = self.context_params();
+            params["cookies"] = Value::Array(cookies);
+            self.browser
+                .call(None, "Storage.setCookies", params)
+                .await?;
+        }
+        if !state.local_storage.is_empty() || !state.session_storage.is_empty() {
+            let data = json!({
+                "origin": state.origin,
+                "local": state.local_storage,
+                "session": state.session_storage,
+            });
+            let added = self
+                .shared
+                .call(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    json!({ "source": format!("({RESTORE_STORAGE_JS})({data})") }),
+                )
+                .await?;
+            *self
+                .restore_script
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = added
+                .get("identifier")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+        }
+        Ok(())
+    }
+
+    fn cdp_access(&self) -> Option<CdpAccess> {
+        Some(self.access.clone())
+    }
+
     async fn style_dump(&self) -> FcResult<Value> {
         self.eval(STYLE_DUMP_JS, crate::cdp::CALL_TIMEOUT).await
     }
@@ -765,7 +926,15 @@ impl Page for ChromiumPage {
             tokio::time::sleep(Duration::from_millis(500)).await;
             self.backend.isolation.stop_browser(profile.slot).await;
             self.backend.release_slot(profile.slot);
-            drop(profile.scratch);
+            if let Some((dir, files)) = &profile.save {
+                let _files = files.lock().await;
+                let (from, to) = (profile.scratch.path().to_path_buf(), dir.clone());
+                let saved = tokio::task::spawn_blocking(move || save_profile(&from, &to)).await;
+                if !matches!(saved, Ok(Ok(()))) {
+                    tracing::error!(?saved, "saving a browser profile failed");
+                }
+            }
+            drop(profile);
         }
     }
 }
@@ -796,11 +965,11 @@ struct Inner {
     isolation: ContainerIsolation,
     policy: Arc<EgressPolicy>,
     adblock: Option<Arc<AdBlocker>>,
-    shared_browser: tokio::sync::Mutex<Option<CdpClient>>,
+    shared_browser: tokio::sync::Mutex<Option<(CdpClient, String)>>,
     pages: Arc<Semaphore>,
     profile_slots: Arc<Semaphore>,
     free_slots: Mutex<Vec<usize>>,
-    profile_locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    profile_locks: Mutex<HashMap<PathBuf, ProfileLocks>>,
 }
 
 /// The containerised-Chromium backend.
@@ -834,27 +1003,28 @@ impl ChromiumBackend {
         }
     }
 
-    async fn shared_browser(&self) -> FcResult<CdpClient> {
+    async fn shared_browser(&self) -> FcResult<(CdpClient, String)> {
         let mut guard = self.inner.shared_browser.lock().await;
-        if let Some(client) = guard.as_ref()
+        if let Some((client, url)) = guard.as_ref()
             && client.is_open()
             && client
                 .call(None, "Browser.getVersion", json!({}))
                 .await
                 .is_ok()
         {
-            return Ok(client.clone());
+            return Ok((client.clone(), url.clone()));
         }
         let addr = self.inner.isolation.start_browser(0, None).await?;
-        let client = CdpClient::connect(&debugger_url(addr).await?).await?;
-        *guard = Some(client.clone());
-        Ok(client)
+        let url = debugger_url(addr).await?;
+        let client = CdpClient::connect(&url).await?;
+        *guard = Some((client.clone(), url.clone()));
+        Ok((client, url))
     }
 
     async fn profile_browser(
         &self,
         spec: &crate::page::ProfileSpec,
-    ) -> FcResult<(CdpClient, ProfileLease)> {
+    ) -> FcResult<(CdpClient, String, ProfileLease)> {
         let slot_permit = self
             .inner
             .profile_slots
@@ -871,13 +1041,15 @@ impl ChromiumBackend {
             .ok_or_else(|| FcError::internal("no free profile slot despite a permit"))?;
         let result = self.open_profile(spec, slot).await;
         match result {
-            Ok((client, lock, scratch)) => Ok((
+            Ok((client, url, writer, scratch, save)) => Ok((
                 client,
+                url,
                 ProfileLease {
                     slot,
                     _slot_permit: slot_permit,
-                    _lock: lock,
+                    _writer: writer,
                     scratch,
+                    save,
                 },
             )),
             Err(e) => {
@@ -892,15 +1064,10 @@ impl ChromiumBackend {
         &self,
         spec: &crate::page::ProfileSpec,
         slot: usize,
-    ) -> FcResult<(
-        CdpClient,
-        Option<OwnedMutexGuard<()>>,
-        Option<tempfile::TempDir>,
-    )> {
+    ) -> FcResult<OpenProfile> {
         let io =
             |e: std::io::Error| FcError::internal(format!("preparing the browser profile: {e}"));
-        tokio::fs::create_dir_all(&spec.dir).await.map_err(io)?;
-        let lock = self
+        let locks = self
             .inner
             .profile_locks
             .lock()
@@ -908,33 +1075,95 @@ impl ChromiumBackend {
             .entry(spec.dir.clone())
             .or_default()
             .clone();
-        let guard = lock.lock_owned().await;
-        // Without saveChanges the session runs on a throwaway copy, so nothing is persisted and
-        // the profile itself is only locked for the duration of the copy.
-        let (mount, guard, scratch) = if spec.save_changes {
-            (spec.dir.clone(), Some(guard), None)
+        let writer = if spec.save_changes {
+            Some(locks.writer.lock_owned().await)
         } else {
+            None
+        };
+        // Every browser runs on a copy. A saving one replaces the profile when it closes, so
+        // other pages always see a complete profile, and a crash never leaves a torn one.
+        let scratch = {
+            let _files = locks.files.lock().await;
             let source = spec.dir.clone();
-            let scratch =
-                tokio::task::spawn_blocking(move || -> std::io::Result<tempfile::TempDir> {
-                    let scratch = tempfile::tempdir()?;
-                    copy_dir(&source, scratch.path())?;
-                    Ok(scratch)
-                })
-                .await
-                .map_err(|e| FcError::internal(format!("copying the browser profile: {e}")))?
-                .map_err(io)?;
-            drop(guard);
-            (scratch.path().to_path_buf(), None, Some(scratch))
+            tokio::task::spawn_blocking(move || -> std::io::Result<tempfile::TempDir> {
+                let _files = lock_profile(&source)?;
+                restore_interrupted_save(&source)?;
+                std::fs::create_dir_all(&source)?;
+                let scratch = tempfile::tempdir()?;
+                copy_dir(&source, scratch.path())?;
+                Ok(scratch)
+            })
+            .await
+            .map_err(|e| FcError::internal(format!("copying the browser profile: {e}")))?
+            .map_err(io)?
         };
         let addr = self
             .inner
             .isolation
-            .start_browser(slot, Some(&mount))
+            .start_browser(slot, Some(scratch.path()))
             .await?;
-        let client = CdpClient::connect(&debugger_url(addr).await?).await?;
-        Ok((client, guard, scratch))
+        let url = debugger_url(addr).await?;
+        let client = CdpClient::connect(&url).await?;
+        let save = spec
+            .save_changes
+            .then(|| (spec.dir.clone(), locks.files.clone()));
+        Ok((client, url, writer, scratch, save))
     }
+}
+
+type OpenProfile = (
+    CdpClient,
+    String,
+    Option<OwnedMutexGuard<()>>,
+    tempfile::TempDir,
+    Option<(PathBuf, Arc<tokio::sync::Mutex<()>>)>,
+);
+
+fn beside(dir: &Path, suffix: &str) -> PathBuf {
+    let mut name = dir.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Keep other processes off a profile's files until the returned file is dropped. Between
+/// processes the last save wins; a profile is never a mixture of two.
+fn lock_profile(dir: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::File::create(beside(dir, ".lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// Replace the profile at `dir` with the contents of `from`.
+fn save_profile(from: &Path, dir: &Path) -> std::io::Result<()> {
+    let _files = lock_profile(dir)?;
+    let (new, old) = (beside(dir, ".new"), beside(dir, ".old"));
+    for leftover in [&new, &old] {
+        if leftover.exists() {
+            std::fs::remove_dir_all(leftover)?;
+        }
+    }
+    std::fs::create_dir_all(&new)?;
+    copy_dir(from, &new)?;
+    if dir.exists() {
+        std::fs::rename(dir, &old)?;
+    }
+    std::fs::rename(&new, dir)?;
+    if old.exists() {
+        std::fs::remove_dir_all(&old)?;
+    }
+    Ok(())
+}
+
+/// A save interrupted between its two renames left the previous profile under `.old`.
+fn restore_interrupted_save(dir: &Path) -> std::io::Result<()> {
+    let old = beside(dir, ".old");
+    if !dir.exists() && old.exists() {
+        std::fs::rename(&old, dir)?;
+    }
+    Ok(())
 }
 
 impl Inner {
@@ -976,12 +1205,15 @@ impl BrowserBackend for ChromiumBackend {
             .acquire_owned()
             .await
             .map_err(|_| FcError::internal("browser pool closed"))?;
-        let (browser, profile) = match &spec.profile {
+        let (browser, ws_url, profile) = match &spec.profile {
             Some(profile) => {
-                let (client, lease) = self.profile_browser(profile).await?;
-                (client, Some(lease))
+                let (client, url, lease) = self.profile_browser(profile).await?;
+                (client, url, Some(lease))
             }
-            None => (self.shared_browser().await?, None),
+            None => {
+                let (client, url) = self.shared_browser().await?;
+                (client, url, None)
+            }
         };
         let opened: FcResult<(Option<String>, String, String)> = async {
             let context = if profile.is_some() {
@@ -1000,9 +1232,15 @@ impl BrowserBackend for ChromiumBackend {
                     .map(str::to_string)
             };
             let mut params = json!({ "url": "about:blank" });
+            // A page can't fill the browser's container with files.
+            let mut downloads = json!({ "behavior": "deny" });
             if let Some(context) = &context {
                 params["browserContextId"] = Value::String(context.clone());
+                downloads["browserContextId"] = Value::String(context.clone());
             }
+            browser
+                .call(None, "Browser.setDownloadBehavior", downloads)
+                .await?;
             let target = browser.call(None, "Target.createTarget", params).await?;
             let target = target
                 .get("targetId")
@@ -1074,7 +1312,14 @@ impl BrowserBackend for ChromiumBackend {
                 }
             }
         });
+        let access = CdpAccess {
+            ws_url,
+            context: context.clone(),
+            target: target.clone(),
+        };
         let page = ChromiumPage {
+            access,
+            restore_script: Mutex::new(None),
             shared,
             browser,
             backend: self.inner.clone(),
@@ -1099,6 +1344,18 @@ impl BrowserBackend for ChromiumBackend {
             .await
             .map(|_| ())
             .map_err(|e| e.message)
+    }
+
+    fn free_pages(&self) -> Option<usize> {
+        Some(self.inner.pages.available_permits())
+    }
+
+    fn free_profile_pages(&self) -> Option<usize> {
+        Some(self.inner.profile_slots.available_permits())
+    }
+
+    async fn sweep_stale(&self) {
+        crate::instance::sweep_stale(self.inner.isolation.runtime()).await;
     }
 
     async fn shutdown(&self) {
@@ -1202,6 +1459,45 @@ mod tests {
         let a3 = paper_size(Some("A3")).unwrap();
         let a4 = paper_size(Some("A4")).unwrap();
         assert!((a3.0 - a4.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn saving_a_profile_replaces_it_completely_and_survives_interruption() {
+        let root = tempfile::tempdir().unwrap();
+        let (dir, from) = (root.path().join("p"), root.path().join("scratch"));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/stale"), b"1").unwrap();
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        std::fs::write(from.join("sub/fresh"), b"2").unwrap();
+        std::fs::write(from.join("SingletonLock"), b"").unwrap();
+        save_profile(&from, &dir).unwrap();
+        assert!(dir.join("sub/fresh").exists());
+        assert!(!dir.join("sub/stale").exists() && !dir.join("SingletonLock").exists());
+        // Killed between the renames: the old profile is still there, under another name.
+        std::fs::rename(&dir, beside(&dir, ".old")).unwrap();
+        restore_interrupted_save(&dir).unwrap();
+        assert!(dir.join("sub/fresh").exists());
+        // A leftover of an interrupted save never blocks the next one.
+        std::fs::create_dir_all(beside(&dir, ".new").join("junk")).unwrap();
+        save_profile(&from, &dir).unwrap();
+        assert!(!dir.join("junk").exists());
+    }
+
+    #[test]
+    fn exported_cookies_become_valid_cookie_parameters() {
+        let param = cookie_param(&json!({
+            "name": "a", "value": "1", "domain": "x.test", "path": "/", "expires": -1,
+            "size": 2, "httpOnly": true, "secure": false, "session": true
+        }))
+        .unwrap();
+        assert_eq!(
+            param,
+            json!({ "name": "a", "value": "1", "domain": "x.test", "path": "/", "secure": false,
+                    "httpOnly": true })
+        );
+        let dated = cookie_param(&json!({ "name": "a", "value": "", "expires": 99.5 })).unwrap();
+        assert_eq!(dated["expires"], json!(99.5));
+        assert_eq!(cookie_param(&json!({ "name": "a" })), None);
     }
 
     #[test]

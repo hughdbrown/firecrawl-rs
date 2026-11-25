@@ -29,7 +29,7 @@ pub fn enabled() -> bool {
     std::env::var("FERROCRAWL_BROWSER_TESTS").as_deref() == Ok("1")
 }
 
-fn docker(args: &[&str]) -> String {
+pub fn docker(args: &[&str]) -> String {
     let out = Command::new(RUNTIME)
         .args(args)
         .output()
