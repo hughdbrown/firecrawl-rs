@@ -62,12 +62,12 @@ It also provides:
 | `json`, `summary`, `question`, `query`, `product`, `menu` formats; `changeTracking` by field; `onlyCleanContent`, `checkPromptInjection`; `/v2/extract` | Works with an OpenAI-compatible endpoint (`[llm]` in the configuration); 503 without one. See [docs/features/llm.md](docs/features/llm.md) |
 | PDF, Office, EPUB and image parsing (`/v2/parse`, and document URLs anywhere); `audio` and `video` formats | Work. Images and scanned PDFs need OCR models (`just ocr-models`); audio and video need Docker and `just images`. See [docs/features/docs.md](docs/features/docs.md) |
 | Browser sessions: `/v2/scrape/{jobId}/interact`, `/v2/interact`, live view, CDP | Work, need Docker; code needs `just images-sandbox`, prompts need `[llm]`. See [docs/features/interact.md](docs/features/interact.md) |
-| Agent, monitors | Not yet |
+| Agent, monitors, team API | No; cut from the scope |
 | MCP server (`ferrocrawl mcp`) and CLI | Work for every endpoint above; see [docs/features/mcp.md](docs/features/mcp.md) |
 | Research, protein, developer and government indexes; data providers, tool discovery and skills (`alexandria`, `domainTools`) | Work, on free public APIs; optional keys add sources. See [docs/features/index.md](docs/features/index.md) |
-| `/v1/*` | Not yet |
+| `/v1/*` | No; cut from the scope |
 | Background service (`ferrocrawl service`, `just deploy`) and the macOS menu bar app | Work; see [docs/features/menubar.md](docs/features/menubar.md) |
-| Docker Compose deployment (`just compose-deploy`) | Not yet |
+| Docker Compose deployment (`just compose-deploy`) | No; cut from the scope |
 
 [docs/PARITY.md](docs/PARITY.md) has the status of every endpoint, field and enum value.
 [docs/API_COMPAT.md](docs/API_COMPAT.md) covers behavior, and
@@ -415,7 +415,7 @@ Clients configured with JSON (Claude Desktop, Cursor and others):
 The official server also works, with `ferrocrawl serve` running: set
 `FIRECRAWL_API_URL=http://127.0.0.1:3002` for `npx -y firecrawl-mcp@3.41.0`.
 
-It advertises all of Firecrawl's tools; those for endpoints that aren't built yet (the agent
+It advertises all of Firecrawl's tools; those for endpoints that aren't built (the agent
 and monitors) come back as tool errors saying so. If your client can restrict tools, leave
 those out, so that the model doesn't waste turns on them.
 

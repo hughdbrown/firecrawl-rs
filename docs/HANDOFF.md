@@ -1,7 +1,7 @@
-# Handoff (2026-11-24)
+# Handoff (2026-11-25)
 
-Work stopped because the session quota ran out. Everything below is for a new model or agents with
-no prior context.
+For a new model or agents with no prior context. **The user cut the scope on 2026-11-25** (see
+`docs/STATUS.md`): build nothing from "Cut" below unless they ask.
 
 ## The goal, in the user's words
 
@@ -16,69 +16,28 @@ no prior context.
 
 ## State
 
-- `main` holds everything but the unmerged branches below and M13, M19, M21 and M22: scrape, map, crawl, batch
+- `main` holds everything but what is under "Cut": scrape, map, crawl, batch
   scrape, webhooks, the isolated browser, search (M10), LLM features (M11), MCP and CLI (M20), the menu
   bar app, documents and media (M7, M17), indexes and the tool registry (M15, M16), interact (M12), README, `docs/OPERATIONS.md` and `skills/ferrocrawl`. Every commit since `5c6a88e`
   builds with `--locked` and passes the default tests. Before search was merged, `just images` and
   two consecutive `just test-gated` runs passed (6 of 6, real Chromium and both pinned SDKs; one run
   reported one test as leaky).
 - Parity: 561 implemented, 300 emulated, 964 missing of 1825 (`docs/PARITY.md`).
-- v0.1.0 is **not tagged**. Still open: the security checklist review (PROMPT.md section 9).
+- v0.1.0 is **not tagged**. A focused security check was done on 2026-11-25; the full checklist (PROMPT.md section 9) was not.
 - `just deploy` builds, installs and starts the per-user background service and, on macOS, the
   menu bar app (`docs/features/menubar.md`). The Compose recipes are `compose-*` and still fail by
   design (no `compose.yaml`).
 
-## Unmerged branches
+## Cut
 
-Each branches from the old `2e1e3c0`. They were stopped early, none was reviewed, and the last commit
-on each may be WIP that does not compile or pass tests. The worktree directories are gone: run
-`git worktree prune`, then add a worktree per branch. **Read `docs/handoff/<slice>.md` there first.**
-If it is missing, inspect `git log 2e1e3c0..<branch>`.
+- **M14 monitors and M18 team, feedback and threat protection:** unfinished on `int-monitor`, never
+  reviewed or gated. It replaces `wt-monitor`.
+- **M13 agent, M19 `/v1`, M21 packaging and compat proof, M22 hardening:** not started.
 
-`main` was rewritten from `5c6a88e`, so move each branch onto it before anything else. `97b78ed` is
-the rewritten `2e1e3c0`:
+Every other slice is merged. The `wt-*`, `phase-*` and other `int-*` branches are superseded.
 
-```text
-git rebase --onto 97b78ed 2e1e3c0 <branch>
-```
-
-Tried on 2026-11-24: clean for all the branches below. Merging onto the tip may conflict further. A rebased branch must
-pass `active` to `Store::claim_job_limited` and `fail_exhausted_jobs`, and must add its schema to the
-one list in `Store::init`.
-
-| Branch | Slice | CONFLICTS IDs |
-|---|---|---|
-| wt-monitor | M14 monitors, M18 team and threat protection | C-080..089 |
-
-Older worktrees (phase-2, phase-3, phase-4, wt-crawl, wt-docparse, wt-llm) are already merged or superseded.
-
-### wt-search: merged
-
-`main` has a rebuilt copy of its commits, with fixes, so git still lists the original `wt-search` as
-unmerged. Don't merge it again. Details are in `docs/features/search.md` and
-`docs/handoff/search.md`. Not run on it: the real-Chromium and LLM gates. Gaps:
-
-- `threatProtection` gives 501 (wt-monitor).
-- The DuckDuckGo fallback is off by default (C-038), obeys robots.txt (C-031), uses hand-written
-  fixtures and was never checked live.
-- `location` and some `tbs` forms are emulated with warnings (C-036).
-
-### wt-monitor: not merged
-
-An earlier merge commit claimed otherwise. Its `feedback` table no longer clashes, but
-`Store::put_feedback` does (see the hazards).
-
-## Recommended order
-
-1. wt-menubar, wt-mcp, wt-llmwire (M11), wt-docs (M7, M17; C-110, C-111), wt-index (M15, M16;
-   C-120 to C-129) and wt-interact (M12; C-130 to C-139) are merged.
-2. wt-monitor.
-3. Then M13 agent (needs search and LLM), M19 v1, M21 packaging and compat proof, M22 hardening.
-
-For each branch: finish it using `docs/handoff/BRIEF.md` (rules, quality bar, conflict avoidance),
-rebase it as above, run `just ci` and `just test-gated`, review, merge, regenerate
-`docs/PARITY.md` (branches must not commit it), and update README ("What works today", the
-migration table, the MCP tool list), STATUS and API_COMPAT.
+Known gaps in search: `threatProtection` gives 501; the DuckDuckGo fallback is off by default (C-038)
+and was never checked live; `location` and some `tbs` forms are emulated with warnings (C-036).
 
 ## Merge hazards
 
