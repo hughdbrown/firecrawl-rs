@@ -6,6 +6,7 @@
 pub mod artifacts;
 pub mod clock;
 pub mod config;
+pub mod dirs;
 pub mod effects;
 pub mod error;
 pub mod ids;

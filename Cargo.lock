@@ -1628,6 +1628,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fc-service"
+version = "0.1.0"
+dependencies = [
+ "fc-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "url",
+]
+
+[[package]]
 name = "fc-store"
 version = "0.1.0"
 dependencies = [
@@ -1711,6 +1726,7 @@ dependencies = [
  "fc-scrape",
  "fc-search",
  "fc-server",
+ "fc-service",
  "fc-store",
  "fc-testkit",
  "fc-wire",

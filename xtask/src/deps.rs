@@ -89,6 +89,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("fc-mcp", &["fc-core", "fc-wire"]),
+    ("fc-service", &["fc-core"]),
     ("fc-testkit", &["fc-core"]),
 ];
 

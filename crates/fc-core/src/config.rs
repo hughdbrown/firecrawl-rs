@@ -28,6 +28,7 @@ pub struct Config {
     pub mail: MailConfig,
     pub mcp: McpConfig,
     pub storage: StorageConfig,
+    pub log: LogConfig,
 }
 
 /// One configured API key, bound to a stable principal.
@@ -578,6 +579,53 @@ impl Default for StorageConfig {
     }
 }
 
+/// How much the server logs. `FERROCRAWL_LOG` overrides it.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    #[default]
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    /// The level's name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+}
+
+/// Server log level, and rotation of the background service's log file.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct LogConfig {
+    pub level: LogLevel,
+    /// The log file is rotated at this size.
+    pub max_bytes: u64,
+    /// Rotated files kept.
+    pub max_files: u32,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            level: LogLevel::Warn,
+            max_bytes: 10 * 1024 * 1024,
+            max_files: 5,
+        }
+    }
+}
+
 /// A configuration problem, naming the offending key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid config `{key}`: {reason}")]
@@ -795,6 +843,18 @@ mod tests {
         .unwrap();
         assert!(cfg.llm.zdr_safe);
         assert!(!cfg.llm.agent_models["spark-2"].zdr_safe);
+    }
+
+    #[test]
+    fn log_settings_parse_and_bad_levels_are_rejected() {
+        let cfg: Config = toml::from_str("[log]\nlevel = \"debug\"\nmax_files = 2\n").unwrap();
+        assert_eq!(cfg.log.level.as_str(), "debug");
+        assert_eq!(
+            (cfg.log.max_bytes, cfg.log.max_files),
+            (10 * 1024 * 1024, 2)
+        );
+        assert_eq!(Config::default().log.level, LogLevel::Warn);
+        assert!(toml::from_str::<Config>("[log]\nlevel = \"loud\"\n").is_err());
     }
 
     #[test]

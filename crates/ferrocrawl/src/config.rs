@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use fc_core::config::Config;
+use fc_core::dirs::user_config_file;
+pub use fc_core::dirs::user_data_dir;
 
 /// Which command the configuration is for: where its file may be, and where data goes when
 /// `storage` is not configured.
@@ -37,39 +39,6 @@ pub enum DataHome {
 /// Load, apply environment overrides, and validate.
 pub fn load(explicit: Option<&Path>, home: DataHome) -> Result<Config> {
     load_with_env(explicit, home, std::env::vars())
-}
-
-/// The per-user data directory: `$XDG_DATA_HOME/ferrocrawl`, else `~/.local/share/ferrocrawl`
-/// (`%LOCALAPPDATA%\ferrocrawl` on Windows).
-pub fn user_data_dir(env: &[(String, String)]) -> Option<PathBuf> {
-    let var = |name: &str| {
-        env.iter()
-            .find(|(k, v)| k == name && !v.is_empty())
-            .map(|(_, v)| PathBuf::from(v))
-    };
-    // The XDG rules: a relative path is invalid and ignored.
-    if let Some(dir) = var("XDG_DATA_HOME").filter(|d| d.is_absolute()) {
-        return Some(dir.join("ferrocrawl"));
-    }
-    if cfg!(windows) {
-        return Some(var("LOCALAPPDATA")?.join("ferrocrawl"));
-    }
-    Some(
-        var("HOME")
-            .filter(|d| d.is_absolute())?
-            .join(".local/share/ferrocrawl"),
-    )
-}
-
-fn user_config_file(env: &[(String, String)]) -> Option<PathBuf> {
-    let var = |name: &str| {
-        env.iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| PathBuf::from(v))
-            .filter(|d| d.is_absolute())
-    };
-    let dir = var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?;
-    Some(dir.join("ferrocrawl/ferrocrawl.toml"))
 }
 
 /// Point unconfigured storage at `dir`. Configured storage is left alone as a whole, so that the

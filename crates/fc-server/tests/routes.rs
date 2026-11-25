@@ -317,6 +317,10 @@ async fn health_endpoints_conform_to_local_contracts_and_need_no_auth() {
         "{text}"
     );
     assert!(
+        text.contains("ferrocrawl_jobs{state=\"queued\"} 0\nferrocrawl_jobs{state=\"running\"} 0"),
+        "{text}"
+    );
+    assert!(
         !text.contains("019a0000"),
         "concrete IDs must not appear in labels: {text}"
     );

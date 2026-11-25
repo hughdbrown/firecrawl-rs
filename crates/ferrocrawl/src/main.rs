@@ -6,6 +6,7 @@ mod config;
 mod doctor;
 mod engine;
 mod mcp;
+mod service;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -94,6 +95,8 @@ enum Command {
     Doctor,
     /// Download the configured ad/cookie filter lists into the local cache.
     AdblockUpdate,
+    /// Run the server in the background: start, stop, restart, status, logs, enable, disable.
+    Service(service::ServiceArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -106,10 +109,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("FERROCRAWL_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
-        )
+        .with_env_filter(service::log_filter(&cli))
         .init();
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
@@ -131,6 +131,9 @@ fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<ExitCode> {
+    if let Command::Service(args) = cli.command {
+        return service::run(cli.config.as_deref(), args).await;
+    }
     let home = match cli.command {
         Command::Serve | Command::Doctor | Command::AdblockUpdate => DataHome::Server,
         _ => DataHome::User,
@@ -141,6 +144,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Doctor => doctor::run(config).await,
         Command::AdblockUpdate => adblock_update(&config).await,
         Command::Mcp(args) => mcp::run(config, args, cli.api_url, cli.api_key).await,
+        Command::Service(args) => service::run(cli.config.as_deref(), args).await,
         command => {
             let ctx = cli::Ctx::open(config, cli.api_url.as_deref(), cli.api_key).await?;
             let (outcome, as_json) = client(&ctx, command).await;
@@ -172,9 +176,11 @@ async fn client(ctx: &cli::Ctx, command: Command) -> (cli::Outcome, bool) {
         Command::Feedback(args) => cli::feedback::run(ctx, args).await,
         Command::SearchFeedback(args) => cli::feedback::search(ctx, args).await,
         Command::CreditUsage(args) => cli::usage::run(ctx, args).await,
-        Command::Mcp(_) | Command::Serve | Command::Doctor | Command::AdblockUpdate => {
-            (Ok(ExitCode::SUCCESS), false)
-        }
+        Command::Mcp(_)
+        | Command::Serve
+        | Command::Doctor
+        | Command::AdblockUpdate
+        | Command::Service(_) => (Ok(ExitCode::SUCCESS), false),
     }
 }
 
@@ -230,6 +236,7 @@ async fn serve(config: Config) -> Result<ExitCode> {
     let (stop, signal) = (mcp::stop_signal()?, shutdown.clone());
     tokio::spawn(async move {
         stop.cancelled().await;
+        service::stopping();
         signal.cancel();
     });
     let sweeper = engine.spawn_sweeper();

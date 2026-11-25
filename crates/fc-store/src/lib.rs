@@ -11,11 +11,13 @@ mod past_urls;
 mod sealed;
 mod search;
 mod source_cache;
+mod unfinished;
 mod work;
 
 pub use past_urls::KnownUrl;
 pub use search::{NewFeedback, RecordedFeedback, SearchRecord};
 pub use source_cache::{CachedSource, ContentSnapshot};
+pub use unfinished::UnfinishedJobs;
 pub use work::{
     Aliased, Created, Delivery, Enqueued, Fence, Idempotency, JobCounts, JobError, JobLimits,
     JobView, NewJob, NewWork, PageRead, Stage, StoredWebhook, WorkItem, WorkState, WorkTx,

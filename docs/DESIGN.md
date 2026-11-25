@@ -40,6 +40,7 @@ fc-interact      ← fc-core, fc-policy, fc-browser, fc-llm, fc-store
 fc-agent         ← fc-core, fc-llm, fc-store, fc-jobs
 fc-monitor       ← fc-core, fc-llm, fc-store, fc-jobs
 fc-mcp           ← fc-core, fc-wire
+fc-service       ← fc-core
 fc-server        ← all service crates
 ferrocrawl (bin) ← everything
 ```

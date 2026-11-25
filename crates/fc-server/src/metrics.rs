@@ -62,5 +62,20 @@ pub async fn track(State(state): State<AppState>, request: Request, next: Next) 
 
 /// `GET /metrics` (admin listener).
 pub async fn render(State(state): State<AppState>) -> String {
-    state.metrics.render()
+    let mut out = state.metrics.render();
+    // Totals over all principals: counts only, and only on the admin listener.
+    match state.store.unfinished_jobs(state.clock.now_utc()).await {
+        Ok(jobs) => {
+            let _ = write!(
+                out,
+                "# HELP ferrocrawl_jobs Unfinished jobs by state.\n\
+                 # TYPE ferrocrawl_jobs gauge\n\
+                 ferrocrawl_jobs{{state=\"queued\"}} {}\n\
+                 ferrocrawl_jobs{{state=\"running\"}} {}\n",
+                jobs.queued, jobs.running
+            );
+        }
+        Err(e) => tracing::warn!(error = %e, "counting unfinished jobs failed"),
+    }
+    out
 }

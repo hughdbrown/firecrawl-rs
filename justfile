@@ -108,7 +108,15 @@ test-doc:
 # run explicitly with test-llm; each gate fails if it selects zero tests.
 test-gated: spec
     FERROCRAWL_BROWSER_TESTS=1 cargo {{cargo_config}} nextest run --workspace --locked \
-        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke)'
+        --run-ignored only --no-tests=fail -E 'not test(routes_cover_every_pinned_operation) & not binary(ollama_smoke) & not test(launchd_runs_the_enabled_service)'
+
+# The real-launchd test. Needs a macOS login session and takes about a minute. It uses a
+# temporary home and a launchd label of its own.
+[macos]
+test-mac:
+    FERROCRAWL_LAUNCHD_TESTS=1 cargo {{cargo_config}} nextest run \
+        -p ferrocrawl --locked --run-ignored only --no-tests=fail \
+        -E 'test(launchd_runs_the_enabled_service)'
 
 # Real local-model smoke test. Set FERROCRAWL_LLM_MODEL and optionally FERROCRAWL_LLM_BASE_URL.
 test-llm:
@@ -134,7 +142,11 @@ ci: fmt-check check clippy deps deny test test-contract test-doc parity-check
 # Run and deploy
 # ---------------------------------------------------------------------------------------------
 
-# Run the server locally with an optional config file.
+# Where `just deploy` installs, e.g. `just bin_dir=/opt/x deploy`.
+bin_dir := home_directory() / ".local/bin"
+target_dir := env("CARGO_TARGET_DIR", justfile_directory() / "target")
+
+# Run the server in the foreground with an optional config file.
 serve config="ferrocrawl.toml":
     cargo {{cargo_config}} run --locked -p ferrocrawl -- serve --config {{config}}
 
@@ -147,28 +159,76 @@ images:
     docker build -f deploy/egress.Dockerfile -t ferrocrawl-egress:latest .
     docker build -t ferrocrawl-browser:latest deploy/browser
 
+# Build, install and (re)start ferrocrawl on this machine.
+deploy: release _install _images-if-docker
+    @"{{bin_dir}}/ferrocrawl" service restart
+    @just --justfile "{{justfile()}}" bin_dir="{{bin_dir}}" _after-deploy
+
+# Stop the background service.
+stop: _require-installed
+    @"{{bin_dir}}/ferrocrawl" service stop
+
+# Show the background service's state.
+status: _require-installed
+    @"{{bin_dir}}/ferrocrawl" service status || [ $? -eq 3 ]
+
+# Follow the background service's log.
+logs: _require-installed
+    @"{{bin_dir}}/ferrocrawl" service logs -f
+
+# Install by renaming, so that a running ferrocrawl keeps its old file until it restarts.
+_install:
+    @mkdir -p "{{bin_dir}}"
+    @cp "{{target_dir}}/release/ferrocrawl" "{{bin_dir}}/.ferrocrawl.new"
+    @mv -f "{{bin_dir}}/.ferrocrawl.new" "{{bin_dir}}/ferrocrawl"
+    @echo "installed {{bin_dir}}/ferrocrawl"
+
+_images-if-docker:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! docker info >/dev/null 2>&1; then
+        echo "warning: Docker is not running, so the browser images were not built. Scraping works;" >&2
+        echo "         screenshots, actions and JavaScript rendering need: start Docker, then 'just images'" >&2
+    elif ! just --justfile "{{justfile()}}" images; then
+        echo "warning: building the browser images failed; run 'just images' to see why" >&2
+    fi
+
+_after-deploy:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    "{{bin_dir}}/ferrocrawl" service status
+    echo
+    echo "Try it:          {{bin_dir}}/ferrocrawl scrape https://example.com"
+    echo "Agents:          claude mcp add ferrocrawl -- {{bin_dir}}/ferrocrawl mcp --api-url <the API URL above>"
+    echo "Control:         just status, just stop, just logs; ferrocrawl service --help"
+    echo "Start at login:  {{bin_dir}}/ferrocrawl service enable"
+    case ":$PATH:" in *":{{bin_dir}}:"*) ;; *) echo "note: {{bin_dir}} is not on your PATH" ;; esac
+
+_require-installed:
+    @test -x "{{bin_dir}}/ferrocrawl" || { echo "ferrocrawl is not installed in {{bin_dir}}; run 'just deploy'" >&2; exit 1; }
+
 # Build the compose stack's images.
-docker-build: _require-compose
+compose-build: _require-compose
     docker compose -f {{compose_file}} build
 
-# Start the full stack (ferrocrawl, fc-egress, SearXNG, sandbox runner) in the background.
-up: _require-compose
+# Start the full compose stack (ferrocrawl, fc-egress, SearXNG, sandbox runner) in the background.
+compose-up: _require-compose
     docker compose -f {{compose_file}} up -d
 
-# Start the stack including the optional Ollama profile.
-up-llm: _require-compose
+# Start the compose stack including the optional Ollama profile.
+compose-up-llm: _require-compose
     docker compose -f {{compose_file}} --profile ollama up -d
 
-# Stop the stack.
-down: _require-compose
+# Stop the compose stack.
+compose-down: _require-compose
     docker compose -f {{compose_file}} down
 
-# Follow stack logs.
-logs: _require-compose
+# Follow the compose stack's logs.
+compose-logs: _require-compose
     docker compose -f {{compose_file}} logs -f
 
-# Deploy: build images and (re)start the stack.
-deploy: docker-build up
+# Build the compose stack's images and (re)start it.
+compose-deploy: compose-build compose-up
 
 # Search backend, pinned by digest (multi-arch index of searxng/searxng:latest, 2026-11-24).
 searxng_image := "searxng/searxng@sha256:a7fc607aa6723f5a8982105bcc5ffba4d1b9fc7c6922a31a88d6e4cba49ef12a"
