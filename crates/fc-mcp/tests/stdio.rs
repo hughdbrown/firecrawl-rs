@@ -518,3 +518,23 @@ async fn shutdown_stops_at_once_and_cancels_crawls() {
         .unwrap();
     assert!(fake.calls().contains(&"DELETE /v2/crawl/j1".to_string()));
 }
+
+/// Both messages arrive at once, so nothing has run between them.
+#[tokio::test]
+async fn a_cancellation_right_behind_its_call_is_not_lost() {
+    let fake = Arc::new(Fake::default());
+    fake.hang("POST /v2/scrape");
+    fake.on("POST /v2/map", 200, json!({"success": true, "links": []}));
+    let mut client = Client::start(&fake, settings());
+    let scrape = call(1, "firecrawl_scrape", json!({"url": "x.test"}));
+    client
+        .raw(format!("{scrape}\n{}\n", cancelled(1)).as_bytes())
+        .await;
+    client.silent().await;
+    // The call is over: its ID is free.
+    client
+        .send(call(1, "firecrawl_map", json!({"url": "x.test"})))
+        .await;
+    let reply = client.next().await;
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+}

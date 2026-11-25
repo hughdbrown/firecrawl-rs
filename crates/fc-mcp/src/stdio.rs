@@ -153,16 +153,16 @@ async fn accept(session: &Arc<Session>, line: &[u8], out: &Outbox, calls: &mut J
                 let _ = out.send(reply).await;
             }
         }
-        Work::Request { id, method, params } if method == "initialize" => {
+        Work::Request(request) if request.method == "initialize" => {
             // Answered in order, so that what follows sees the negotiated version.
-            if let Some(reply) = session.request(&id, &method, params, None, out).await {
+            if let Some(reply) = session.request(*request, None, out).await {
                 let _ = out.send(reply).await;
             }
         }
-        Work::Request { id, method, params } => {
+        Work::Request(request) => {
             let (session, out) = (session.clone(), out.clone());
             calls.spawn(async move {
-                if let Some(reply) = session.request(&id, &method, params, None, &out).await {
+                if let Some(reply) = session.request(*request, None, &out).await {
                     let _ = out.send(reply).await;
                 }
             });
@@ -170,10 +170,9 @@ async fn accept(session: &Arc<Session>, line: &[u8], out: &Outbox, calls: &mut J
         Work::Batch { requests, replies } => {
             let (session, out) = (session.clone(), out.clone());
             calls.spawn(async move {
-                let answers = requests.into_iter().map(|(id, method, params)| {
-                    let (session, out) = (&session, &out);
-                    async move { session.request(&id, &method, params, None, out).await }
-                });
+                let answers = requests
+                    .into_iter()
+                    .map(|request| session.request(request, None, &out));
                 let mut replies = replies;
                 replies.extend(
                     futures::future::join_all(answers)

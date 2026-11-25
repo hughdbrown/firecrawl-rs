@@ -85,20 +85,29 @@ pub struct Session {
     open: Mutex<HashMap<String, CancellationToken>>,
 }
 
+/// A request, ready to be answered.
+#[derive(Debug)]
+pub struct Request {
+    pub id: Value,
+    pub method: String,
+    pub params: Value,
+    /// Why the request can't be started.
+    refused: Option<Value>,
+    /// A tool call is open from the moment it is received, so that a cancellation that follows it
+    /// always finds it.
+    call: Option<Open>,
+}
+
 /// A decoded message or batch, ready to be answered.
 #[derive(Debug)]
 pub enum Work {
     /// One request.
-    Request {
-        id: Value,
-        method: String,
-        params: Value,
-    },
+    Request(Box<Request>),
     /// Nothing to wait for; the responses to send now, if any.
     Reply(Vec<Value>),
     /// Requests of a batch, with the replies already known.
     Batch {
-        requests: Vec<(Value, String, Value)>,
+        requests: Vec<Request>,
         replies: Vec<Value>,
     },
 }
@@ -125,13 +134,15 @@ impl Progress for ProgressSink<'_> {
     }
 }
 
-/// Removes a request from the open table however it ends.
-struct Open<'a> {
-    session: &'a Session,
+/// An entry in the open table, removed however the call ends.
+#[derive(Debug)]
+struct Open {
+    session: Arc<Session>,
     key: String,
+    cancel: CancellationToken,
 }
 
-impl Drop for Open<'_> {
+impl Drop for Open {
     fn drop(&mut self) {
         self.session.open().remove(&self.key);
     }
@@ -166,7 +177,7 @@ impl Session {
     }
 
     /// Decode a message. Notifications take effect here, in order.
-    pub fn receive(&self, bytes: &[u8]) -> Work {
+    pub fn receive(self: &Arc<Self>, bytes: &[u8]) -> Work {
         let message = match rpc::parse(bytes) {
             Ok(message) => message,
             Err(reply) => return Work::Reply(vec![reply]),
@@ -174,7 +185,7 @@ impl Session {
         let Value::Array(batch) = message else {
             return match rpc::classify(message) {
                 rpc::Incoming::Request { id, method, params } => {
-                    Work::Request { id, method, params }
+                    Work::Request(Box::new(self.admit(id, method, params)))
                 }
                 rpc::Incoming::Notification { method, params } => {
                     self.notify(&method, &params);
@@ -196,7 +207,7 @@ impl Session {
         for message in batch {
             match rpc::classify(message) {
                 rpc::Incoming::Request { id, method, params } => {
-                    requests.push((id, method, params));
+                    requests.push(self.admit(id, method, params));
                 }
                 rpc::Incoming::Notification { method, params } => self.notify(&method, &params),
                 rpc::Incoming::Response => {}
@@ -216,16 +227,73 @@ impl Session {
         // Everything else (initialized, roots changes, unknown) needs no action.
     }
 
+    fn admit(self: &Arc<Self>, id: Value, method: String, params: Value) -> Request {
+        let opened = if method == "tools/call" {
+            self.open_call(&id).map(Some)
+        } else {
+            Ok(None)
+        };
+        let (call, refused) = match opened {
+            Ok(call) => (call, None),
+            Err(reply) => (None, Some(reply)),
+        };
+        Request {
+            id,
+            method,
+            params,
+            refused,
+            call,
+        }
+    }
+
+    fn open_call(self: &Arc<Self>, id: &Value) -> Result<Open, Value> {
+        let key = id.to_string();
+        let mut open = self.open();
+        if open.contains_key(&key) {
+            return Err(rpc::error(
+                id,
+                rpc::INVALID_REQUEST,
+                "a request with this id is already in progress",
+            ));
+        }
+        if open.len() >= MAX_OPEN {
+            return Err(rpc::error(
+                id,
+                rpc::OVERLOADED,
+                "too many calls in progress",
+            ));
+        }
+        let cancel = CancellationToken::new();
+        open.insert(key.clone(), cancel.clone());
+        Ok(Open {
+            session: self.clone(),
+            key,
+            cancel,
+        })
+    }
+
     /// Answer one request. `None` when it was cancelled: a cancelled request gets no response.
     pub async fn request(
         &self,
-        id: &Value,
-        method: &str,
-        params: Value,
+        request: Request,
         bearer: Option<&str>,
         out: &Outbox,
     ) -> Option<Value> {
-        match method {
+        let Request {
+            id,
+            method,
+            params,
+            refused,
+            call,
+        } = request;
+        if refused.is_some() {
+            return refused;
+        }
+        if let Some(call) = call {
+            return self.call(&id, params, &call.cancel, bearer, out).await;
+        }
+        let id = &id;
+        match method.as_str() {
             "initialize" => Some(rpc::result(id, self.initialize(&params))),
             "ping" => Some(rpc::result(id, json!({}))),
             "tools/list" => {
@@ -236,7 +304,6 @@ impl Session {
                 let tools = self.server.tools.list(bearer).await;
                 Some(rpc::result(id, json!({ "tools": tools })))
             }
-            "tools/call" => self.call(id, params, bearer, out).await,
             other => Some(rpc::error(
                 id,
                 rpc::METHOD_NOT_FOUND,
@@ -268,6 +335,7 @@ impl Session {
         &self,
         id: &Value,
         params: Value,
+        cancel: &CancellationToken,
         bearer: Option<&str>,
         out: &Outbox,
     ) -> Option<Value> {
@@ -286,27 +354,6 @@ impl Session {
                 "params.arguments must be an object",
             ));
         }
-        let key = id.to_string();
-        let cancel = CancellationToken::new();
-        {
-            let mut open = self.open();
-            if open.contains_key(&key) {
-                return Some(rpc::error(
-                    id,
-                    rpc::INVALID_REQUEST,
-                    "a request with this id is already in progress",
-                ));
-            }
-            if open.len() >= MAX_OPEN {
-                return Some(rpc::error(
-                    id,
-                    rpc::OVERLOADED,
-                    "too many calls in progress",
-                ));
-            }
-            open.insert(key.clone(), cancel.clone());
-        }
-        let _open = Open { session: self, key };
         let sink = ProgressSink {
             token: params
                 .pointer("/_meta/progressToken")
@@ -321,7 +368,7 @@ impl Session {
         match self
             .server
             .tools
-            .call(name, arguments, bearer, &cancel, &sink)
+            .call(name, arguments, bearer, cancel, &sink)
             .await
         {
             CallOutcome::Done(_) if cancel.is_cancelled() => None,

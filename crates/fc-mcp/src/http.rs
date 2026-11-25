@@ -297,15 +297,13 @@ async fn answer(
             None => StatusCode::ACCEPTED.into_response(),
             Some(error) => (StatusCode::BAD_REQUEST, axum::Json(error)).into_response(),
         },
-        Work::Request { id, method, params } => {
-            let streamed = stream && method == "tools/call";
+        Work::Request(request) => {
+            let streamed = stream && request.method == "tools/call";
             let (out, messages) = mpsc::channel::<Value>(64);
             let session = session.clone();
             // Detached: a dropped connection is not a cancellation.
             let task = tokio::spawn(async move {
-                let reply = session
-                    .request(&id, &method, params, bearer.as_deref(), &out)
-                    .await;
+                let reply = session.request(*request, bearer.as_deref(), &out).await;
                 if let Some(reply) = &reply
                     && streamed
                 {
@@ -325,10 +323,9 @@ async fn answer(
         }
         Work::Batch { requests, replies } => {
             let (out, _messages) = mpsc::channel::<Value>(1);
-            let answers = requests.into_iter().map(|(id, method, params)| {
-                let (out, bearer) = (&out, bearer.as_deref());
-                async move { session.request(&id, &method, params, bearer, out).await }
-            });
+            let answers = requests
+                .into_iter()
+                .map(|request| session.request(request, bearer.as_deref(), &out));
             let mut replies = replies;
             replies.extend(
                 futures::future::join_all(answers)
