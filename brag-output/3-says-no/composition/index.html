@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #14110F; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="22.37" data-width="1920" data-height="1080">
+      <div id="c1" data-composition-id="c1" data-composition-src="compositions/c1.html" data-start="0" data-duration="3.27" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="c2" data-composition-id="c2" data-composition-src="compositions/c2.html" data-start="3.27" data-duration="5.47" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="c3" data-composition-id="c3" data-composition-src="compositions/c3.html" data-start="8.74" data-duration="6.55" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="c4" data-composition-id="c4" data-composition-src="compositions/c4.html" data-start="15.29" data-duration="3.27" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="c5" data-composition-id="c5" data-composition-src="compositions/c5.html" data-start="18.56" data-duration="3.81" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <audio id="music" data-start="0" data-duration="22.37" data-track-index="10" data-volume="0.2" data-fade-in="0.3" data-fade-out="1.5" src="assets/music/happy-beats-business-moves-vol-12-by-ende-dot-app.mp3"></audio>
+      <audio id="sfx-0" data-start="5.34" data-duration="1" data-track-index="11" data-volume="0.6" src="assets/sfx/interface/drop_002.ogg"></audio>
+      <audio id="sfx-1" data-start="18.58" data-duration="1" data-track-index="12" data-volume="0.6" src="assets/sfx/impact/impactSoft_medium_001.ogg"></audio>
+    </div>
+    <script>
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

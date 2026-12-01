@@ -1,0 +1,2 @@
+I made ferrocrawl.
+It obeys robots.txt, won't solve CAPTCHAs, and returns 501 instead of a fake success.

@@ -1,0 +1,2 @@
+Made ferrocrawl: a self-hosted, credit-free web scraper in Rust that speaks the Firecrawl v2 API.
+Keep your SDK, CLI or MCP server. Change the base URL.

@@ -1,0 +1,49 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#14110F;color:#F2E9DC;font-family:'IBM Plex Mono',monospace;overflow:hidden}
+.glow{position:absolute;left:260px;top:-160px;width:1400px;height:1400px;border-radius:50%;background:radial-gradient(circle,rgba(224,102,43,.42),rgba(224,102,43,0) 65%)}
+.stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:52px;padding:108px 160px}
+.h{font-family:'Archivo Black',sans-serif;font-size:124px;line-height:1.06;text-align:center;letter-spacing:-0.02em}
+.h2{font-family:'Archivo Black',sans-serif;font-size:68px;line-height:1.15;text-align:center}
+.logo{font-family:'Archivo Black',sans-serif;font-size:190px;letter-spacing:-0.03em}
+.sub{font-size:44px;color:#C9BCAB;text-align:center}
+.fine{font-size:34px;color:#A89B8B;text-align:center}
+.acc{color:#F0793A}
+.ok{color:#9BCB74}
+.dim{color:#A89B8B}
+.term{width:1560px;background:#0B0908;border:2px solid #3A322C;border-radius:22px}
+.bar{height:60px;background:#221D19;border-radius:20px 20px 0 0;display:flex;align-items:center;gap:14px;padding:0 26px}
+.dot{width:18px;height:18px;border-radius:50%;background:#4A4038}
+.body{padding:44px 52px 52px;font-size:40px;line-height:1.65}
+.line{white-space:pre;display:block}
+.type{display:inline-block;white-space:pre}
+.rows{display:flex;flex-direction:column;gap:26px;width:1500px}
+.row{display:flex;justify-content:space-between;align-items:center;background:#1D1815;border:2px solid #3A322C;border-radius:18px;padding:26px 40px;font-size:42px}
+.chips{display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
+.chip{border:3px solid #F0793A;border-radius:999px;padding:20px 44px;font-size:44px}
+.menubar{position:absolute;left:0;top:0;right:0;height:64px;background:#221D19;display:flex;align-items:center;justify-content:flex-end;gap:40px;padding:0 60px;font-size:28px;color:#C9BCAB}
+.menu{position:absolute;right:230px;top:90px;width:820px;background:#1D1815;border:2px solid #3A322C;border-radius:18px;padding:16px;font-family:'Inter',sans-serif;font-size:44px}
+.mi{padding:14px 24px;border-radius:10px}
+.mh{font-size:30px;color:#A89B8B;padding:14px 24px 4px}
+.cursor{position:absolute;left:0;top:0}
+</style>
+<div id="root" data-composition-id="b2" data-width="1920" data-height="1080">
+<div class="glow" id="b2-glow" data-layout-ignore></div>
+<div class="stage" id="b2-stage"><div class="h2" id="b2-h">One command.</div><div class="term" id="b2-t"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div><div class="body"><span class="line"><span class="acc">$ </span><span class="type" id="b2-cmd">claude mcp add ferrocrawl -- ferrocrawl mcp</span></span><span class="line dim" id="b2-o"># stdio; no server needed</span></div></div></div>
+
+</div>
+<script>
+
+const tl = gsap.timeline({ paused: true });
+const inn = (s, t, d = 0.2) => tl.fromTo(s, { opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0px)", duration: d, ease: "power4.out" }, t);
+const rise = (s, t) => tl.fromTo(s, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "expo.out" }, t);
+const type = (s, t, d) => { const n = document.querySelector(s).textContent.length; tl.fromTo(s, { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: d, ease: "steps(" + n + ")" }, t); };
+const leave = (s, t) => tl.to(s, { opacity: 0, filter: "blur(8px)", duration: 0.2, ease: "power3.in" }, t);
+
+inn("#b2-h",0.15); rise("#b2-t",0.2); type("#b2-cmd",0.5,1.5);
+tl.set("#b2-o",{opacity:0},0); inn("#b2-o",2.1); // beat-locked: 5.80s
+[[0,0.527],[0.2,0.5],[0.4,0.572],[0.6,0.539],[0.8,0.543],[1,0.583],[1.2,0.515],[1.4,0.525],[1.6,0.55],[1.8,0.466],[2,0.585],[2.2,0.477],[2.4,0.481],[2.6,0.585],[2.8,0.546],[3,0.577],[3.2,0.489],[3.4,0.492],[3.6,0.584],[3.8,0.445],[4,0.548],[4.2,0.531],[4.4,0.486],[4.6,0.545],[4.8,0.535],[5,0.521],[5.2,0.593]].forEach(([t, o]) => tl.to("#b2-glow", { opacity: o, duration: 0.2, ease: "none" }, t));
+leave("#b2-stage", 5.04);
+window.__timelines["b2"] = tl;
+</script>
+</template>

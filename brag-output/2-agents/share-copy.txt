@@ -1,0 +1,2 @@
+ferrocrawl gives AI agents scrape, map, crawl and search on your own machine. No account, no credits.
+One command: claude mcp add ferrocrawl -- ferrocrawl mcp

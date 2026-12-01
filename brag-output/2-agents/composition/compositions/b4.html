@@ -1,0 +1,54 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#14110F;color:#F2E9DC;font-family:'IBM Plex Mono',monospace;overflow:hidden}
+.glow{position:absolute;left:260px;top:-160px;width:1400px;height:1400px;border-radius:50%;background:radial-gradient(circle,rgba(224,102,43,.42),rgba(224,102,43,0) 65%)}
+.stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:52px;padding:108px 160px}
+.h{font-family:'Archivo Black',sans-serif;font-size:124px;line-height:1.06;text-align:center;letter-spacing:-0.02em}
+.h2{font-family:'Archivo Black',sans-serif;font-size:68px;line-height:1.15;text-align:center}
+.logo{font-family:'Archivo Black',sans-serif;font-size:190px;letter-spacing:-0.03em}
+.sub{font-size:44px;color:#C9BCAB;text-align:center}
+.fine{font-size:34px;color:#A89B8B;text-align:center}
+.acc{color:#F0793A}
+.ok{color:#9BCB74}
+.dim{color:#A89B8B}
+.term{width:1560px;background:#0B0908;border:2px solid #3A322C;border-radius:22px}
+.bar{height:60px;background:#221D19;border-radius:20px 20px 0 0;display:flex;align-items:center;gap:14px;padding:0 26px}
+.dot{width:18px;height:18px;border-radius:50%;background:#4A4038}
+.body{padding:44px 52px 52px;font-size:40px;line-height:1.65}
+.line{white-space:pre;display:block}
+.type{display:inline-block;white-space:pre}
+.rows{display:flex;flex-direction:column;gap:26px;width:1500px}
+.row{display:flex;justify-content:space-between;align-items:center;background:#1D1815;border:2px solid #3A322C;border-radius:18px;padding:26px 40px;font-size:42px}
+.chips{display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
+.chip{border:3px solid #F0793A;border-radius:999px;padding:20px 44px;font-size:44px}
+.menubar{position:absolute;left:0;top:0;right:0;height:64px;background:#221D19;display:flex;align-items:center;justify-content:flex-end;gap:40px;padding:0 60px;font-size:28px;color:#C9BCAB}
+.menu{position:absolute;right:230px;top:90px;width:820px;background:#1D1815;border:2px solid #3A322C;border-radius:18px;padding:16px;font-family:'Inter',sans-serif;font-size:44px}
+.mi{padding:14px 24px;border-radius:10px}
+.mh{font-size:30px;color:#A89B8B;padding:14px 24px 4px}
+.cursor{position:absolute;left:0;top:0}
+</style>
+<div id="root" data-composition-id="b4" data-width="1920" data-height="1080">
+<div class="glow" id="b4-glow" data-layout-ignore></div>
+<div class="stage" id="b4-stage"><div class="h2" id="b4-h" style="margin-top:440px">Or one click in the menu bar.</div></div>
+<div class="menubar"><span class="acc">◆ Ferrocrawl</span><span>Mon 9:41</span></div><div class="menu" id="b4-menu"><div class="mh">Connect an AI Agent</div><div class="mi" id="b4-add">Add to Claude Code <span class="ok" id="b4-ok">✓</span></div><div class="mi">Copy MCP JSON Configuration</div><div class="mh">Service</div><div class="mi">Open Log</div><div class="mi">Edit Config File</div></div><svg class="cursor" id="b4-cur" width="44" height="60" viewBox="0 0 22 30"><path d="M1 1v24l6-6 4 9 4-2-4-9h9z" fill="#F2E9DC" stroke="#14110F" stroke-width="1.5"/></svg>
+</div>
+<script>
+
+const tl = gsap.timeline({ paused: true });
+const inn = (s, t, d = 0.2) => tl.fromTo(s, { opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0px)", duration: d, ease: "power4.out" }, t);
+const rise = (s, t) => tl.fromTo(s, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "expo.out" }, t);
+const type = (s, t, d) => { const n = document.querySelector(s).textContent.length; tl.fromTo(s, { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: d, ease: "steps(" + n + ")" }, t); };
+const leave = (s, t) => tl.to(s, { opacity: 0, filter: "blur(8px)", duration: 0.2, ease: "power3.in" }, t);
+
+tl.fromTo("#b4-menu",{opacity:0,y:-20},{opacity:1,y:0,duration:0.3,ease:"expo.out"},0.2); inn("#b4-h",0.5);
+tl.set("#b4-ok",{opacity:0},0);
+tl.fromTo("#b4-cur",{x:900,y:820,opacity:1},{x:1500,y:205,duration:1.1,ease:"power2.inOut"},0.8);
+tl.to("#b4-add",{backgroundColor:"#F0793A",color:"#14110F",duration:0.1},2.0);
+tl.to("#b4-cur",{scale:0.8,duration:0.06,yoyo:true,repeat:1},2.1); // beat-locked: 17.91s
+tl.to("#b4-ok",{opacity:1,color:"#14110F",duration:0.15},2.3);
+tl.to(["#b4-menu","#b4-cur"],{opacity:0,duration:0.2},3.98);
+[[0,0.451],[0.2,0.378],[0.4,0.405],[0.6,0.393],[0.8,0.413],[1,0.614],[1.2,0.582],[1.4,0.594],[1.6,0.556],[1.8,0.534],[2,0.617],[2.2,0.504],[2.4,0.577],[2.6,0.558],[2.8,0.589],[3,0.627],[3.2,0.531],[3.4,0.538],[3.6,0.589],[3.8,0.555],[4,0.549],[4.2,0.567]].forEach(([t, o]) => tl.to("#b4-glow", { opacity: o, duration: 0.2, ease: "none" }, t));
+leave("#b4-stage", 3.99);
+window.__timelines["b4"] = tl;
+</script>
+</template>
