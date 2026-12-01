@@ -23,6 +23,16 @@ affiliated with Firecrawl.
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 
+## See it in 20 seconds
+
+Click a poster to play the video.
+
+| Keep your client, change the base URL | Give your agent the web | A scraper that says no |
+|---|---|---|
+| [![Web scraping, without the meter](brag-output/1-no-meter/brag.jpg)](https://hughdbrown.github.io/firecrawl-rs/brag-output/1-no-meter/brag.mp4) | [![Give your agent the web](brag-output/2-agents/brag.jpg)](https://hughdbrown.github.io/firecrawl-rs/brag-output/2-agents/brag.mp4) | [![A scraper that says no](brag-output/3-says-no/brag.jpg)](https://hughdbrown.github.io/firecrawl-rs/brag-output/3-says-no/brag.mp4) |
+
+Music: Sascha Ende, [ende.app](https://ende.app/en) (CC BY 4.0).
+
 ## What it does
 
 | You give it | You get back |
