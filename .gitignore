@@ -9,3 +9,7 @@
 .DS_Store
 .kata.local.toml
 .claude/worktrees/
+
+# brag videos: render caches and copied audio (build.mjs recreates them)
+/brag-output/*/composition/.hyperframes/
+/brag-output/*/composition/assets/
